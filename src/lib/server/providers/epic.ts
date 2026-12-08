@@ -33,6 +33,8 @@ const EPIC_STORE_PRODUCT_BASE = 'https://store-content.ak.epicgames.com/api/en-U
 
 const DEFAULT_EPIC_CLIENT_ID = '34a02cf8f4414e29b15921876da36f9a';
 const DEFAULT_EPIC_CLIENT_SECRET = 'daafbccc737745039dffe53d94fc76cf';
+const EPIC_USER_AGENT =
+	'UELauncher/14.6.2-24614850+++Portal+Release-Live Windows/10.0.19041.1.256.64bit';
 const PRODUCT_MAPPING_CACHE_KEY = 'epic:product_mapping';
 const PRODUCT_MAPPING_TTL_SECONDS = 24 * 60 * 60;
 const PRODUCT_MAPPING_REFRESH_GUARD_MS = 6 * 60 * 60 * 1000;
@@ -180,7 +182,8 @@ export async function exchangeEpicAuthCode(code: string): Promise<EpicTokenRespo
 		method: 'POST',
 		headers: {
 			Authorization: getEpicBasicAuth(),
-			'Content-Type': 'application/x-www-form-urlencoded'
+			'Content-Type': 'application/x-www-form-urlencoded',
+			'User-Agent': EPIC_USER_AGENT
 		},
 		body: body.toString(),
 		signal: AbortSignal.timeout(FETCH_TIMEOUT_MS)
@@ -206,7 +209,8 @@ export async function refreshEpicAccessToken(refreshToken: string): Promise<Epic
 		method: 'POST',
 		headers: {
 			Authorization: getEpicBasicAuth(),
-			'Content-Type': 'application/x-www-form-urlencoded'
+			'Content-Type': 'application/x-www-form-urlencoded',
+			'User-Agent': EPIC_USER_AGENT
 		},
 		body: body.toString(),
 		signal: AbortSignal.timeout(FETCH_TIMEOUT_MS)
@@ -400,7 +404,10 @@ export async function fetchEpicFriends(
 ): Promise<EpicFriend[]> {
 	const url = `${EPIC_FRIENDS_BASE}/${encodeURIComponent(accountId)}`;
 	const res = await fetch(url, {
-		headers: { Authorization: `Bearer ${accessToken}` },
+		headers: {
+			Authorization: `Bearer ${accessToken}`,
+			'User-Agent': EPIC_USER_AGENT
+		},
 		signal: AbortSignal.timeout(FETCH_TIMEOUT_MS)
 	});
 	if (res.status === 401) {
@@ -428,7 +435,10 @@ export async function fetchEpicFriends(
 		for (const id of chunk) params.append('accountId', id);
 
 		const accRes = await fetch(`${EPIC_ACCOUNT_URL}?${params.toString()}`, {
-			headers: { Authorization: `Bearer ${accessToken}` },
+			headers: {
+				Authorization: `Bearer ${accessToken}`,
+				'User-Agent': EPIC_USER_AGENT
+			},
 			signal: AbortSignal.timeout(FETCH_TIMEOUT_MS)
 		});
 		if (!accRes.ok) return [] as Array<{ id?: string; displayName?: string }>;
@@ -458,7 +468,10 @@ export async function fetchEpicLibraryRecords(accessToken: string): Promise<Epic
 		if (cursor) url.searchParams.set('cursor', cursor);
 
 		const res = await fetch(url, {
-			headers: { Authorization: `Bearer ${accessToken}` },
+			headers: {
+				Authorization: `Bearer ${accessToken}`,
+				'User-Agent': EPIC_USER_AGENT
+			},
 			signal: AbortSignal.timeout(FETCH_TIMEOUT_MS)
 		});
 		if (res.status === 401) {
@@ -507,6 +520,7 @@ async function getProductMapping(missingNamespaces: string[]): Promise<Record<st
 
 	try {
 		const res = await fetch(EPIC_PRODUCT_MAPPING_URL, {
+			headers: { 'User-Agent': EPIC_USER_AGENT },
 			signal: AbortSignal.timeout(FETCH_TIMEOUT_MS)
 		});
 		if (!res.ok) return cached?.mapping ?? {};
@@ -542,7 +556,10 @@ async function fetchCatalogBulkItems(
 
 		try {
 			const res = await fetch(`${EPIC_CATALOG_BULK_URL}?${params.toString()}`, {
-				headers: { Authorization: `Bearer ${accessToken}` },
+				headers: {
+					Authorization: `Bearer ${accessToken}`,
+					'User-Agent': EPIC_USER_AGENT
+				},
 				signal: AbortSignal.timeout(FETCH_TIMEOUT_MS)
 			});
 			if (!res.ok) return [] as Array<[string, EpicCatalogBulkItem]>;
@@ -576,6 +593,7 @@ async function fetchCatalogBulkItems(
 async function fetchStoreContentProduct(slug: string): Promise<EpicStoreContentProduct | null> {
 	try {
 		const res = await fetch(`${EPIC_STORE_PRODUCT_BASE}/${encodeURIComponent(slug)}`, {
+			headers: { 'User-Agent': EPIC_USER_AGENT },
 			signal: AbortSignal.timeout(FETCH_TIMEOUT_MS)
 		});
 		if (!res.ok) return null;
