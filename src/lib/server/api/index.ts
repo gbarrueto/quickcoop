@@ -8,6 +8,7 @@ import { getAuth } from '../auth';
 import { decryptToken, encryptToken } from '../crypto';
 import { ensureDbSchema, getDb } from '../db/client';
 import {
+	getCachedListings,
 	getCatalogCurationReport,
 	getCatalogRecommendations,
 	getUserLibraryByProvider,
@@ -75,6 +76,42 @@ const inFlightEphemeralRefresh = new Map<
 		forceRefresh: boolean;
 	}
 >();
+
+const STEAM_LIBRARY_MAX_NEW = 30;
+const EPIC_LIBRARY_MAX_NEW = 35;
+
+function ndjsonLibraryStream<T>(
+	progress: { newGames: number; batchSize: number },
+	work: () => Promise<T>,
+	errorMessage: string
+): Response {
+	const encoder = new TextEncoder();
+	const stream = new ReadableStream<Uint8Array>({
+		async start(controller) {
+			try {
+				controller.enqueue(
+					encoder.encode(`${JSON.stringify({ type: 'progress', ...progress })}\n`)
+				);
+				const data = await work();
+				controller.enqueue(encoder.encode(`${JSON.stringify({ type: 'done', data })}\n`));
+			} catch (err) {
+				console.error('[api/library-stream] failed:', err);
+				controller.enqueue(
+					encoder.encode(`${JSON.stringify({ type: 'error', status: 502, error: errorMessage })}\n`)
+				);
+			} finally {
+				controller.close();
+			}
+		}
+	});
+	return new Response(stream, {
+		headers: {
+			'Content-Type': 'application/x-ndjson; charset=utf-8',
+			'Cache-Control': 'no-cache, no-transform',
+			'X-Accel-Buffering': 'no'
+		}
+	});
+}
 
 function stripRequirementsRawText(game: GameCard): GameCard {
 	if (!game.requirements) return game;
@@ -564,6 +601,7 @@ api.get('/steam/library', async (c) => {
 
 	const includeNsfw = c.req.query('includeNsfw') === 'true';
 	const enrich = c.req.query('enrich') !== 'false';
+	const wantsStream = c.req.query('stream') === '1';
 
 	try {
 		const owned = await fetchSteamOwnedGames(steamId);
@@ -571,15 +609,28 @@ api.get('/steam/library', async (c) => {
 			return c.json({ steamId, isPrivate: owned.isPrivate, games: [] as GameCard[] });
 		}
 
-		let games: GameCard[];
-		if (enrich) {
-			const { games: detailed, excludedAppIds } = await buildSteamGameDetails(
-				owned.games.map((g) => g.appid),
-				{ maxNew: 30, includeNsfw }
-			);
+		if (!enrich) {
+			return c.json({ steamId, isPrivate: false, games: owned.games.map(toBasicSteamCard) });
+		}
+
+		const uniqueIds = [
+			...new Set(owned.games.map((g) => g.appid).filter((id) => Number.isInteger(id) && id > 0))
+		];
+		const cachedMap = await getCachedListings(
+			'steam',
+			uniqueIds.map((id) => String(id))
+		);
+		const uncachedCount = uniqueIds.filter((id) => !cachedMap.has(String(id))).length;
+
+		const buildPayload = async () => {
+			const { games: detailed, excludedAppIds } = await buildSteamGameDetails(uniqueIds, {
+				maxNew: STEAM_LIBRARY_MAX_NEW,
+				includeNsfw,
+				cachedMap
+			});
 			const detailedByApp = new Map(detailed.map((g) => [g.appId, g]));
 
-			games = owned.games
+			const games = owned.games
 				.filter((g) => !excludedAppIds.has(g.appid))
 				.map((g) => {
 					const found = detailedByApp.get(g.appid);
@@ -591,11 +642,22 @@ api.get('/steam/library', async (c) => {
 					}
 					return toBasicSteamCard(g);
 				});
-		} else {
-			games = owned.games.map(toBasicSteamCard);
+
+			return { steamId, isPrivate: false, games };
+		};
+
+		if (wantsStream && uncachedCount > 0) {
+			return ndjsonLibraryStream(
+				{
+					newGames: uncachedCount,
+					batchSize: Math.min(uncachedCount, STEAM_LIBRARY_MAX_NEW)
+				},
+				buildPayload,
+				'Failed to load Steam library'
+			);
 		}
 
-		return c.json({ steamId, isPrivate: false, games });
+		return c.json(await buildPayload());
 	} catch (err) {
 		console.error('[api/steam/library] failed:', err);
 		return c.json({ error: 'Failed to load Steam library' }, 502);
@@ -775,34 +837,55 @@ async function withEpicRetry<T>(
 }
 
 api.get('/epic/library', async (c) => {
+	const wantsStream = c.req.query('stream') === '1';
+
 	try {
-		const resolved = await withEpicRetry(c, async (account) => {
-			const records = await fetchEpicLibraryRecords(account.accessToken);
-			return buildEpicGameDetails(account.accessToken, records);
-		});
+		const resolved = await withEpicRetry(c, (account) =>
+			fetchEpicLibraryRecords(account.accessToken)
+		);
 		if (!resolved) {
 			return c.json({ error: 'Epic Games account not connected' }, 401);
 		}
 
-		const {
-			account,
-			data: { games, listingIds }
-		} = resolved;
-
+		const { account, data: records } = resolved;
+		const cachedMap = await getCachedListings(
+			'epic',
+			records.map((r) => r.catalogItemId)
+		);
+		const uncachedCount = records.filter((r) => !cachedMap.has(r.catalogItemId)).length;
 		const userId = c.get('userId');
-		if (userId && listingIds.length > 0) {
-			await linkUserGames(
-				userId,
-				listingIds.map((listingId) => ({ listingId }))
+
+		const buildPayload = async () => {
+			const { games, listingIds } = await buildEpicGameDetails(account.accessToken, records, {
+				maxNew: EPIC_LIBRARY_MAX_NEW,
+				cachedMap
+			});
+			if (userId && listingIds.length > 0) {
+				await linkUserGames(
+					userId,
+					listingIds.map((listingId) => ({ listingId }))
+				);
+			}
+			const leanGames = games.map(stripRequirementsRawText);
+			return {
+				accountId: account.accountId,
+				gamesCount: leanGames.length,
+				games: leanGames
+			};
+		};
+
+		if (wantsStream && uncachedCount > 0) {
+			return ndjsonLibraryStream(
+				{
+					newGames: uncachedCount,
+					batchSize: Math.min(uncachedCount, EPIC_LIBRARY_MAX_NEW)
+				},
+				buildPayload,
+				'Failed to load Epic library'
 			);
 		}
 
-		const leanGames = games.map(stripRequirementsRawText);
-		return c.json({
-			accountId: account.accountId,
-			gamesCount: leanGames.length,
-			games: leanGames
-		});
+		return c.json(await buildPayload());
 	} catch (err) {
 		if (err instanceof EpicUnauthorizedError) {
 			return c.json({ error: 'Epic Games session expired. Please reconnect your account.' }, 401);

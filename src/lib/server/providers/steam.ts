@@ -424,7 +424,7 @@ function cachedToGameCard(cached: CachedListing): GameCard {
 
 export async function buildSteamGameDetails(
 	appIds: number[],
-	options?: { maxNew?: number; includeNsfw?: boolean }
+	options?: { maxNew?: number; includeNsfw?: boolean; cachedMap?: Map<string, CachedListing> }
 ): Promise<{ games: GameCard[]; listingIds: string[]; excludedAppIds: Set<number> }> {
 	const uniqueIds = [...new Set(appIds.filter((id) => Number.isInteger(id) && id > 0))];
 	if (uniqueIds.length === 0) return { games: [], listingIds: [], excludedAppIds: new Set() };
@@ -432,10 +432,12 @@ export async function buildSteamGameDetails(
 	const includeNsfw = options?.includeNsfw ?? false;
 	const maxNew = options?.maxNew ?? 40;
 
-	const cachedMap = await getCachedListings(
-		'steam',
-		uniqueIds.map((id) => String(id))
-	);
+	const cachedMap =
+		options?.cachedMap ??
+		(await getCachedListings(
+			'steam',
+			uniqueIds.map((id) => String(id))
+		));
 
 	const missingIds = uniqueIds
 		.filter((id) => !cachedMap.has(String(id)))

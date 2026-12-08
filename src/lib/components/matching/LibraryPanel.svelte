@@ -143,6 +143,31 @@
 	</header>
 
 	<div class="flex flex-col gap-2 px-4 pt-3 sm:px-5 empty:hidden">
+		{#if matchingStore.indexingNotice}
+			{@const notice = matchingStore.indexingNotice}
+			<div
+				role="status"
+				aria-live="polite"
+				class="flex items-start gap-2.5 rounded-xl border border-primary/40 bg-primary/10 px-3.5 py-2.5 text-xs text-foreground"
+			>
+				<Loader2 class="mt-0.5 h-4 w-4 shrink-0 animate-spin text-secondary" />
+				<div>
+					<p class="font-medium text-foreground">
+						Some of your games aren't in our catalog yet
+					</p>
+					<p class="mt-0.5 text-muted-foreground">
+						{#if notice.batchSize < notice.newGames}
+							Fetching details for {notice.batchSize} of {notice.newGames} new titles — this first load
+							can take a few extra seconds. Next time will be faster.
+						{:else}
+							Fetching details for {notice.newGames} new titles — this first load can take a few extra
+							seconds. Next time will be faster.
+						{/if}
+					</p>
+				</div>
+			</div>
+		{/if}
+
 		{#if matchingStore.ownSteamPrivate}
 			<div
 				class="flex items-start gap-2.5 rounded-xl border border-amber-400/40 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-200"

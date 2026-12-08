@@ -365,4 +365,97 @@ describe('Turso/libSQL persistence & Hono API', () => {
 		const idorRes = await api.request('/api/epic/friend-library/some-victim-user-id');
 		expect(idorRes.status).toBe(401);
 	});
+
+	it('GET /api/steam/library?stream=1 emits NDJSON progress only when uncached games exist', async () => {
+		const originalFetch = globalThis.fetch;
+		const originalSteamKey = process.env.STEAM_API_KEY;
+		process.env.STEAM_API_KEY = 'test-steam-key';
+
+		// Pre-cache app 620 so only app 400 is missing from the catalog
+		await upsertListings('steam', [
+			{
+				storeGameId: '620',
+				title: 'Portal 2',
+				description: 'Co-op puzzle',
+				images: [{ type: 'header', url: 'https://steam.cdn/620.jpg' }],
+				requirements: {},
+				tags: ['Puzzle', 'Co-op'],
+				coopModes: ['Online Co-op'],
+				price: null,
+				providerMeta: { appId: 620, isNsfw: false },
+				kind: 'game'
+			}
+		]);
+
+		globalThis.fetch = (async (input: string | URL | Request) => {
+			const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+			if (url.includes('GetOwnedGames')) {
+				return new Response(
+					JSON.stringify({
+						response: {
+							game_count: 2,
+							games: [
+								{ appid: 620, name: 'Portal 2', playtime_forever: 120 },
+								{ appid: 400, name: 'Portal', playtime_forever: 60 }
+							]
+						}
+					}),
+					{ status: 200, headers: { 'content-type': 'application/json' } }
+				);
+			}
+			if (url.includes('appdetails?appids=400')) {
+				return new Response(
+					JSON.stringify({
+						'400': {
+							success: true,
+							data: {
+								name: 'Portal',
+								type: 'game',
+								header_image: 'https://steam.cdn/400.jpg',
+								short_description: 'Puzzle game',
+								genres: [{ description: 'Puzzle' }],
+								categories: [{ description: 'Single-player' }]
+							}
+						}
+					}),
+					{ status: 200, headers: { 'content-type': 'application/json' } }
+				);
+			}
+			throw new Error(`Unexpected fetch in test: ${url}`);
+		}) as typeof fetch;
+
+		try {
+			// First load: 1 game (400) is uncached -> NDJSON stream with progress event followed by done
+			const firstRes = await api.request('/api/steam/library?steamId=76561198000000001&stream=1');
+			expect(firstRes.status).toBe(200);
+			expect(firstRes.headers.get('content-type')).toContain('application/x-ndjson');
+
+			const lines = (await firstRes.text())
+				.trim()
+				.split('\n')
+				.map((line) => JSON.parse(line) as Record<string, unknown>);
+			expect(lines).toHaveLength(2);
+			expect(lines[0]).toEqual({ type: 'progress', newGames: 1, batchSize: 1 });
+			expect(lines[1]).toMatchObject({
+				type: 'done',
+				data: { steamId: '76561198000000001', isPrivate: false }
+			});
+			const doneGames = (lines[1].data as { games: Array<{ appId: number }> }).games;
+			expect(doneGames.map((g) => g.appId)).toEqual([620, 400]);
+
+			// Second load: both games are now cached -> fast JSON response without streaming overhead
+			const secondRes = await api.request('/api/steam/library?steamId=76561198000000001&stream=1');
+			expect(secondRes.status).toBe(200);
+			expect(secondRes.headers.get('content-type')).toContain('application/json');
+			const secondBody = (await secondRes.json()) as { games: Array<{ appId: number }> };
+			expect(secondBody.games.map((g) => g.appId)).toEqual([620, 400]);
+		} finally {
+			globalThis.fetch = originalFetch;
+			if (originalSteamKey === undefined) {
+				delete process.env.STEAM_API_KEY;
+			} else {
+				process.env.STEAM_API_KEY = originalSteamKey;
+			}
+		}
+	});
 });

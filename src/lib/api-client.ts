@@ -13,6 +13,11 @@ export type PendingGuestConnections = {
 	epic: { accountId: string; displayName: string | null } | null;
 };
 
+export type LibraryLoadProgress = {
+	newGames: number;
+	batchSize: number;
+};
+
 export class ApiError extends Error {
 	readonly status: number;
 
@@ -33,6 +38,72 @@ async function fetchJson<T>(url: string, init?: RequestInit): Promise<T> {
 		);
 	}
 	return data as T;
+}
+
+async function fetchJsonOrNdjson<T>(
+	url: string,
+	onProgress?: (progress: LibraryLoadProgress) => void
+): Promise<T> {
+	const res = await fetch(url);
+	if (!res.ok) {
+		const data = await res.json().catch(() => ({}));
+		throw new ApiError(
+			(data as { error?: string }).error || `Request failed (${res.status})`,
+			res.status
+		);
+	}
+
+	const contentType = res.headers.get('content-type') ?? '';
+	if (!contentType.includes('application/x-ndjson') || !res.body) {
+		return (await res.json()) as T;
+	}
+
+	const reader = res.body.getReader();
+	const decoder = new TextDecoder();
+	let buffer = '';
+	let result: T | undefined;
+	let hasResult = false;
+
+	const processLine = (rawLine: string) => {
+		const line = rawLine.trim();
+		if (!line) return;
+		const event = JSON.parse(line) as
+			| { type: 'progress'; newGames: number; batchSize: number }
+			| { type: 'done'; data: T }
+			| { type: 'error'; status?: number; error?: string };
+
+		if (event.type === 'progress') {
+			onProgress?.({ newGames: event.newGames, batchSize: event.batchSize });
+		} else if (event.type === 'done') {
+			result = event.data;
+			hasResult = true;
+		} else if (event.type === 'error') {
+			throw new ApiError(event.error || 'Request failed', event.status ?? 502);
+		}
+	};
+
+	while (true) {
+		const { done, value } = await reader.read();
+		if (done) break;
+		buffer += decoder.decode(value, { stream: true });
+		let newlineIdx = buffer.indexOf('\n');
+		while (newlineIdx !== -1) {
+			const line = buffer.slice(0, newlineIdx);
+			buffer = buffer.slice(newlineIdx + 1);
+			processLine(line);
+			newlineIdx = buffer.indexOf('\n');
+		}
+	}
+
+	buffer += decoder.decode();
+	if (buffer.trim()) {
+		processLine(buffer);
+	}
+
+	if (!hasResult) {
+		throw new ApiError('Incomplete response stream', 502);
+	}
+	return result as T;
 }
 
 export const apiClient = {
@@ -64,12 +135,21 @@ export const apiClient = {
 	steamDisconnect: () =>
 		fetchJson<{ success: boolean }>('/api/steam/disconnect', { method: 'POST' }),
 
-	steamLibrary: (steamId: string, opts?: { enrich?: boolean; includeNsfw?: boolean }) => {
+	steamLibrary: (
+		steamId: string,
+		opts?: {
+			enrich?: boolean;
+			includeNsfw?: boolean;
+			onProgress?: (progress: LibraryLoadProgress) => void;
+		}
+	) => {
 		const params = new URLSearchParams({ steamId });
 		if (opts?.enrich === false) params.set('enrich', 'false');
 		if (opts?.includeNsfw) params.set('includeNsfw', 'true');
-		return fetchJson<{ steamId: string; isPrivate: boolean; games: GameCard[] }>(
-			`/api/steam/library?${params}`
+		if (opts?.onProgress && opts.enrich !== false) params.set('stream', '1');
+		return fetchJsonOrNdjson<{ steamId: string; isPrivate: boolean; games: GameCard[] }>(
+			`/api/steam/library?${params}`,
+			opts?.onProgress
 		);
 	},
 
@@ -110,8 +190,13 @@ export const apiClient = {
 	epicDisconnect: () =>
 		fetchJson<{ success: boolean }>('/api/epic/auth/disconnect', { method: 'POST' }),
 
-	epicLibrary: () =>
-		fetchJson<{ accountId: string; gamesCount: number; games: GameCard[] }>('/api/epic/library'),
+	epicLibrary: (opts?: { onProgress?: (progress: LibraryLoadProgress) => void }) => {
+		const url = opts?.onProgress ? '/api/epic/library?stream=1' : '/api/epic/library';
+		return fetchJsonOrNdjson<{ accountId: string; gamesCount: number; games: GameCard[] }>(
+			url,
+			opts?.onProgress
+		);
+	},
 
 	epicFriends: () =>
 		fetchJson<{

@@ -692,13 +692,13 @@ function cachedEpicToGameCard(cached: CachedListing, dlcs: GameDlc[]): GameCard 
 export async function buildEpicGameDetails(
 	accessToken: string,
 	records: EpicLibraryRecord[],
-	options?: { maxNew?: number }
+	options?: { maxNew?: number; cachedMap?: Map<string, CachedListing> }
 ): Promise<{ games: GameCard[]; listingIds: string[] }> {
 	if (records.length === 0) return { games: [], listingIds: [] };
 
 	const maxNew = options?.maxNew ?? 35;
 	const allStoreIds = records.map((r) => r.catalogItemId);
-	const cachedMap = await getCachedListings('epic', allStoreIds);
+	const cachedMap = options?.cachedMap ?? (await getCachedListings('epic', allStoreIds));
 	const uncachedRecords = records
 		.filter((r) => !cachedMap.has(r.catalogItemId))
 		.slice(0, Math.max(0, maxNew));

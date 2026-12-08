@@ -1,4 +1,4 @@
-import { apiClient, ApiError } from '$lib/api-client';
+import { apiClient, ApiError, type LibraryLoadProgress } from '$lib/api-client';
 import { loadLocalState, saveLocalState, type MergedFriendGroup } from '$lib/domain/local-state';
 import { queryClient, queryKeys } from '$lib/query-client';
 import {
@@ -66,6 +66,8 @@ function deriveConnectionsFromIdentities(
 	};
 }
 
+const NEW_GAMES_NOTICE_THRESHOLD = 5;
+
 class MatchingStore {
 	steamGames = $state<GameCard[]>([]);
 	epicGames = $state<GameCard[]>([]);
@@ -84,6 +86,8 @@ class MatchingStore {
 	loadingSteamFriends = $state(false);
 	loadingEpicFriends = $state(false);
 	loadingRecommendations = $state(false);
+	steamIndexingProgress = $state<LibraryLoadProgress | null>(null);
+	epicIndexingProgress = $state<LibraryLoadProgress | null>(null);
 	loadError = $state<string | null>(null);
 	ownSteamPrivate = $state(false);
 	ownSteamFriendsPrivate = $state(false);
@@ -144,6 +148,8 @@ class MatchingStore {
 		this.loadingSteamFriends = false;
 		this.loadingEpicFriends = false;
 		this.loadingRecommendations = false;
+		this.steamIndexingProgress = null;
+		this.epicIndexingProgress = null;
 		this.providerErrors = {
 			steam: null,
 			epic: null,
@@ -210,6 +216,20 @@ class MatchingStore {
 	);
 
 	loadingLibraries = $derived(this.isAnyLibraryLoading && this.allUserGames.length === 0);
+
+	indexingNotice = $derived.by<LibraryLoadProgress | null>(() => {
+		let newGames = 0;
+		let batchSize = 0;
+		if (this.loadingSteam && this.steamIndexingProgress) {
+			newGames += this.steamIndexingProgress.newGames;
+			batchSize += this.steamIndexingProgress.batchSize;
+		}
+		if (this.loadingEpic && this.epicIndexingProgress) {
+			newGames += this.epicIndexingProgress.newGames;
+			batchSize += this.epicIndexingProgress.batchSize;
+		}
+		return newGames >= NEW_GAMES_NOTICE_THRESHOLD ? { newGames, batchSize } : null;
+	});
 
 	isAnyFriendsLoading = $derived(
 		this.loadingSteamFriends ||
@@ -373,6 +393,7 @@ class MatchingStore {
 	private async loadSteam(steamId: string, seq: number): Promise<void> {
 		this.loadingSteam = true;
 		this.loadingSteamFriends = true;
+		this.steamIndexingProgress = null;
 		this.providerErrors.steam = null;
 		this.providerErrors.steamFriends = null;
 		this.syncLoadError();
@@ -380,7 +401,13 @@ class MatchingStore {
 		const steamLibTask = queryClient
 			.fetchQuery({
 				queryKey: queryKeys.steamLibrary(steamId),
-				queryFn: () => apiClient.steamLibrary(steamId),
+				queryFn: () =>
+					apiClient.steamLibrary(steamId, {
+						onProgress: (progress) => {
+							if (seq !== this.steamSeq) return;
+							this.steamIndexingProgress = progress;
+						}
+					}),
 				staleTime: 10 * 60_000
 			})
 			.then((res) => {
@@ -399,6 +426,7 @@ class MatchingStore {
 			.finally(() => {
 				if (seq !== this.steamSeq) return;
 				this.loadingSteam = false;
+				this.steamIndexingProgress = null;
 				this.maybeTriggerRecommendations();
 			});
 
@@ -449,6 +477,7 @@ class MatchingStore {
 	private async loadEpic(epicAccountId: string, seq: number): Promise<void> {
 		this.loadingEpic = true;
 		this.loadingEpicFriends = true;
+		this.epicIndexingProgress = null;
 		this.providerErrors.epic = null;
 		this.providerErrors.epicFriends = null;
 		this.syncLoadError();
@@ -460,6 +489,7 @@ class MatchingStore {
 			this.loadedEpicFriends = [];
 			this.loadingEpic = false;
 			this.loadingEpicFriends = false;
+			this.epicIndexingProgress = null;
 			this.providerErrors.epic =
 				'Your Epic Games session expired. Reconnect Epic Games to load your library and friends.';
 			this.providerErrors.epicFriends = null;
@@ -472,7 +502,13 @@ class MatchingStore {
 		const epicLibTask = queryClient
 			.fetchQuery({
 				queryKey: queryKeys.epicLibrary(epicAccountId),
-				queryFn: () => apiClient.epicLibrary(),
+				queryFn: () =>
+					apiClient.epicLibrary({
+						onProgress: (progress) => {
+							if (seq !== this.epicSeq) return;
+							this.epicIndexingProgress = progress;
+						}
+					}),
 				staleTime: 10 * 60_000
 			})
 			.then((res) => {
@@ -493,6 +529,7 @@ class MatchingStore {
 			.finally(() => {
 				if (seq !== this.epicSeq) return;
 				this.loadingEpic = false;
+				this.epicIndexingProgress = null;
 				this.maybeTriggerRecommendations();
 			});
 
@@ -626,6 +663,7 @@ class MatchingStore {
 				this.ownSteamFriendsPrivate = false;
 				this.loadingSteam = false;
 				this.loadingSteamFriends = false;
+				this.steamIndexingProgress = null;
 				this.providerErrors.steam = null;
 				this.providerErrors.steamFriends = null;
 				this.syncLoadError();
@@ -678,6 +716,7 @@ class MatchingStore {
 					this.loadedEpicFriends = [];
 					this.loadingEpic = false;
 					this.loadingEpicFriends = false;
+					this.epicIndexingProgress = null;
 					this.providerErrors.epic = null;
 					this.providerErrors.epicFriends = null;
 					this.syncLoadError();
