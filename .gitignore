@@ -14,8 +14,9 @@ dist/
 .env.*
 !.env.example
 
-# Local scripts / legacy / tooling
+# Local scripts / docs / legacy / tooling
 scripts/
+local/
 supabase/
 .venv/
 .agents/
