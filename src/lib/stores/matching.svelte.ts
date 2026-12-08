@@ -78,8 +78,11 @@ class MatchingStore {
 	loadingFriendIds = $state<Record<string, boolean>>({});
 	friendNotices = $state<Record<string, string>>({});
 
-	loadingLibraries = $state(false);
-	loadingFriends = $state(false);
+	loadingSteam = $state(false);
+	loadingEpic = $state(false);
+	loadingGamePass = $state(false);
+	loadingSteamFriends = $state(false);
+	loadingEpicFriends = $state(false);
 	loadingRecommendations = $state(false);
 	loadError = $state<string | null>(null);
 	ownSteamPrivate = $state(false);
@@ -95,26 +98,59 @@ class MatchingStore {
 	loadingRequirementsFor = $state<string | null>(null);
 	requirementsError = $state<string | null>(null);
 
-	private loadedSignature = '';
-	private loadSeq = 0;
+	private loadedSteamId: string | null = null;
+	private loadedEpicKey: string | null = null;
+	private loadedGamePass = false;
+	private loadedRecommendationsSignature = '';
+	private loadedSteamFriends: FriendProfile[] = [];
+	private loadedEpicFriends: FriendProfile[] = [];
+	private providerErrors: Record<
+		'steam' | 'epic' | 'gamepass' | 'steamFriends' | 'epicFriends',
+		string | null
+	> = {
+		steam: null,
+		epic: null,
+		gamepass: null,
+		steamFriends: null,
+		epicFriends: null
+	};
+	private resetSeq = 0;
+	private steamSeq = 0;
+	private epicSeq = 0;
+	private gamePassSeq = 0;
 
 	constructor() {
 		sessionStore.registerLogoutCleanup(() => this.reset());
 	}
 
 	reset(): void {
-		this.loadSeq += 1;
+		this.resetSeq += 1;
+		this.steamSeq += 1;
+		this.epicSeq += 1;
+		this.gamePassSeq += 1;
 		this.steamGames = [];
 		this.epicGames = [];
 		this.gamePassGames = [];
 		this.catalogCandidates = [];
 		this.friends = [];
+		this.loadedSteamFriends = [];
+		this.loadedEpicFriends = [];
 		this.identityLibraries = {};
 		this.loadingFriendIds = {};
 		this.friendNotices = {};
-		this.loadingLibraries = false;
-		this.loadingFriends = false;
+		this.loadingSteam = false;
+		this.loadingEpic = false;
+		this.loadingGamePass = false;
+		this.loadingSteamFriends = false;
+		this.loadingEpicFriends = false;
 		this.loadingRecommendations = false;
+		this.providerErrors = {
+			steam: null,
+			epic: null,
+			gamepass: null,
+			steamFriends: null,
+			epicFriends: null
+		};
 		this.loadError = null;
 		this.ownSteamPrivate = false;
 		this.ownSteamFriendsPrivate = false;
@@ -126,7 +162,10 @@ class MatchingStore {
 		this.requirementsCache = {};
 		this.loadingRequirementsFor = null;
 		this.requirementsError = null;
-		this.loadedSignature = '';
+		this.loadedSteamId = null;
+		this.loadedEpicKey = null;
+		this.loadedGamePass = false;
+		this.loadedRecommendationsSignature = '';
 	}
 
 	importedGameCards = $derived.by<GameCard[]>(() =>
@@ -162,6 +201,23 @@ class MatchingStore {
 			...this.importedGameCards
 		])
 	);
+
+	isAnyLibraryLoading = $derived(
+		this.loadingSteam ||
+			this.loadingEpic ||
+			this.loadingGamePass ||
+			(!sessionStore.hydrated && Boolean(sessionStore.epicAccountId))
+	);
+
+	loadingLibraries = $derived(this.isAnyLibraryLoading && this.allUserGames.length === 0);
+
+	isAnyFriendsLoading = $derived(
+		this.loadingSteamFriends ||
+			this.loadingEpicFriends ||
+			(!sessionStore.hydrated && Boolean(sessionStore.epicAccountId))
+	);
+
+	loadingFriends = $derived(this.isAnyFriendsLoading && this.friends.length === 0);
 
 	selectedProfiles = $derived(this.friends.filter((friend) => friend.selected));
 
@@ -219,205 +275,18 @@ class MatchingStore {
 		}
 	);
 
-	private currentAccountSignature(): string {
-		const importedTitles = sessionStore.importedGames
-			.map((game) => `${game.appId ?? ''}:${game.title.trim().toLowerCase()}`)
-			.join('|');
-		return JSON.stringify({
-			userId: sessionStore.user?.id ?? 'guest',
-			steamId: sessionStore.steamId,
-			epicAccountId: sessionStore.epicAccountId,
-			hasGamePass: sessionStore.hasGamePass,
-			importedTitles
-		});
+	private syncLoadError(): void {
+		this.loadError =
+			this.providerErrors.steam ??
+			this.providerErrors.epic ??
+			this.providerErrors.gamepass ??
+			this.providerErrors.steamFriends ??
+			this.providerErrors.epicFriends ??
+			null;
 	}
 
-	async loadAll(force = false): Promise<void> {
-		const signature = this.currentAccountSignature();
-		if (!force && signature === this.loadedSignature) {
-			return;
-		}
-		const seq = ++this.loadSeq;
-		this.loadedSignature = signature;
-
-		const steamId = sessionStore.steamId;
-		const epicAccountId = sessionStore.epicAccountId;
-		const hasGamePass = sessionStore.hasGamePass;
-
-		if (force) {
-			this.identityLibraries = {};
-			this.friendNotices = {};
-			await Promise.all([
-				steamId ? queryClient.invalidateQueries({ queryKey: ['steam'] }) : Promise.resolve(),
-				epicAccountId ? queryClient.invalidateQueries({ queryKey: ['epic'] }) : Promise.resolve(),
-				hasGamePass
-					? queryClient.invalidateQueries({ queryKey: queryKeys.gamepass })
-					: Promise.resolve()
-			]);
-			if (seq !== this.loadSeq) return;
-		}
-
-		this.loadingLibraries = true;
-		this.loadingFriends = true;
-		this.loadError = null;
-		this.ownSteamPrivate = false;
-		this.ownSteamFriendsPrivate = false;
-
-		const errors: string[] = [];
-		let epicUnauthorized = false;
-
-		const steamLibPromise = steamId
-			? queryClient
-					.fetchQuery({
-						queryKey: queryKeys.steamLibrary(steamId),
-						queryFn: () => apiClient.steamLibrary(steamId),
-						staleTime: 10 * 60_000
-					})
-					.then((res) => ({ games: res.games, isPrivate: res.isPrivate }))
-					.catch((err: unknown) => {
-						errors.push(err instanceof Error ? err.message : 'Failed to load Steam library');
-						return { games: [] as GameCard[], isPrivate: false };
-					})
-			: Promise.resolve({ games: [] as GameCard[], isPrivate: false });
-
-		const epicLibPromise = epicAccountId
-			? queryClient
-					.fetchQuery({
-						queryKey: queryKeys.epicLibrary(epicAccountId),
-						queryFn: () => apiClient.epicLibrary(),
-						staleTime: 10 * 60_000
-					})
-					.then((res) => res.games)
-					.catch((err: unknown) => {
-						if (err instanceof ApiError && err.status === 401) {
-							if (!epicUnauthorized) {
-								epicUnauthorized = true;
-								errors.push(
-									'Your Epic Games session expired. Reconnect Epic Games to load your library and friends.'
-								);
-							}
-						} else {
-							errors.push(err instanceof Error ? err.message : 'Failed to load Epic library');
-						}
-						return [] as GameCard[];
-					})
-			: Promise.resolve([] as GameCard[]);
-
-		const gamePassPromise = hasGamePass
-			? queryClient
-					.fetchQuery({
-						queryKey: queryKeys.gamepass,
-						queryFn: () => apiClient.gamePassCatalog(),
-						staleTime: 30 * 60_000
-					})
-					.then((res) => res.games)
-					.catch((err: unknown) => {
-						errors.push(err instanceof Error ? err.message : 'Failed to load Game Pass catalog');
-						return [] as GameCard[];
-					})
-			: Promise.resolve([] as GameCard[]);
-
-		const steamFriendsPromise = steamId
-			? queryClient
-					.fetchQuery({
-						queryKey: queryKeys.steamFriends(steamId),
-						queryFn: () => apiClient.steamFriends(steamId),
-						staleTime: 10 * 60_000
-					})
-					.then((res): { friends: FriendProfile[]; isPrivate: boolean } => ({
-						isPrivate: res.isPrivate,
-						friends: res.friends.map((friend) => {
-							const identity: IdentityRef = {
-								platform: 'steam',
-								accountId: friend.steamId,
-								displayName: friend.name,
-								avatar: friend.avatar,
-								isPrivate: friend.isPrivate
-							};
-							return {
-								profileId: `steam:${friend.steamId}`,
-								identities: [identity],
-								connections: deriveConnectionsFromIdentities([identity]),
-								selected: false,
-								expanded: false
-							};
-						})
-					}))
-					.catch((err: unknown): { friends: FriendProfile[]; isPrivate: boolean } => {
-						errors.push(err instanceof Error ? err.message : 'Failed to load Steam friends');
-						return { friends: [], isPrivate: false };
-					})
-			: Promise.resolve<{ friends: FriendProfile[]; isPrivate: boolean }>({
-					friends: [],
-					isPrivate: false
-				});
-
-		const epicFriendsPromise = epicAccountId
-			? queryClient
-					.fetchQuery({
-						queryKey: queryKeys.epicFriends(epicAccountId),
-						queryFn: () => apiClient.epicFriends(),
-						staleTime: 10 * 60_000
-					})
-					.then((res): FriendProfile[] =>
-						res.friends.map((friend) => {
-							const identity: IdentityRef = {
-								platform: 'epic',
-								accountId: friend.accountId,
-								displayName: friend.displayName,
-								avatar: null,
-								qcoopUserId: friend.qcoopUserId,
-								qcoopUsername: friend.qcoopUsername
-							};
-							return {
-								profileId: `epic:${friend.accountId}`,
-								identities: [identity],
-								connections: deriveConnectionsFromIdentities([identity]),
-								selected: false,
-								expanded: false
-							};
-						})
-					)
-					.catch((err: unknown): FriendProfile[] => {
-						if (err instanceof ApiError && err.status === 401) {
-							if (!epicUnauthorized) {
-								epicUnauthorized = true;
-								errors.push(
-									'Your Epic Games session expired. Reconnect Epic Games to load your library and friends.'
-								);
-							}
-						} else {
-							errors.push(err instanceof Error ? err.message : 'Failed to load Epic friends');
-						}
-						return [];
-					})
-			: Promise.resolve<FriendProfile[]>([]);
-
-		const [steamLibRes, epicGamesRes, gamePassGamesRes, steamFriendsRes, epicFriends] =
-			await Promise.all([
-				steamLibPromise,
-				epicLibPromise,
-				gamePassPromise,
-				steamFriendsPromise,
-				epicFriendsPromise
-			]);
-
-		if (seq !== this.loadSeq) {
-			return;
-		}
-
-		this.steamGames = steamLibRes.games;
-		this.ownSteamPrivate = steamLibRes.isPrivate;
-		this.epicGames = epicGamesRes;
-		this.gamePassGames = gamePassGamesRes;
-		this.ownSteamFriendsPrivate = steamFriendsRes.isPrivate;
-		this.loadingLibraries = false;
-
-		if (epicUnauthorized) {
-			sessionStore.setEpicAccountId(null);
-		}
-
-		const incomingFriends = [...steamFriendsRes.friends, ...epicFriends];
+	private rebuildFriends(): void {
+		const incomingFriends = [...this.loadedSteamFriends, ...this.loadedEpicFriends];
 		const incomingKeys = new Set<string>();
 		for (const profile of incomingFriends) {
 			for (const id of profile.identities) {
@@ -426,8 +295,8 @@ class MatchingStore {
 		}
 
 		const connectedFriendPlatforms = new Set<'steam' | 'epic'>();
-		if (steamId) connectedFriendPlatforms.add('steam');
-		if (epicAccountId && !epicUnauthorized) connectedFriendPlatforms.add('epic');
+		if (sessionStore.steamId) connectedFriendPlatforms.add('steam');
+		if (sessionStore.epicAccountId) connectedFriendPlatforms.add('epic');
 
 		// Restore persisted cross-platform merged friend groups that match current connected platforms
 		const local = loadLocalState();
@@ -453,34 +322,389 @@ class MatchingStore {
 				expanded: false
 			}));
 
-		// Preserve selection state if loadAll(true) was called again
-		const previouslySelected = new Set(
-			this.friends.filter((f) => f.selected).map((f) => f.profileId)
-		);
+		// Preserve selection and expansion state across progressive provider arrivals and reloads
+		const previouslySelectedProfiles = new Set<string>();
+		const previouslySelectedIdentities = new Set<string>();
+		const previouslyExpandedProfiles = new Set<string>();
+		for (const friend of this.friends) {
+			if (friend.selected) {
+				previouslySelectedProfiles.add(friend.profileId);
+				for (const id of friend.identities) {
+					previouslySelectedIdentities.add(identityKey(id));
+				}
+			}
+			if (friend.expanded) {
+				previouslyExpandedProfiles.add(friend.profileId);
+			}
+		}
 
 		this.friends = mergeFriendProfiles(restoredGroups, incomingFriends).map((profile) => ({
 			...profile,
-			selected: previouslySelected.has(profile.profileId)
+			selected:
+				previouslySelectedProfiles.has(profile.profileId) ||
+				profile.identities.some((id) => previouslySelectedIdentities.has(identityKey(id))),
+			expanded: previouslyExpandedProfiles.has(profile.profileId)
 		}));
-
-		this.loadingFriends = false;
 
 		for (const profile of this.friends) {
 			if (profile.selected) {
 				void this.ensureFriendLibrariesLoaded(profile);
 			}
 		}
-
-		if (errors.length > 0) {
-			this.loadError = errors[0];
-			this.loadedSignature = '';
-		}
-
-		void this.loadCatalogRecommendations();
 	}
 
-	async loadCatalogRecommendations(): Promise<void> {
+	private maybeTriggerRecommendations(force = false): void {
+		if (this.isAnyLibraryLoading || !sessionStore.canBeginMatching) {
+			return;
+		}
 		const tags = getTopPlayedTags(this.allUserGames, 6);
+		const signature = tags.join(',');
+		if (
+			!force &&
+			signature === this.loadedRecommendationsSignature &&
+			this.catalogCandidates.length > 0
+		) {
+			return;
+		}
+		this.loadedRecommendationsSignature = signature;
+		void this.loadCatalogRecommendations(tags);
+	}
+
+	private async loadSteam(steamId: string, seq: number): Promise<void> {
+		this.loadingSteam = true;
+		this.loadingSteamFriends = true;
+		this.providerErrors.steam = null;
+		this.providerErrors.steamFriends = null;
+		this.syncLoadError();
+
+		const steamLibTask = queryClient
+			.fetchQuery({
+				queryKey: queryKeys.steamLibrary(steamId),
+				queryFn: () => apiClient.steamLibrary(steamId),
+				staleTime: 10 * 60_000
+			})
+			.then((res) => {
+				if (seq !== this.steamSeq) return;
+				this.steamGames = res.games;
+				this.ownSteamPrivate = res.isPrivate;
+			})
+			.catch((err: unknown) => {
+				if (seq !== this.steamSeq) return;
+				this.steamGames = [];
+				this.ownSteamPrivate = false;
+				this.providerErrors.steam =
+					err instanceof Error ? err.message : 'Failed to load Steam library';
+				this.syncLoadError();
+			})
+			.finally(() => {
+				if (seq !== this.steamSeq) return;
+				this.loadingSteam = false;
+				this.maybeTriggerRecommendations();
+			});
+
+		const steamFriendsTask = queryClient
+			.fetchQuery({
+				queryKey: queryKeys.steamFriends(steamId),
+				queryFn: () => apiClient.steamFriends(steamId),
+				staleTime: 10 * 60_000
+			})
+			.then((res) => {
+				if (seq !== this.steamSeq) return;
+				this.ownSteamFriendsPrivate = res.isPrivate;
+				this.loadedSteamFriends = res.friends.map((friend) => {
+					const identity: IdentityRef = {
+						platform: 'steam',
+						accountId: friend.steamId,
+						displayName: friend.name,
+						avatar: friend.avatar,
+						isPrivate: friend.isPrivate
+					};
+					return {
+						profileId: `steam:${friend.steamId}`,
+						identities: [identity],
+						connections: deriveConnectionsFromIdentities([identity]),
+						selected: false,
+						expanded: false
+					};
+				});
+				this.rebuildFriends();
+			})
+			.catch((err: unknown) => {
+				if (seq !== this.steamSeq) return;
+				this.loadedSteamFriends = [];
+				this.ownSteamFriendsPrivate = false;
+				this.rebuildFriends();
+				this.providerErrors.steamFriends =
+					err instanceof Error ? err.message : 'Failed to load Steam friends';
+				this.syncLoadError();
+			})
+			.finally(() => {
+				if (seq !== this.steamSeq) return;
+				this.loadingSteamFriends = false;
+			});
+
+		await Promise.all([steamLibTask, steamFriendsTask]);
+	}
+
+	private async loadEpic(epicAccountId: string, seq: number): Promise<void> {
+		this.loadingEpic = true;
+		this.loadingEpicFriends = true;
+		this.providerErrors.epic = null;
+		this.providerErrors.epicFriends = null;
+		this.syncLoadError();
+
+		const handleUnauthorized = () => {
+			this.epicSeq += 1;
+			this.loadedEpicKey = null;
+			this.epicGames = [];
+			this.loadedEpicFriends = [];
+			this.loadingEpic = false;
+			this.loadingEpicFriends = false;
+			this.providerErrors.epic =
+				'Your Epic Games session expired. Reconnect Epic Games to load your library and friends.';
+			this.providerErrors.epicFriends = null;
+			this.syncLoadError();
+			this.rebuildFriends();
+			sessionStore.setEpicAccountId(null);
+			this.maybeTriggerRecommendations();
+		};
+
+		const epicLibTask = queryClient
+			.fetchQuery({
+				queryKey: queryKeys.epicLibrary(epicAccountId),
+				queryFn: () => apiClient.epicLibrary(),
+				staleTime: 10 * 60_000
+			})
+			.then((res) => {
+				if (seq !== this.epicSeq) return;
+				this.epicGames = res.games;
+			})
+			.catch((err: unknown) => {
+				if (seq !== this.epicSeq) return;
+				if (err instanceof ApiError && err.status === 401) {
+					handleUnauthorized();
+					return;
+				}
+				this.epicGames = [];
+				this.providerErrors.epic =
+					err instanceof Error ? err.message : 'Failed to load Epic library';
+				this.syncLoadError();
+			})
+			.finally(() => {
+				if (seq !== this.epicSeq) return;
+				this.loadingEpic = false;
+				this.maybeTriggerRecommendations();
+			});
+
+		const epicFriendsTask = queryClient
+			.fetchQuery({
+				queryKey: queryKeys.epicFriends(epicAccountId),
+				queryFn: () => apiClient.epicFriends(),
+				staleTime: 10 * 60_000
+			})
+			.then((res) => {
+				if (seq !== this.epicSeq) return;
+				this.loadedEpicFriends = res.friends.map((friend) => {
+					const identity: IdentityRef = {
+						platform: 'epic',
+						accountId: friend.accountId,
+						displayName: friend.displayName,
+						avatar: null,
+						qcoopUserId: friend.qcoopUserId,
+						qcoopUsername: friend.qcoopUsername
+					};
+					return {
+						profileId: `epic:${friend.accountId}`,
+						identities: [identity],
+						connections: deriveConnectionsFromIdentities([identity]),
+						selected: false,
+						expanded: false
+					};
+				});
+				this.rebuildFriends();
+			})
+			.catch((err: unknown) => {
+				if (seq !== this.epicSeq) return;
+				if (err instanceof ApiError && err.status === 401) {
+					handleUnauthorized();
+					return;
+				}
+				this.loadedEpicFriends = [];
+				this.rebuildFriends();
+				this.providerErrors.epicFriends =
+					err instanceof Error ? err.message : 'Failed to load Epic friends';
+				this.syncLoadError();
+			})
+			.finally(() => {
+				if (seq !== this.epicSeq) return;
+				this.loadingEpicFriends = false;
+			});
+
+		await Promise.all([epicLibTask, epicFriendsTask]);
+	}
+
+	private async loadGamePass(seq: number): Promise<void> {
+		this.loadingGamePass = true;
+		this.providerErrors.gamepass = null;
+		this.syncLoadError();
+
+		try {
+			const res = await queryClient.fetchQuery({
+				queryKey: queryKeys.gamepass,
+				queryFn: () => apiClient.gamePassCatalog(),
+				staleTime: 30 * 60_000
+			});
+			if (seq !== this.gamePassSeq) return;
+			this.gamePassGames = res.games;
+		} catch (err: unknown) {
+			if (seq !== this.gamePassSeq) return;
+			this.gamePassGames = [];
+			this.providerErrors.gamepass =
+				err instanceof Error ? err.message : 'Failed to load Game Pass catalog';
+			this.syncLoadError();
+		} finally {
+			if (seq === this.gamePassSeq) {
+				this.loadingGamePass = false;
+				this.maybeTriggerRecommendations();
+			}
+		}
+	}
+
+	async loadAll(force = false): Promise<void> {
+		if (!sessionStore.localReady) {
+			return;
+		}
+
+		const resetSeq = this.resetSeq;
+		const steamId = sessionStore.steamId;
+		const epicAccountId = sessionStore.hydrated ? sessionStore.epicAccountId : null;
+		const epicKey = epicAccountId ? `${sessionStore.user?.id ?? 'guest'}:${epicAccountId}` : null;
+		const hasGamePass = sessionStore.hasGamePass;
+
+		if (force) {
+			this.identityLibraries = {};
+			this.friendNotices = {};
+			this.providerErrors = {
+				steam: null,
+				epic: null,
+				gamepass: null,
+				steamFriends: null,
+				epicFriends: null
+			};
+			this.loadError = null;
+			this.loadedSteamId = null;
+			this.loadedEpicKey = null;
+			this.loadedGamePass = false;
+			this.loadedRecommendationsSignature = '';
+
+			await Promise.all([
+				steamId ? queryClient.invalidateQueries({ queryKey: ['steam'] }) : Promise.resolve(),
+				epicAccountId ? queryClient.invalidateQueries({ queryKey: ['epic'] }) : Promise.resolve(),
+				hasGamePass
+					? queryClient.invalidateQueries({ queryKey: queryKeys.gamepass })
+					: Promise.resolve()
+			]);
+			if (resetSeq !== this.resetSeq) return;
+		}
+
+		const tasks: Array<Promise<void>> = [];
+
+		// Steam: start immediately once localReady without waiting for /api/me
+		if (!steamId) {
+			if (
+				this.loadedSteamId !== null ||
+				this.loadingSteam ||
+				this.loadingSteamFriends ||
+				this.steamGames.length > 0 ||
+				this.loadedSteamFriends.length > 0
+			) {
+				this.steamSeq += 1;
+				this.loadedSteamId = null;
+				this.steamGames = [];
+				this.loadedSteamFriends = [];
+				this.ownSteamPrivate = false;
+				this.ownSteamFriendsPrivate = false;
+				this.loadingSteam = false;
+				this.loadingSteamFriends = false;
+				this.providerErrors.steam = null;
+				this.providerErrors.steamFriends = null;
+				this.syncLoadError();
+				this.rebuildFriends();
+			}
+		} else if (
+			force ||
+			steamId !== this.loadedSteamId ||
+			(!this.loadingSteam && this.providerErrors.steam !== null) ||
+			(!this.loadingSteamFriends && this.providerErrors.steamFriends !== null)
+		) {
+			this.loadedSteamId = steamId;
+			const seq = ++this.steamSeq;
+			tasks.push(this.loadSteam(steamId, seq));
+		}
+
+		// Game Pass: start immediately once localReady without waiting for /api/me
+		if (!hasGamePass) {
+			if (this.loadedGamePass || this.loadingGamePass || this.gamePassGames.length > 0) {
+				this.gamePassSeq += 1;
+				this.loadedGamePass = false;
+				this.gamePassGames = [];
+				this.loadingGamePass = false;
+				this.providerErrors.gamepass = null;
+				this.syncLoadError();
+			}
+		} else if (
+			force ||
+			!this.loadedGamePass ||
+			(!this.loadingGamePass && this.providerErrors.gamepass !== null)
+		) {
+			this.loadedGamePass = true;
+			const seq = ++this.gamePassSeq;
+			tasks.push(this.loadGamePass(seq));
+		}
+
+		// Epic: wait for /api/me hydration so stale localStorage IDs never trigger 401s
+		if (sessionStore.hydrated) {
+			if (!epicKey || !epicAccountId) {
+				if (
+					this.loadedEpicKey !== null ||
+					this.loadingEpic ||
+					this.loadingEpicFriends ||
+					this.epicGames.length > 0 ||
+					this.loadedEpicFriends.length > 0
+				) {
+					this.epicSeq += 1;
+					this.loadedEpicKey = null;
+					this.epicGames = [];
+					this.loadedEpicFriends = [];
+					this.loadingEpic = false;
+					this.loadingEpicFriends = false;
+					this.providerErrors.epic = null;
+					this.providerErrors.epicFriends = null;
+					this.syncLoadError();
+					this.rebuildFriends();
+				}
+			} else if (
+				force ||
+				epicKey !== this.loadedEpicKey ||
+				(!this.loadingEpic && this.providerErrors.epic !== null) ||
+				(!this.loadingEpicFriends && this.providerErrors.epicFriends !== null)
+			) {
+				this.loadedEpicKey = epicKey;
+				const seq = ++this.epicSeq;
+				tasks.push(this.loadEpic(epicAccountId, seq));
+			}
+		}
+
+		if (tasks.length === 0) {
+			this.maybeTriggerRecommendations(force);
+			return;
+		}
+
+		await Promise.all(tasks);
+	}
+
+	async loadCatalogRecommendations(tagsArg?: string[]): Promise<void> {
+		const tags = tagsArg ?? getTopPlayedTags(this.allUserGames, 6);
 		this.loadingRecommendations = true;
 		try {
 			const res = await queryClient.fetchQuery({

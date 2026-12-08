@@ -14,6 +14,7 @@ import {
 import { ensureDbSchema, getDb } from '../db/client';
 import { getCache, setCache } from '../db/kv-cache';
 import { externalAccounts } from '../db/schema';
+import { enrichGameMetadata, hasEnrichmentConfig } from './enrichment';
 
 const EPIC_TOKEN_URL =
 	'https://account-public-service-prod03.ol.epicgames.com/account/api/oauth/token';
@@ -447,8 +448,12 @@ export async function fetchEpicFriends(
 	if (ids.length === 0) return [];
 
 	const displayNames = new Map<string, string>();
+	const chunks: string[][] = [];
 	for (let i = 0; i < ids.length; i += 100) {
-		const chunk = ids.slice(i, i + 100);
+		chunks.push(ids.slice(i, i + 100));
+	}
+
+	const accountChunks = await mapWithConcurrency(chunks, 3, async (chunk) => {
 		const params = new URLSearchParams();
 		for (const id of chunk) params.append('accountId', id);
 
@@ -456,13 +461,13 @@ export async function fetchEpicFriends(
 			headers: { Authorization: `Bearer ${accessToken}` },
 			signal: AbortSignal.timeout(FETCH_TIMEOUT_MS)
 		});
-		if (!accRes.ok) continue;
+		if (!accRes.ok) return [] as Array<{ id?: string; displayName?: string }>;
+		return (await accRes.json()) as Array<{ id?: string; displayName?: string }>;
+	});
 
-		const accounts = (await accRes.json()) as Array<{ id?: string; displayName?: string }>;
-		for (const acc of accounts) {
-			if (acc.id && acc.displayName) {
-				displayNames.set(acc.id, acc.displayName);
-			}
+	for (const acc of accountChunks.flat()) {
+		if (acc.id && acc.displayName) {
+			displayNames.set(acc.id, acc.displayName);
 		}
 	}
 
@@ -553,8 +558,12 @@ async function fetchCatalogBulkItems(
 	catalogItemIds: string[]
 ): Promise<Map<string, EpicCatalogBulkItem>> {
 	const result = new Map<string, EpicCatalogBulkItem>();
+	const chunks: string[][] = [];
 	for (let i = 0; i < catalogItemIds.length; i += 50) {
-		const chunk = catalogItemIds.slice(i, i + 50);
+		chunks.push(catalogItemIds.slice(i, i + 50));
+	}
+
+	const chunkEntries = await mapWithConcurrency(chunks, 3, async (chunk) => {
 		const params = new URLSearchParams({
 			includeDLCDetails: 'true',
 			includeMainGameDetails: 'true'
@@ -566,23 +575,30 @@ async function fetchCatalogBulkItems(
 				headers: { Authorization: `Bearer ${accessToken}` },
 				signal: AbortSignal.timeout(FETCH_TIMEOUT_MS)
 			});
-			if (!res.ok) continue;
+			if (!res.ok) return [] as Array<[string, EpicCatalogBulkItem]>;
 
 			const data = (await res.json()) as
 				| Record<string, EpicCatalogBulkItem>
 				| EpicCatalogBulkItem[];
+			const entries: Array<[string, EpicCatalogBulkItem]> = [];
 			if (Array.isArray(data)) {
 				for (const item of data) {
-					if (item?.id) result.set(item.id, item);
+					if (item?.id) entries.push([item.id, item]);
 				}
 			} else if (data && typeof data === 'object') {
 				for (const [key, item] of Object.entries(data)) {
-					if (item) result.set(item.id ?? key, item);
+					if (item) entries.push([item.id ?? key, item]);
 				}
 			}
+			return entries;
 		} catch {
 			// Non-fatal: continue with remaining chunks
+			return [] as Array<[string, EpicCatalogBulkItem]>;
 		}
+	});
+
+	for (const [id, item] of chunkEntries.flat()) {
+		result.set(id, item);
 	}
 	return result;
 }
@@ -687,13 +703,17 @@ function cachedEpicToGameCard(cached: CachedListing, dlcs: GameDlc[]): GameCard 
 
 export async function buildEpicGameDetails(
 	accessToken: string,
-	records: EpicLibraryRecord[]
+	records: EpicLibraryRecord[],
+	options?: { maxNew?: number }
 ): Promise<{ games: GameCard[]; listingIds: string[] }> {
 	if (records.length === 0) return { games: [], listingIds: [] };
 
+	const maxNew = options?.maxNew ?? 35;
 	const allStoreIds = records.map((r) => r.catalogItemId);
 	const cachedMap = await getCachedListings('epic', allStoreIds);
-	const uncachedRecords = records.filter((r) => !cachedMap.has(r.catalogItemId));
+	const uncachedRecords = records
+		.filter((r) => !cachedMap.has(r.catalogItemId))
+		.slice(0, Math.max(0, maxNew));
 
 	const newlyUpserted = new Map<string, UpsertListingInput>();
 	let upsertedListingIds = new Map<string, string>();
@@ -756,6 +776,8 @@ export async function buildEpicGameDetails(
 				requirements,
 				tags,
 				coopModes,
+				rating: null,
+				maxPlayers: null,
 				price: null,
 				providerMeta: {
 					namespace: rec.namespace,
@@ -774,7 +796,30 @@ export async function buildEpicGameDetails(
 			return input;
 		});
 
-		upsertedListingIds = await upsertListings('epic', inputs);
+		if (hasEnrichmentConfig()) {
+			const baseGameInputs = inputs.filter((i) => i.kind === 'game').slice(0, 15);
+			await mapWithConcurrency(baseGameInputs, 4, async (input) => {
+				const enriched = await enrichGameMetadata(input.title, 'epic');
+				if (!enriched) return;
+				if (enriched.tags.length > 0) {
+					input.tags = [...new Set([...input.tags, ...enriched.tags])];
+				}
+				if (enriched.coopModes.length > 0) {
+					input.coopModes = [...new Set([...(input.coopModes ?? []), ...enriched.coopModes])];
+				}
+				if (enriched.rating !== null) {
+					input.rating = input.rating ?? enriched.rating;
+				}
+				if (enriched.maxPlayers !== null) {
+					input.maxPlayers = input.maxPlayers ?? enriched.maxPlayers;
+				}
+				if (enriched.price !== null) {
+					input.price = input.price ?? enriched.price;
+				}
+			});
+		}
+
+		upsertedListingIds = await upsertListings('epic', inputs, cachedMap);
 	}
 
 	// Group owned DLCs under their parent base game
@@ -814,22 +859,50 @@ export async function buildEpicGameDetails(
 		}
 
 		const fresh = newlyUpserted.get(rec.catalogItemId);
-		if (!fresh || fresh.kind === 'dlc') continue;
+		if (fresh) {
+			if (fresh.kind === 'dlc') continue;
+			const dlcs = dlcsByParent.get(fresh.storeGameId) ?? [];
+			games.push({
+				appId: hashIdFromString(fresh.storeGameId),
+				storeGameId: fresh.storeGameId,
+				name: fresh.title,
+				imageUrl: primaryImageUrl(fresh.images) ?? '',
+				platform: 'epic',
+				tags: fresh.tags,
+				coopModes: fresh.coopModes ?? [],
+				rating: fresh.rating ?? null,
+				players: fresh.maxPlayers ?? null,
+				description: fresh.description,
+				price: fresh.price ?? null,
+				requirements: fresh.requirements,
+				...(dlcs.length > 0 ? { dlcs } : {})
+			});
+			continue;
+		}
 
-		const dlcs = dlcsByParent.get(fresh.storeGameId) ?? [];
+		// Remainder beyond maxNew: return a basic card from the library record without blocking
+		const fallbackImages = (rec.metadata?.keyImages ?? [])
+			.filter((img) => Boolean(img?.url))
+			.map((img) => ({ type: img.type || 'keyImage', url: img.url }));
+		const rawTags = (rec.metadata?.tags ?? []).map((t) =>
+			typeof t === 'string' ? t : (t.name ?? '')
+		);
+		const tags = [...new Set(rawTags.map(toTitleCaseTag).filter(Boolean))];
+		const dlcs = dlcsByParent.get(rec.catalogItemId) ?? [];
+
 		games.push({
-			appId: hashIdFromString(fresh.storeGameId),
-			storeGameId: fresh.storeGameId,
-			name: fresh.title,
-			imageUrl: primaryImageUrl(fresh.images) ?? '',
+			appId: hashIdFromString(rec.catalogItemId),
+			storeGameId: rec.catalogItemId,
+			name: rec.metadata?.title?.trim() || rec.appName,
+			imageUrl: primaryImageUrl(fallbackImages) ?? '',
 			platform: 'epic',
-			tags: fresh.tags,
-			coopModes: fresh.coopModes ?? [],
+			tags,
+			coopModes: [],
 			rating: null,
 			players: null,
-			description: fresh.description,
+			description: rec.metadata?.description?.trim() || null,
 			price: null,
-			requirements: fresh.requirements,
+			requirements: null,
 			...(dlcs.length > 0 ? { dlcs } : {})
 		});
 	}

@@ -12,6 +12,16 @@ const ITAD_SHOP_IDS: Record<'steam' | 'epic', number> = {
 	epic: 16
 };
 
+let inFlightIgdbToken: Promise<string | null> | null = null;
+
+export function hasIgdbConfig(): boolean {
+	return Boolean(process.env.IGDB_CLIENT_ID?.trim() && process.env.IGDB_CLIENT_SECRET?.trim());
+}
+
+export function hasEnrichmentConfig(): boolean {
+	return hasIgdbConfig() || Boolean(process.env.ITAD_API_KEY?.trim());
+}
+
 export type EnrichedMetadata = {
 	tags: string[];
 	coopModes: string[];
@@ -78,28 +88,43 @@ async function getIgdbAccessToken(clientId: string, clientSecret: string): Promi
 		// Fall through to live token request if cache is unavailable
 	}
 
-	const url = new URL(TWITCH_OAUTH_URL);
-	url.searchParams.set('client_id', clientId);
-	url.searchParams.set('client_secret', clientSecret);
-	url.searchParams.set('grant_type', 'client_credentials');
-
-	const res = await fetch(url, {
-		method: 'POST',
-		signal: AbortSignal.timeout(ENRICH_TIMEOUT_MS)
-	});
-	if (!res.ok) return null;
-
-	const data = (await res.json()) as { access_token?: string; expires_in?: number };
-	if (!data.access_token) return null;
-
-	const ttl = Math.max(60, (data.expires_in ?? 3600) - 300);
-	try {
-		await setCache(IGDB_TOKEN_CACHE_KEY, data.access_token, ttl);
-	} catch {
-		// Non-fatal if cache write fails
+	if (inFlightIgdbToken) {
+		return inFlightIgdbToken;
 	}
 
-	return data.access_token;
+	const run = (async (): Promise<string | null> => {
+		const url = new URL(TWITCH_OAUTH_URL);
+		url.searchParams.set('client_id', clientId);
+		url.searchParams.set('client_secret', clientSecret);
+		url.searchParams.set('grant_type', 'client_credentials');
+
+		const res = await fetch(url, {
+			method: 'POST',
+			signal: AbortSignal.timeout(ENRICH_TIMEOUT_MS)
+		});
+		if (!res.ok) return null;
+
+		const data = (await res.json()) as { access_token?: string; expires_in?: number };
+		if (!data.access_token) return null;
+
+		const ttl = Math.max(60, (data.expires_in ?? 3600) - 300);
+		try {
+			await setCache(IGDB_TOKEN_CACHE_KEY, data.access_token, ttl);
+		} catch {
+			// Non-fatal if cache write fails
+		}
+
+		return data.access_token;
+	})();
+
+	inFlightIgdbToken = run;
+	try {
+		return await run;
+	} finally {
+		if (inFlightIgdbToken === run) {
+			inFlightIgdbToken = null;
+		}
+	}
 }
 
 export async function fetchIgdbMetadata(
@@ -269,9 +294,7 @@ export async function enrichGameMetadata(
 	title: string,
 	provider: 'steam' | 'epic'
 ): Promise<EnrichedMetadata | null> {
-	const hasIgdb = Boolean(
-		process.env.IGDB_CLIENT_ID?.trim() && process.env.IGDB_CLIENT_SECRET?.trim()
-	);
+	const hasIgdb = hasIgdbConfig();
 	const hasItad = Boolean(process.env.ITAD_API_KEY?.trim());
 	if (!hasIgdb && !hasItad) return null;
 

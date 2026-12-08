@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { untrack } from 'svelte';
 	import { Gamepad2 } from '@lucide/svelte';
 	import type { TrendingGame } from '$lib/types';
 	import BackgroundGames from '$lib/components/BackgroundGames.svelte';
@@ -16,17 +17,18 @@
 	let activeIndex = $state(0);
 
 	$effect(() => {
-		if (games.length === 0) {
+		const count = games.length;
+		if (count === 0) {
 			activeIndex = 0;
 			return;
 		}
-		if (activeIndex >= games.length) {
+		if (untrack(() => activeIndex) >= count) {
 			activeIndex = 0;
 		}
-		if (games.length <= 1) return;
+		if (count <= 1) return;
 
 		const timer = setInterval(() => {
-			activeIndex = (activeIndex + 1) % games.length;
+			activeIndex = (untrack(() => activeIndex) + 1) % count;
 		}, 5000);
 
 		return () => clearInterval(timer);

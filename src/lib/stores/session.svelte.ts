@@ -1,3 +1,4 @@
+import { browser } from '$app/environment';
 import { apiClient, type PendingGuestConnections } from '$lib/api-client';
 import { getAuthClient } from '$lib/auth-client';
 import { clearLocalState, loadLocalState, saveLocalState } from '$lib/domain/local-state';
@@ -11,12 +12,30 @@ class SessionStore {
 	hasGamePass = $state(false);
 	importedGames = $state<ImportedGame[]>([]);
 	playerSpecs = $state<PlayerSystemSpecs | null>(null);
+	localReady = $state(false);
 	hydrated = $state(false);
 
 	private hydratePromise: Promise<void> | null = null;
 	private saveSpecsTimer: ReturnType<typeof setTimeout> | null = null;
 	private logoutCleanups: Array<() => void> = [];
 	private pendingGuest: PendingGuestConnections | null = null;
+
+	constructor() {
+		if (browser) {
+			this.initLocal();
+		}
+	}
+
+	initLocal(): void {
+		if (this.localReady) return;
+		const local = loadLocalState();
+		this.steamId = local.steamId;
+		this.epicAccountId = local.epicAccountId;
+		this.hasGamePass = local.hasGamePass;
+		this.importedGames = local.importedGames;
+		this.playerSpecs = local.playerSpecs;
+		this.localReady = true;
+	}
 
 	get canBeginMatching(): boolean {
 		return Boolean(
@@ -42,12 +61,7 @@ class SessionStore {
 	}
 
 	private async runHydrate(): Promise<void> {
-		const local = loadLocalState();
-		this.steamId = local.steamId;
-		this.epicAccountId = local.epicAccountId;
-		this.hasGamePass = local.hasGamePass;
-		this.importedGames = local.importedGames;
-		this.playerSpecs = local.playerSpecs;
+		this.initLocal();
 
 		try {
 			const me = await apiClient.getMe();

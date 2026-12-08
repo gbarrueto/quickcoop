@@ -8,12 +8,12 @@ import { getAuth } from '../auth';
 import { decryptToken, encryptToken } from '../crypto';
 import { ensureDbSchema, getDb } from '../db/client';
 import {
+	getCatalogCurationReport,
 	getCatalogRecommendations,
 	getUserLibraryByProvider,
 	linkUserGames,
-	listIncompleteListings,
 	patchListingCuration,
-	primaryImageUrl
+	type CurationMissingFilter
 } from '../db/catalog';
 import { deleteCache, getCache, setCache } from '../db/kv-cache';
 import { externalAccounts, user as userTable } from '../db/schema';
@@ -73,6 +73,35 @@ const inFlightEphemeralRefresh = new Map<
 		forceRefresh: boolean;
 	}
 >();
+
+function stripRequirementsRawText(game: GameCard): GameCard {
+	if (!game.requirements) return game;
+	const { rawText: _rawText, ...summary } = game.requirements;
+	return {
+		...game,
+		requirements: Object.keys(summary).length > 0 ? summary : null
+	};
+}
+
+async function mapWithConcurrency<T, R>(
+	items: T[],
+	concurrency: number,
+	fn: (item: T) => Promise<R>
+): Promise<R[]> {
+	const results = Array.from<R>({ length: items.length });
+	let nextIndex = 0;
+
+	async function worker(): Promise<void> {
+		while (nextIndex < items.length) {
+			const idx = nextIndex++;
+			results[idx] = await fn(items[idx]);
+		}
+	}
+
+	const workers = Array.from({ length: Math.min(concurrency, items.length) }, () => worker());
+	await Promise.all(workers);
+	return results;
+}
 
 function safeEqualStrings(a: string, b: string): boolean {
 	const bufA = Buffer.from(a);
@@ -255,7 +284,9 @@ api.use('*', async (c, next) => {
 	c.set('user', null);
 
 	const cookieHeader = c.req.header('cookie') ?? '';
-	const isPublic = PUBLIC_API_PREFIXES.some((prefix) => c.req.path.startsWith(prefix));
+	const isPublic =
+		PUBLIC_API_PREFIXES.some((prefix) => c.req.path.startsWith(prefix)) ||
+		(c.req.path === '/api/steam/library' && c.req.query('enrich') === 'false');
 
 	if (!isPublic && cookieHeader.includes('better-auth.session_token')) {
 		try {
@@ -560,7 +591,7 @@ api.get('/steam/library', async (c) => {
 		if (enrich) {
 			const { games: detailed, excludedAppIds } = await buildSteamGameDetails(
 				owned.games.map((g) => g.appid),
-				{ maxNew: 60, includeNsfw }
+				{ maxNew: 30, includeNsfw }
 			);
 			const detailedByApp = new Map(detailed.map((g) => [g.appId, g]));
 
@@ -569,7 +600,10 @@ api.get('/steam/library', async (c) => {
 				.map((g) => {
 					const found = detailedByApp.get(g.appid);
 					if (found) {
-						return { ...found, playtimeMinutes: playtimeByApp.get(g.appid) ?? 0 };
+						return stripRequirementsRawText({
+							...found,
+							playtimeMinutes: playtimeByApp.get(g.appid) ?? 0
+						});
 					}
 					return {
 						appId: g.appid,
@@ -799,10 +833,11 @@ api.get('/epic/library', async (c) => {
 			);
 		}
 
+		const leanGames = games.map(stripRequirementsRawText);
 		return c.json({
 			accountId: account.accountId,
-			gamesCount: games.length,
-			games
+			gamesCount: leanGames.length,
+			games: leanGames
 		});
 	} catch (err) {
 		if (err instanceof EpicUnauthorizedError) {
@@ -905,20 +940,9 @@ api.get('/epic/friend-library/:userId', async (c) => {
 		}
 
 		const rows = await getUserLibraryByProvider(friendUserId, 'epic');
-		const games: GameCard[] = rows.map((row) => ({
+		const games = rows.map((row) => ({
 			appId: hashIdFromString(row.storeGameId),
-			storeGameId: row.storeGameId,
-			name: row.title,
-			imageUrl: primaryImageUrl(row.images) ?? '',
-			platform: 'epic',
-			tags: row.tags,
-			coopModes: row.coopModes,
-			rating: row.rating,
-			players: row.maxPlayers,
-			description: row.description,
-			price: row.price,
-			requirements: row.requirements,
-			playtimeMinutes: row.playtimeMinutes
+			name: row.title
 		}));
 
 		return c.json({ userId: friendUserId, games });
@@ -937,7 +961,9 @@ api.get('/epic/friend-library/:userId', async (c) => {
 api.get('/gamepass', async (c) => {
 	try {
 		const games = await fetchGamePassCatalog();
-		c.header('Cache-Control', 'public, max-age=300, s-maxage=3600, stale-while-revalidate=86400');
+		if (games.length > 0) {
+			c.header('Cache-Control', 'public, max-age=300, s-maxage=3600, stale-while-revalidate=86400');
+		}
 		return c.json({ games });
 	} catch (err) {
 		console.error('[api/gamepass] failed:', err);
@@ -948,7 +974,9 @@ api.get('/gamepass', async (c) => {
 api.get('/trending', async (c) => {
 	try {
 		const payload = await fetchTrendingMultiplayer();
-		c.header('Cache-Control', 'public, max-age=300, s-maxage=3600, stale-while-revalidate=86400');
+		if (payload.games.length > 0) {
+			c.header('Cache-Control', 'public, max-age=300, s-maxage=3600, stale-while-revalidate=86400');
+		}
 		return c.json(payload);
 	} catch (err) {
 		console.error('[api/trending] failed:', err);
@@ -997,6 +1025,16 @@ const curatePayloadSchema = z.object({
 	items: z.array(curateItemSchema).min(1).max(200)
 });
 
+const VALID_CURATE_PROVIDERS = new Set(['epic', 'steam', 'xbox', 'all']);
+const VALID_CURATE_MISSING = new Set<CurationMissingFilter>([
+	'price',
+	'rating',
+	'tags',
+	'image',
+	'description',
+	'any'
+]);
+
 api.get('/admin/curate', async (c) => {
 	const expectedSecret = process.env.CURATION_SECRET?.trim();
 	const providedSecret = c.req.header('x-curation-secret') ?? '';
@@ -1004,11 +1042,20 @@ api.get('/admin/curate', async (c) => {
 		return c.json({ error: 'Unauthorized' }, 401);
 	}
 
-	const provider = c.req.query('provider')?.trim() || 'epic';
-	const limit = Math.min(500, Math.max(1, Number(c.req.query('limit') ?? 200)));
-	const listings = await listIncompleteListings(provider, limit);
+	const rawProvider = c.req.query('provider')?.trim() || 'epic';
+	const provider = VALID_CURATE_PROVIDERS.has(rawProvider) ? rawProvider : 'epic';
+	const rawMissing = c.req.query('missing')?.trim() || 'price';
+	const missing: CurationMissingFilter = VALID_CURATE_MISSING.has(
+		rawMissing as CurationMissingFilter
+	)
+		? (rawMissing as CurationMissingFilter)
+		: 'price';
+	const rawLimit = Number(c.req.query('limit') ?? 200);
+	const limit = Math.min(500, Math.max(1, Number.isFinite(rawLimit) ? rawLimit : 200));
 
-	return c.json({ provider, count: listings.length, listings });
+	const { summary, listings } = await getCatalogCurationReport({ provider, missing, limit });
+
+	return c.json({ provider, missing, count: listings.length, summary, listings });
 });
 
 api.post('/admin/curate', async (c) => {
@@ -1023,10 +1070,7 @@ api.post('/admin/curate', async (c) => {
 		return c.json({ error: 'Invalid curation payload', issues: parsed.error.issues }, 400);
 	}
 
-	let updated = 0;
-	let notFound = 0;
-
-	for (const item of parsed.data.items) {
+	const prepared = await mapWithConcurrency(parsed.data.items, 4, async (item) => {
 		let tags = item.tags;
 		let coopModes = item.coopModes;
 		let rating = item.rating;
@@ -1048,7 +1092,7 @@ api.post('/admin/curate', async (c) => {
 			}
 		}
 
-		const ok = await patchListingCuration({
+		return {
 			provider: item.provider,
 			storeGameId: item.storeGameId,
 			tags,
@@ -1058,7 +1102,14 @@ api.post('/admin/curate', async (c) => {
 			maxPlayers,
 			images: item.images,
 			price
-		});
+		};
+	});
+
+	let updated = 0;
+	let notFound = 0;
+
+	for (const patch of prepared) {
+		const ok = await patchListingCuration(patch);
 		if (ok) updated += 1;
 		else notFound += 1;
 	}

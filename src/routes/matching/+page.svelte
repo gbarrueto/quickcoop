@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { untrack } from 'svelte';
 	import { ArrowLeft, Cpu, Gamepad2, Loader2, Sparkles, User } from '@lucide/svelte';
 	import BackgroundGames from '$lib/components/BackgroundGames.svelte';
 	import CategoryPanel from '$lib/components/matching/CategoryPanel.svelte';
@@ -24,16 +24,19 @@
 
 	let carouselGames = $derived(matchingStore.recommendedGames.slice(0, 8));
 
-	onMount(() => {
-		if (!sessionStore.hydrated) {
-			void sessionStore.hydrate();
-		}
-	});
-
 	$effect(() => {
-		if (sessionStore.hydrated && sessionStore.canBeginMatching) {
+		const localReady = sessionStore.localReady;
+		void sessionStore.hydrated;
+		void sessionStore.user?.id;
+		void sessionStore.steamId;
+		void sessionStore.epicAccountId;
+		void sessionStore.hasGamePass;
+		void sessionStore.importedGames.length;
+
+		if (!localReady) return;
+		untrack(() => {
 			void matchingStore.loadAll();
-		}
+		});
 	});
 
 	$effect(() => {
@@ -42,11 +45,11 @@
 			activeRecommendationIndex = 0;
 			return;
 		}
-		if (activeRecommendationIndex >= count) {
+		if (untrack(() => activeRecommendationIndex) >= count) {
 			activeRecommendationIndex = 0;
 		}
 		const interval = setInterval(() => {
-			activeRecommendationIndex = (activeRecommendationIndex + 1) % count;
+			activeRecommendationIndex = (untrack(() => activeRecommendationIndex) + 1) % count;
 		}, 8000);
 
 		return () => clearInterval(interval);
@@ -187,7 +190,7 @@
 	<main
 		class="relative z-10 min-h-0 flex-1 overflow-hidden px-4 pb-4 lg:col-start-2 lg:row-start-2 lg:px-0 lg:pb-6"
 	>
-		{#if !sessionStore.hydrated}
+		{#if !sessionStore.localReady || (!sessionStore.hydrated && !sessionStore.canBeginMatching)}
 			<div
 				class="flex h-full flex-col items-center justify-center gap-3 rounded-2xl border border-border/70 bg-card/55 backdrop-blur-md"
 			>

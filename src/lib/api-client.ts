@@ -125,7 +125,7 @@ export const apiClient = {
 		}>('/api/epic/friends'),
 
 	epicFriendLibrary: (userId: string) =>
-		fetchJson<{ userId: string; games: GameCard[] }>(
+		fetchJson<{ userId: string; games: Array<{ appId: number; name: string }> }>(
 			`/api/epic/friend-library/${encodeURIComponent(userId)}`
 		),
 

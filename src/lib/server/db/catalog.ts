@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, isNull } from 'drizzle-orm';
+import { and, desc, eq, inArray } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { hashIdFromString } from '$lib/domain/matching';
 import { ensureDbSchema, getDb, getLibsqlClient } from './client';
@@ -57,6 +57,10 @@ function safeParse<T>(raw: string | null | undefined, fallback: T): T {
 	} catch {
 		return fallback;
 	}
+}
+
+function hasRealReqs(req: ParsedRequirements | null | undefined): req is ParsedRequirements {
+	return Boolean(req && Object.keys(req).length > 0);
 }
 
 export function primaryImageUrl(images: { type: string; url: string }[]): string | null {
@@ -124,7 +128,8 @@ export async function getCachedListings(
  */
 export async function upsertListings(
 	provider: string,
-	inputs: UpsertListingInput[]
+	inputs: UpsertListingInput[],
+	existingCache?: Map<string, CachedListing>
 ): Promise<Map<string, string>> {
 	const listingIdByStoreId = new Map<string, string>();
 	if (inputs.length === 0) return listingIdByStoreId;
@@ -134,10 +139,12 @@ export async function upsertListings(
 	const client = getLibsqlClient();
 	const now = Date.now();
 
-	const existing = await getCachedListings(
-		provider,
-		inputs.map((i) => i.storeGameId)
-	);
+	const existing =
+		existingCache ??
+		(await getCachedListings(
+			provider,
+			inputs.map((i) => i.storeGameId)
+		));
 
 	// Process base games before DLCs so parentStoreGameId resolves cleanly
 	const ordered = [
@@ -188,7 +195,11 @@ export async function upsertListings(
 		const mergedCoop = [...new Set([...(prev?.coopModes ?? []), ...(input.coopModes ?? [])])];
 		const mergedImages = input.images.length > 0 ? input.images : (prev?.images ?? []);
 		const mergedDesc = input.description ?? prev?.description ?? null;
-		const mergedReqs = input.requirements ?? prev?.requirements ?? null;
+		const mergedReqs = hasRealReqs(input.requirements)
+			? input.requirements
+			: hasRealReqs(prev?.requirements)
+				? prev.requirements
+				: (input.requirements ?? prev?.requirements ?? null);
 		const mergedPrice = input.price ?? prev?.price ?? null;
 		const mergedRating = input.rating ?? prev?.rating ?? null;
 		const mergedMaxPlayers = input.maxPlayers ?? prev?.maxPlayers ?? null;
@@ -450,31 +461,123 @@ export async function getCatalogRecommendations(
 		.map(({ score: _score, ...rec }) => rec);
 }
 
-export async function listIncompleteListings(
-	provider: string,
-	limit = 200
-): Promise<
-	Array<{
-		storeGameId: string;
-		title: string;
-		epicNamespace: string | null;
-		offerId: string | null;
-	}>
-> {
+export type CurationMissingField = 'price' | 'rating' | 'tags' | 'image' | 'description';
+export type CurationMissingFilter = CurationMissingField | 'any';
+
+export type ProviderCurationSummary = {
+	total: number;
+	curated: number;
+	missingPrice: number;
+	missingRating: number;
+	missingTags: number;
+	missingImage: number;
+	missingDescription: number;
+};
+
+export type IncompleteListingEntry = {
+	provider: string;
+	storeGameId: string;
+	title: string;
+	epicNamespace: string | null;
+	offerId: string | null;
+	missingFields: CurationMissingField[];
+};
+
+export type CatalogCurationReport = {
+	summary: Record<'steam' | 'epic' | 'xbox', ProviderCurationSummary>;
+	listings: IncompleteListingEntry[];
+};
+
+function createEmptyProviderSummary(): ProviderCurationSummary {
+	return {
+		total: 0,
+		curated: 0,
+		missingPrice: 0,
+		missingRating: 0,
+		missingTags: 0,
+		missingImage: 0,
+		missingDescription: 0
+	};
+}
+
+export async function getCatalogCurationReport(
+	options: {
+		provider?: string;
+		missing?: CurationMissingFilter;
+		limit?: number;
+	} = {}
+): Promise<CatalogCurationReport> {
 	await ensureDbSchema();
 	const db = getDb();
 
+	const providerFilter = options.provider?.trim() || 'epic';
+	const missingFilter: CurationMissingFilter = options.missing ?? 'price';
+	const limit = Math.min(500, Math.max(1, options.limit ?? 200));
+
 	const rows = await db
 		.select({
+			provider: gameListings.provider,
 			storeGameId: gameListings.storeGameId,
 			title: gameListings.title,
+			listingDescription: gameListings.description,
+			gameDescription: games.description,
+			imagesJson: gameListings.imagesJson,
+			primaryImageUrl: games.primaryImageUrl,
+			listingTagsJson: gameListings.tagsJson,
+			gameTagsJson: games.tagsJson,
+			priceJson: gameListings.priceJson,
+			rating: games.rating,
 			providerMetaJson: gameListings.providerMetaJson
 		})
 		.from(gameListings)
-		.where(and(eq(gameListings.provider, provider), isNull(gameListings.priceJson)))
-		.limit(Math.min(500, Math.max(1, limit)));
+		.innerJoin(games, eq(gameListings.gameId, games.id));
 
-	return rows.map((row) => {
+	const summary: Record<'steam' | 'epic' | 'xbox', ProviderCurationSummary> = {
+		steam: createEmptyProviderSummary(),
+		epic: createEmptyProviderSummary(),
+		xbox: createEmptyProviderSummary()
+	};
+
+	const listings: IncompleteListingEntry[] = [];
+
+	for (const row of rows) {
+		const hasPrice = safeParse<GamePrice | null>(row.priceJson, null) !== null;
+		const hasRating = row.rating !== null && row.rating !== undefined;
+		const hasTags =
+			safeParse<string[]>(row.listingTagsJson, []).length > 0 ||
+			safeParse<string[]>(row.gameTagsJson, []).length > 0;
+		const hasImage =
+			safeParse<{ type: string; url: string }[]>(row.imagesJson, []).length > 0 ||
+			Boolean(row.primaryImageUrl);
+		const hasDescription = Boolean((row.listingDescription ?? row.gameDescription)?.trim());
+
+		const missingFields: CurationMissingField[] = [];
+		if (!hasPrice) missingFields.push('price');
+		if (!hasRating) missingFields.push('rating');
+		if (!hasTags) missingFields.push('tags');
+		if (!hasImage) missingFields.push('image');
+		if (!hasDescription) missingFields.push('description');
+
+		if (row.provider === 'steam' || row.provider === 'epic' || row.provider === 'xbox') {
+			const bucket = summary[row.provider];
+			bucket.total += 1;
+			if (hasPrice && hasRating && hasTags && hasImage) {
+				bucket.curated += 1;
+			}
+			if (!hasPrice) bucket.missingPrice += 1;
+			if (!hasRating) bucket.missingRating += 1;
+			if (!hasTags) bucket.missingTags += 1;
+			if (!hasImage) bucket.missingImage += 1;
+			if (!hasDescription) bucket.missingDescription += 1;
+		}
+
+		if (listings.length >= limit) continue;
+		if (providerFilter !== 'all' && row.provider !== providerFilter) continue;
+
+		const matchesMissing =
+			missingFilter === 'any' ? missingFields.length > 0 : missingFields.includes(missingFilter);
+		if (!matchesMissing) continue;
+
 		const meta = safeParse<Record<string, unknown>>(row.providerMetaJson, {});
 		const epicNamespace =
 			typeof meta.epicNamespace === 'string'
@@ -483,13 +586,18 @@ export async function listIncompleteListings(
 					? meta.namespace
 					: null;
 		const offerId = typeof meta.offerId === 'string' ? meta.offerId : null;
-		return {
+
+		listings.push({
+			provider: row.provider,
 			storeGameId: row.storeGameId,
 			title: row.title,
 			epicNamespace,
-			offerId
-		};
-	});
+			offerId,
+			missingFields
+		});
+	}
+
+	return { summary, listings };
 }
 
 /**

@@ -188,28 +188,60 @@ describe('Turso/libSQL persistence & Hono API', () => {
 			).status
 		).toBe(401);
 
-		// GET returns the incomplete listing with epicNamespace + offerId
+		// GET returns the incomplete listing with epicNamespace, offerId, missingFields & provider summary
 		const listRes = await api.request('/api/admin/curate?provider=epic', {
 			headers: { 'x-curation-secret': 'test-curation-secret' }
 		});
 		expect(listRes.status).toBe(200);
 		const listed = (await listRes.json()) as {
+			provider: string;
+			missing: string;
+			count: number;
+			summary: Record<
+				'steam' | 'epic' | 'xbox',
+				{
+					total: number;
+					curated: number;
+					missingPrice: number;
+					missingRating: number;
+					missingTags: number;
+					missingImage: number;
+					missingDescription: number;
+				}
+			>;
 			listings: Array<{
+				provider: string;
 				storeGameId: string;
+				title: string;
 				epicNamespace: string | null;
 				offerId: string | null;
+				missingFields: string[];
 			}>;
 		};
+		expect(listed.provider).toBe('epic');
+		expect(listed.missing).toBe('price');
+		expect(listed.count).toBe(1);
+		expect(listed.summary.epic).toEqual({
+			total: 1,
+			curated: 0,
+			missingPrice: 1,
+			missingRating: 1,
+			missingTags: 0,
+			missingImage: 1,
+			missingDescription: 0
+		});
 		expect(listed.listings).toEqual([
 			{
+				provider: 'epic',
 				storeGameId: 'epic-it-takes-two',
 				title: 'It Takes Two',
 				epicNamespace: 'ns-itt',
-				offerId: 'offer-itt'
+				offerId: 'offer-itt',
+				missingFields: ['price', 'rating', 'image']
 			}
 		]);
 
-		// POST patches price, tags, and rating -> listing disappears from incomplete queue
+		// POST patches price, tags, and rating -> listing disappears from missing=price queue
 		const patchRes = await api.request('/api/admin/curate', {
 			method: 'POST',
 			headers: {
@@ -250,8 +282,30 @@ describe('Turso/libSQL persistence & Hono API', () => {
 			await api.request('/api/admin/curate?provider=epic', {
 				headers: { 'x-curation-secret': 'test-curation-secret' }
 			})
-		).json()) as { listings: unknown[] };
+		).json()) as {
+			listings: unknown[];
+			summary: { epic: { missingPrice: number; missingRating: number; missingImage: number } };
+		};
 		expect(afterList.listings).toHaveLength(0);
+		expect(afterList.summary.epic).toMatchObject({
+			missingPrice: 0,
+			missingRating: 0,
+			missingImage: 1
+		});
+
+		const missingImageRes = (await (
+			await api.request('/api/admin/curate?provider=all&missing=image', {
+				headers: { 'x-curation-secret': 'test-curation-secret' }
+			})
+		).json()) as {
+			listings: Array<{ storeGameId: string; missingFields: string[] }>;
+		};
+		expect(missingImageRes.listings).toEqual([
+			expect.objectContaining({
+				storeGameId: 'epic-it-takes-two',
+				missingFields: ['image']
+			})
+		]);
 	});
 
 	it('Better Auth email sign-up, sign-in, and session resolution on GET /api/me work end-to-end', async () => {

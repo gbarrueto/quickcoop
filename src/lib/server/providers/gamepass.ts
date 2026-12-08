@@ -153,52 +153,69 @@ function toGameCard(product: DisplayCatalogProduct): GameCard | null {
 	};
 }
 
+let inFlightGamePass: Promise<GameCard[]> | null = null;
+
 export async function fetchGamePassCatalog(): Promise<GameCard[]> {
 	const cached = await getCache<GameCard[]>(GAMEPASS_CACHE_KEY);
-	if (cached) return cached;
+	if (cached && cached.length > 0) return cached;
 
-	const [pcIds, consoleIds] = await Promise.all([
-		fetchSiglIds(PC_GAMEPASS_SIGL_URL),
-		fetchSiglIds(CONSOLE_GAMEPASS_SIGL_URL)
-	]);
-
-	const uniqueIds = [...new Set([...pcIds, ...consoleIds])];
-	if (uniqueIds.length === 0) return [];
-
-	const chunks: string[][] = [];
-	for (let i = 0; i < uniqueIds.length; i += 20) {
-		chunks.push(uniqueIds.slice(i, i + 20));
+	if (inFlightGamePass) {
+		return inFlightGamePass;
 	}
 
-	const chunkProducts = await mapWithConcurrency(chunks, 5, async (chunk) => {
-		try {
-			const url = `${DISPLAY_CATALOG_URL}?bigIds=${encodeURIComponent(chunk.join(','))}&market=US&languages=en-us&MS-CV=DGU1mcuYo0WMMp+F.1`;
-			const res = await fetch(url, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
-			if (!res.ok) return [] as DisplayCatalogProduct[];
-			const data = (await res.json()) as { Products?: DisplayCatalogProduct[] };
-			return Array.isArray(data.Products) ? data.Products : [];
-		} catch {
-			return [] as DisplayCatalogProduct[];
+	const run = (async (): Promise<GameCard[]> => {
+		const [pcIds, consoleIds] = await Promise.all([
+			fetchSiglIds(PC_GAMEPASS_SIGL_URL),
+			fetchSiglIds(CONSOLE_GAMEPASS_SIGL_URL)
+		]);
+
+		const uniqueIds = [...new Set([...pcIds, ...consoleIds])];
+		if (uniqueIds.length === 0) return [];
+
+		const chunks: string[][] = [];
+		for (let i = 0; i < uniqueIds.length; i += 20) {
+			chunks.push(uniqueIds.slice(i, i + 20));
 		}
-	});
 
-	const seenTitles = new Set<string>();
-	const games: GameCard[] = [];
+		const chunkProducts = await mapWithConcurrency(chunks, 5, async (chunk) => {
+			try {
+				const url = `${DISPLAY_CATALOG_URL}?bigIds=${encodeURIComponent(chunk.join(','))}&market=US&languages=en-us&MS-CV=DGU1mcuYo0WMMp+F.1`;
+				const res = await fetch(url, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
+				if (!res.ok) return [] as DisplayCatalogProduct[];
+				const data = (await res.json()) as { Products?: DisplayCatalogProduct[] };
+				return Array.isArray(data.Products) ? data.Products : [];
+			} catch {
+				return [] as DisplayCatalogProduct[];
+			}
+		});
 
-	for (const product of chunkProducts.flat()) {
-		const card = toGameCard(product);
-		if (!card) continue;
-		const key = card.name.toLowerCase();
-		if (seenTitles.has(key)) continue;
-		seenTitles.add(key);
-		games.push(card);
+		const seenTitles = new Set<string>();
+		const games: GameCard[] = [];
+
+		for (const product of chunkProducts.flat()) {
+			const card = toGameCard(product);
+			if (!card) continue;
+			const key = card.name.toLowerCase();
+			if (seenTitles.has(key)) continue;
+			seenTitles.add(key);
+			games.push(card);
+		}
+
+		games.sort((a, b) => a.name.localeCompare(b.name));
+
+		if (games.length > 0) {
+			await setCache(GAMEPASS_CACHE_KEY, games, GAMEPASS_TTL_SECONDS);
+		}
+
+		return games;
+	})();
+
+	inFlightGamePass = run;
+	try {
+		return await run;
+	} finally {
+		if (inFlightGamePass === run) {
+			inFlightGamePass = null;
+		}
 	}
-
-	games.sort((a, b) => a.name.localeCompare(b.name));
-
-	if (games.length > 0) {
-		await setCache(GAMEPASS_CACHE_KEY, games, GAMEPASS_TTL_SECONDS);
-	}
-
-	return games;
 }

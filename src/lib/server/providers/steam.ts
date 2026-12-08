@@ -8,6 +8,7 @@ import {
 	type UpsertListingInput
 } from '../db/catalog';
 import { getCache, setCache } from '../db/kv-cache';
+import { fetchIgdbMetadata, hasIgdbConfig } from './enrichment';
 
 const STEAM_OPENID_ENDPOINT = 'https://steamcommunity.com/openid/login';
 const STEAM_API_BASE = 'https://api.steampowered.com';
@@ -16,6 +17,19 @@ const TRENDING_CACHE_KEY = 'steam:trending_multiplayer';
 const TRENDING_TTL_SECONDS = 24 * 60 * 60;
 const FETCH_TIMEOUT_MS = 10_000;
 const STEAM_ADULT_DESCRIPTORS = new Set([3, 4]);
+
+let inFlightTrending: Promise<{
+	source: string;
+	updatedAt: string;
+	games: TrendingGame[];
+	cached: boolean;
+}> | null = null;
+
+function hasParsedRequirements(
+	req: ParsedRequirements | null | undefined
+): req is ParsedRequirements {
+	return Boolean(req && Object.keys(req).length > 0);
+}
 
 export type SteamOwnedGame = {
 	appid: number;
@@ -178,20 +192,25 @@ export async function verifySteamOpenIdCallback(
 async function fetchPlayerSummaries(steamIds: string[]): Promise<SteamPlayerSummary[]> {
 	if (steamIds.length === 0) return [];
 	const key = getSteamApiKey();
-	const players: SteamPlayerSummary[] = [];
+	const chunks: string[][] = [];
 
 	for (let i = 0; i < steamIds.length; i += 100) {
-		const chunk = steamIds.slice(i, i + 100);
-		const url = `${STEAM_API_BASE}/ISteamUser/GetPlayerSummaries/v2/?key=${encodeURIComponent(key)}&steamids=${encodeURIComponent(chunk.join(','))}`;
-		const res = await fetch(url, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
-		if (!res.ok) continue;
-		const data = (await res.json()) as { response?: { players?: SteamPlayerSummary[] } };
-		if (Array.isArray(data.response?.players)) {
-			players.push(...data.response.players);
-		}
+		chunks.push(steamIds.slice(i, i + 100));
 	}
 
-	return players;
+	const chunkResults = await mapWithConcurrency(chunks, 3, async (chunk) => {
+		try {
+			const url = `${STEAM_API_BASE}/ISteamUser/GetPlayerSummaries/v2/?key=${encodeURIComponent(key)}&steamids=${encodeURIComponent(chunk.join(','))}`;
+			const res = await fetch(url, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
+			if (!res.ok) return [] as SteamPlayerSummary[];
+			const data = (await res.json()) as { response?: { players?: SteamPlayerSummary[] } };
+			return Array.isArray(data.response?.players) ? data.response.players : [];
+		} catch {
+			return [] as SteamPlayerSummary[];
+		}
+	});
+
+	return chunkResults.flat();
 }
 
 export async function fetchSteamOwnedGames(
@@ -399,10 +418,12 @@ function toUpsertInput(details: SteamAppDetails): UpsertListingInput {
 		title: details.name,
 		description: details.description,
 		images: details.imageUrl ? [{ type: 'header', url: details.imageUrl }] : [],
-		requirements: details.requirements,
+		// Persist `{}` when Steam confirmed no PC requirements so future lookups avoid re-fetching
+		requirements: details.requirements ?? {},
 		tags: details.tags,
 		coopModes: details.coopModes,
 		rating: details.rating,
+		maxPlayers: null,
 		price: details.price,
 		providerMeta: { appId: details.appId, isNsfw: details.isNsfw },
 		kind: details.kind,
@@ -427,7 +448,7 @@ function cachedToGameCard(cached: CachedListing): GameCard {
 		players: cached.maxPlayers,
 		description: cached.description,
 		price: cached.price,
-		requirements: cached.requirements
+		requirements: hasParsedRequirements(cached.requirements) ? cached.requirements : null
 	};
 }
 
@@ -459,8 +480,33 @@ export async function buildSteamGameDetails(
 	});
 
 	const validDetails = fetchedDetails.filter((d): d is SteamAppDetails => d !== null);
-	const newlyUpsertedIds = await upsertListings('steam', validDetails.map(toUpsertInput));
+	const upsertInputs = validDetails.map(toUpsertInput);
+
+	if (hasIgdbConfig()) {
+		const unratedGames = upsertInputs
+			.filter((input) => input.kind === 'game' && input.rating == null)
+			.slice(0, 15);
+		await mapWithConcurrency(unratedGames, 4, async (input) => {
+			const igdb = await fetchIgdbMetadata(input.title);
+			if (!igdb) return;
+			if (igdb.rating !== null) {
+				input.rating = igdb.rating;
+			}
+			if (igdb.coopModes.length > 0) {
+				input.coopModes = [...new Set([...(input.coopModes ?? []), ...igdb.coopModes])];
+			}
+			if (igdb.tags.length > 0) {
+				input.tags = [...new Set([...input.tags, ...igdb.tags])];
+			}
+			if (igdb.maxPlayers !== null) {
+				input.maxPlayers = input.maxPlayers ?? igdb.maxPlayers;
+			}
+		});
+	}
+
+	const newlyUpsertedIds = await upsertListings('steam', upsertInputs, cachedMap);
 	const detailsByStoreId = new Map(validDetails.map((d) => [String(d.appId), d]));
+	const inputByStoreId = new Map(upsertInputs.map((i) => [i.storeGameId, i]));
 
 	const games: GameCard[] = [];
 	const listingIds: string[] = [];
@@ -480,8 +526,9 @@ export async function buildSteamGameDetails(
 		}
 
 		const fresh = detailsByStoreId.get(storeId);
+		const freshInput = inputByStoreId.get(storeId);
 		const listingId = newlyUpsertedIds.get(storeId);
-		if (!fresh || !listingId) continue;
+		if (!fresh || !freshInput || !listingId) continue;
 		if (!includeNsfw && fresh.isNsfw) {
 			excludedAppIds.add(appId);
 			continue;
@@ -493,10 +540,10 @@ export async function buildSteamGameDetails(
 			name: fresh.name,
 			imageUrl: fresh.imageUrl,
 			platform: 'steam',
-			tags: fresh.tags,
-			coopModes: fresh.coopModes,
-			rating: fresh.rating,
-			players: null,
+			tags: freshInput.tags,
+			coopModes: freshInput.coopModes ?? fresh.coopModes,
+			rating: freshInput.rating ?? null,
+			players: freshInput.maxPlayers ?? null,
 			description: fresh.description,
 			price: fresh.price,
 			requirements: fresh.requirements
@@ -520,11 +567,15 @@ export async function getSteamGameRequirements(
 	searchName?: string
 ): Promise<ParsedRequirements | null> {
 	let targetId = Number.isInteger(appId) && appId > 0 ? appId : 0;
+	let existingCache: Map<string, CachedListing> | undefined;
 
 	if (targetId > 0) {
 		const cached = await getCachedListings('steam', [String(targetId)]);
 		const existing = cached.get(String(targetId));
-		if (existing?.requirements) return existing.requirements;
+		if (existing && existing.requirements !== null) {
+			return hasParsedRequirements(existing.requirements) ? existing.requirements : null;
+		}
+		existingCache = cached;
 	}
 
 	if (targetId === 0 && searchName?.trim()) {
@@ -532,7 +583,10 @@ export async function getSteamGameRequirements(
 		if (targetId > 0) {
 			const cached = await getCachedListings('steam', [String(targetId)]);
 			const existing = cached.get(String(targetId));
-			if (existing?.requirements) return existing.requirements;
+			if (existing && existing.requirements !== null) {
+				return hasParsedRequirements(existing.requirements) ? existing.requirements : null;
+			}
+			existingCache = cached;
 		}
 	}
 
@@ -543,15 +597,17 @@ export async function getSteamGameRequirements(
 		const fallbackId = await findExactSteamMatchId(searchName);
 		if (fallbackId && fallbackId !== targetId) {
 			const cached = await getCachedListings('steam', [String(fallbackId)]);
-			if (cached.get(String(fallbackId))?.requirements) {
-				return cached.get(String(fallbackId))!.requirements;
+			const existing = cached.get(String(fallbackId));
+			if (existing && existing.requirements !== null) {
+				return hasParsedRequirements(existing.requirements) ? existing.requirements : null;
 			}
+			existingCache = cached;
 			details = await fetchSteamAppDetails(fallbackId);
 		}
 	}
 
 	if (!details) return null;
-	await upsertListings('steam', [toUpsertInput(details)]);
+	await upsertListings('steam', [toUpsertInput(details)], existingCache);
 	return details.requirements;
 }
 
@@ -601,54 +657,71 @@ export async function fetchTrendingMultiplayer(): Promise<{
 	const cached = await getCache<{ source: string; updatedAt: string; games: TrendingGame[] }>(
 		TRENDING_CACHE_KEY
 	);
-	if (cached) {
+	if (cached && cached.games.length > 0) {
 		return { ...cached, cached: true };
 	}
 
-	const chartsUrl = `${STEAM_API_BASE}/ISteamChartsService/GetMostPlayedGames/v1/`;
-	const res = await fetch(chartsUrl, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
-	if (!res.ok) {
-		throw new Error(`Steam GetMostPlayedGames failed (${res.status})`);
+	if (inFlightTrending) {
+		return inFlightTrending;
 	}
 
-	const data = (await res.json()) as {
-		response?: { ranks?: Array<{ rank: number; appid: number; peak_in_game?: number }> };
-	};
-	const ranks = (data.response?.ranks ?? []).slice(0, 25);
-
-	const detailed = await mapWithConcurrency(ranks, 5, async (entry) => {
-		try {
-			const info = await fetchSteamAppDetails(entry.appid);
-			return info ? { entry, info } : null;
-		} catch {
-			return null;
+	const run = (async () => {
+		const chartsUrl = `${STEAM_API_BASE}/ISteamChartsService/GetMostPlayedGames/v1/`;
+		const res = await fetch(chartsUrl, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
+		if (!res.ok) {
+			throw new Error(`Steam GetMostPlayedGames failed (${res.status})`);
 		}
-	});
 
-	const multiplayer = detailed
-		.filter((item): item is { entry: (typeof ranks)[number]; info: SteamAppDetails } =>
-			Boolean(item && !item.info.isNsfw && item.info.coopModes.length > 0)
-		)
-		.slice(0, 12);
+		const data = (await res.json()) as {
+			response?: { ranks?: Array<{ rank: number; appid: number; peak_in_game?: number }> };
+		};
+		const ranks = (data.response?.ranks ?? []).slice(0, 25);
 
-	const games: TrendingGame[] = multiplayer.map(({ entry, info }) => ({
-		appId: info.appId,
-		name: info.name,
-		category: info.tags[0] ?? 'Multiplayer',
-		playersNow: entry.peak_in_game
-			? `${entry.peak_in_game.toLocaleString('en-US')} peak`
-			: `#${entry.rank} on Steam`,
-		trendLabel: `#${entry.rank} Most Played`,
-		stores: ['Steam'],
-		imageUrl: info.imageUrl
-	}));
+		const detailed = await mapWithConcurrency(ranks, 5, async (entry) => {
+			try {
+				const info = await fetchSteamAppDetails(entry.appid);
+				return info ? { entry, info } : null;
+			} catch {
+				return null;
+			}
+		});
 
-	const payload = {
-		source: 'Steam Charts',
-		updatedAt: new Date().toISOString(),
-		games
-	};
+		const multiplayer = detailed
+			.filter((item): item is { entry: (typeof ranks)[number]; info: SteamAppDetails } =>
+				Boolean(item && !item.info.isNsfw && item.info.coopModes.length > 0)
+			)
+			.slice(0, 12);
 
-	await setCache(TRENDING_CACHE_KEY, payload, TRENDING_TTL_SECONDS);
-	return { ...payload, cached: false };
+		const games: TrendingGame[] = multiplayer.map(({ entry, info }) => ({
+			appId: info.appId,
+			name: info.name,
+			category: info.tags[0] ?? 'Multiplayer',
+			playersNow: entry.peak_in_game
+				? `${entry.peak_in_game.toLocaleString('en-US')} peak`
+				: `#${entry.rank} on Steam`,
+			trendLabel: `#${entry.rank} Most Played`,
+			stores: ['Steam'],
+			imageUrl: info.imageUrl
+		}));
+
+		const payload = {
+			source: 'Steam Charts',
+			updatedAt: new Date().toISOString(),
+			games
+		};
+
+		if (games.length > 0) {
+			await setCache(TRENDING_CACHE_KEY, payload, TRENDING_TTL_SECONDS);
+		}
+		return { ...payload, cached: false };
+	})();
+
+	inFlightTrending = run;
+	try {
+		return await run;
+	} finally {
+		if (inFlightTrending === run) {
+			inFlightTrending = null;
+		}
+	}
 }
