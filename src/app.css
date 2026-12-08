@@ -31,29 +31,6 @@
 	--glow: oklch(66.997% 0.21951 317.544);
 }
 
-:root[data-theme='cyber'] {
-	--background: oklch(0.12 0.02 270);
-	--foreground: oklch(0.95 0 0);
-	--card: oklch(0.16 0.02 270);
-	--card-foreground: oklch(0.95 0 0);
-	--popover: oklch(0.14 0.02 270);
-	--popover-foreground: oklch(0.95 0 0);
-	--primary: oklch(0.7 0.25 180);
-	--primary-foreground: oklch(0.12 0.02 270);
-	--secondary: oklch(0.22 0.03 270);
-	--secondary-foreground: oklch(0.95 0 0);
-	--muted: oklch(0.22 0.02 270);
-	--muted-foreground: oklch(0.65 0 0);
-	--accent: oklch(0.65 0.2 330);
-	--accent-foreground: oklch(0.95 0 0);
-	--destructive: oklch(0.55 0.25 27);
-	--destructive-foreground: oklch(0.95 0 0);
-	--border: oklch(0.3 0.05 270);
-	--input: oklch(0.2 0.02 270);
-	--ring: oklch(0.7 0.25 180);
-	--glow: oklch(0.7 0.25 180);
-}
-
 @theme inline {
 	--font-sans: 'Geist', ui-sans-serif, system-ui, sans-serif;
 	--font-mono: 'Geist Mono', ui-monospace, monospace;

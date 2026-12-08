@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { Cpu, Gauge, HardDrive, MemoryStick, Monitor, Save } from '@lucide/svelte';
 	import Modal from '$lib/components/Modal.svelte';
-	import { DEFAULT_PLAYER_SPECS, HARDWARE_TIER_PRESETS } from '$lib/domain/specs';
+	import { DEFAULT_PLAYER_SPECS, HARDWARE_TIER_PRESETS, OS_OPTIONS } from '$lib/domain/specs';
 	import { matchingStore } from '$lib/stores/matching.svelte';
 	import type { PlayerSystemSpecs } from '$lib/types';
 
@@ -14,13 +14,6 @@
 		participantId?: string;
 		participantName?: string;
 	} = $props();
-
-	const OS_OPTIONS = [
-		'Windows 11 64-bit',
-		'Windows 10 64-bit',
-		'macOS 14 Sonoma',
-		'Linux (Ubuntu / SteamOS)'
-	];
 
 	const CPU_TIER_LABELS: Record<number, string> = {
 		1: 'Tier 1 · Entry / Dual-Core',

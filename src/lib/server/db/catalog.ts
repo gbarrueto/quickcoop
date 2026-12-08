@@ -450,7 +450,7 @@ export async function getCatalogRecommendations(
 			categories: matched.length > 0 ? matched.slice(0, 3) : gameTags.slice(0, 2),
 			rating: game.rating,
 			description: game.description ?? listing?.description ?? '',
-			price: price?.formatted ?? '—',
+			price: price?.formatted ?? '',
 			score: matched.length
 		});
 	}

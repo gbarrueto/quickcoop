@@ -134,7 +134,7 @@
 		</section>
 
 		<section class="space-y-3 text-center" aria-labelledby="steam-auth-title">
-			<h3 id="steam-auth-title" class="font-semibold">OpenID Sign-In</h3>
+			<h3 id="steam-auth-title" class="font-semibold">Sign in with Steam</h3>
 
 			{#if sessionStore.steamId}
 				<div class="space-y-3">
@@ -175,7 +175,7 @@
 					>
 						<img
 							src="/sits_01.png"
-							alt="Sign in through Steam OpenID"
+							alt="Sign in with Steam"
 							width="180"
 							height="42"
 							class="block h-auto w-auto"

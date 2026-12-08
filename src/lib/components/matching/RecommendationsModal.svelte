@@ -72,7 +72,7 @@
 								</span>
 							{/if}
 
-							{#if game.price}
+							{#if game.price && game.price !== '—'}
 								<span
 									class="absolute right-2 bottom-2 rounded-md px-2 py-0.5 text-[11px] font-semibold backdrop-blur-xs {game.price ===
 									'Owned'

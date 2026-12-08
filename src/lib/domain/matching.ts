@@ -331,7 +331,9 @@ export function buildSelectedLibrarySets(
 	identityLibraries: Record<string, FriendLibrarySnapshot>,
 	gamePassGames: GameCard[]
 ): FriendLibrarySnapshot[] {
-	const gamePassSnapshot = gamePassGames.length > 0 ? toLibrarySnapshot(gamePassGames) : null;
+	const needsGamePass =
+		gamePassGames.length > 0 && selectedProfiles.some((p) => p.connections.hasGamePass);
+	const gamePassSnapshot = needsGamePass ? toLibrarySnapshot(gamePassGames) : null;
 
 	return selectedProfiles.map((profile) => {
 		const appIds = new Set<number>();

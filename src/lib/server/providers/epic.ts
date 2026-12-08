@@ -15,6 +15,7 @@ import { ensureDbSchema, getDb } from '../db/client';
 import { getCache, setCache } from '../db/kv-cache';
 import { externalAccounts } from '../db/schema';
 import { enrichGameMetadata, hasEnrichmentConfig } from './enrichment';
+import { mapWithConcurrency, parseCapacityGb } from './utils';
 
 const EPIC_TOKEN_URL =
 	'https://account-public-service-prod03.ol.epicgames.com/account/api/oauth/token';
@@ -153,17 +154,6 @@ function toTitleCaseTag(raw: string): string {
 		.replace(/\b\w/g, (ch) => ch.toUpperCase());
 }
 
-function parseCapacityGb(value: string): number | undefined {
-	const match = value.match(/(\d+(?:\.\d+)?)\s*(TB|GB|MB)/i);
-	if (!match) return undefined;
-	const amount = Number(match[1]);
-	if (!Number.isFinite(amount)) return undefined;
-	const unit = match[2].toUpperCase();
-	if (unit === 'TB') return Math.round(amount * 1024);
-	if (unit === 'MB') return Math.max(1, Math.round((amount / 1024) * 10) / 10);
-	return Math.round(amount * 10) / 10;
-}
-
 function isUniqueConstraintError(err: unknown): boolean {
 	if (!err || typeof err !== 'object') return false;
 	const msg = [
@@ -173,26 +163,6 @@ function isUniqueConstraintError(err: unknown): boolean {
 		.filter(Boolean)
 		.join(' ');
 	return /unique constraint|ext_accounts_provider_id_uidx/i.test(msg);
-}
-
-async function mapWithConcurrency<T, R>(
-	items: T[],
-	concurrency: number,
-	fn: (item: T) => Promise<R>
-): Promise<R[]> {
-	const results = Array.from<R>({ length: items.length });
-	let nextIndex = 0;
-
-	async function worker(): Promise<void> {
-		while (nextIndex < items.length) {
-			const idx = nextIndex++;
-			results[idx] = await fn(items[idx]);
-		}
-	}
-
-	const workers = Array.from({ length: Math.min(concurrency, items.length) }, () => worker());
-	await Promise.all(workers);
-	return results;
 }
 
 // ---------------------------------------------------------------------------

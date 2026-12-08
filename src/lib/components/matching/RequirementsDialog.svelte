@@ -18,7 +18,8 @@
 		evaluateParticipantCompatibility,
 		HARDWARE_TIER_PRESETS,
 		inferCpuTier,
-		inferGpuTier
+		inferGpuTier,
+		OS_OPTIONS
 	} from '$lib/domain/specs';
 	import { getProfileDisplayName, matchingStore } from '$lib/stores/matching.svelte';
 	import type { GameCard, PlayerSystemSpecs, RequirementsParticipant } from '$lib/types';
@@ -30,13 +31,6 @@
 		game: GameCard | null;
 		onClose: () => void;
 	} = $props();
-
-	const OS_OPTIONS = [
-		'Windows 11 64-bit',
-		'Windows 10 64-bit',
-		'macOS 14 Sonoma',
-		'Linux (Ubuntu / SteamOS)'
-	];
 
 	let editingParticipantId = $state<string | null>(null);
 	let bannerBroken = $state(false);

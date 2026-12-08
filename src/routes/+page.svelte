@@ -27,9 +27,6 @@
 
 	let trendingGames = $derived(trendingQuery.data?.games ?? []);
 	let isTrendingLoading = $derived(trendingQuery.isPending && !trendingQuery.data);
-	let isTrendingLive = $derived(
-		trendingGames.length > 0 && trendingQuery.data?.source !== 'fallback'
-	);
 
 	function beginMatching() {
 		if (!sessionStore.canBeginMatching) return;
@@ -156,7 +153,7 @@
 				</div>
 			</div>
 
-			<TrendingPanel games={trendingGames} isLoading={isTrendingLoading} isLive={isTrendingLive} />
+			<TrendingPanel games={trendingGames} isLoading={isTrendingLoading} />
 		</section>
 	</main>
 

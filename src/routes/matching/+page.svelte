@@ -167,13 +167,6 @@
 					<User class="h-3.5 w-3.5 text-primary" />
 					<span class="max-w-32 truncate">{sessionStore.user.name}</span>
 				</div>
-			{:else if sessionStore.canBeginMatching}
-				<div
-					class="hidden items-center gap-1.5 rounded-full border border-border/80 bg-card/70 px-3 py-1.5 text-xs text-muted-foreground backdrop-blur-md sm:inline-flex"
-				>
-					<Gamepad2 class="h-3.5 w-3.5 text-secondary" />
-					<span>Guest session</span>
-				</div>
 			{/if}
 
 			<a

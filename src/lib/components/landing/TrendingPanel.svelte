@@ -6,12 +6,10 @@
 
 	let {
 		games,
-		isLoading = false,
-		isLive = false
+		isLoading = false
 	}: {
 		games: TrendingGame[];
 		isLoading?: boolean;
-		isLive?: boolean;
 	} = $props();
 
 	let activeIndex = $state(0);
@@ -53,11 +51,13 @@
 						<h2 id="matched-games-title" class="text-base font-semibold">
 							Trending Multiplayer Games
 						</h2>
-						<span
-							class="rounded-full bg-primary/15 px-2.5 py-0.5 text-xs font-medium text-primary"
-						>
-							{isLoading ? 'Refreshing...' : isLive ? 'Live now' : 'Trending'}
-						</span>
+						{#if isLoading}
+							<span
+								class="rounded-full bg-primary/15 px-2.5 py-0.5 text-xs font-medium text-primary"
+							>
+								Refreshing...
+							</span>
+						{/if}
 					</div>
 
 					<ul class="space-y-1">

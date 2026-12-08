@@ -1,6 +1,7 @@
 import { hashIdFromString } from '$lib/domain/matching';
 import type { GameCard } from '$lib/types';
 import { getCache, setCache } from '../db/kv-cache';
+import { mapWithConcurrency } from './utils';
 
 const PC_GAMEPASS_SIGL_URL =
 	'https://catalog.gamepass.com/sigls/v2?id=fdd9e2a7-0fee-49f6-ad69-4354098401ff&language=en-us&market=US';
@@ -76,26 +77,6 @@ async function fetchSiglIds(url: string): Promise<string[]> {
 	} catch {
 		return [];
 	}
-}
-
-async function mapWithConcurrency<T, R>(
-	items: T[],
-	concurrency: number,
-	fn: (item: T) => Promise<R>
-): Promise<R[]> {
-	const results = Array.from<R>({ length: items.length });
-	let nextIndex = 0;
-
-	async function worker(): Promise<void> {
-		while (nextIndex < items.length) {
-			const idx = nextIndex++;
-			results[idx] = await fn(items[idx]);
-		}
-	}
-
-	const workers = Array.from({ length: Math.min(concurrency, items.length) }, () => worker());
-	await Promise.all(workers);
-	return results;
 }
 
 function toGameCard(product: DisplayCatalogProduct): GameCard | null {

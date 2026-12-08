@@ -25,7 +25,8 @@ import {
 	fetchTrendingMultiplayer,
 	getSteamGameRequirements,
 	searchSteamGames,
-	verifySteamOpenIdCallback
+	verifySteamOpenIdCallback,
+	type SteamOwnedGame
 } from '../providers/steam';
 import {
 	buildEpicGameDetails,
@@ -42,6 +43,7 @@ import {
 } from '../providers/epic';
 import { fetchGamePassCatalog } from '../providers/gamepass';
 import { enrichGameMetadata } from '../providers/enrichment';
+import { mapWithConcurrency } from '../providers/utils';
 import { hashIdFromString } from '$lib/domain/matching';
 
 const EPIC_SESSION_COOKIE = 'qcoop_epic_session';
@@ -83,24 +85,59 @@ function stripRequirementsRawText(game: GameCard): GameCard {
 	};
 }
 
-async function mapWithConcurrency<T, R>(
-	items: T[],
-	concurrency: number,
-	fn: (item: T) => Promise<R>
-): Promise<R[]> {
-	const results = Array.from<R>({ length: items.length });
-	let nextIndex = 0;
+function toBasicSteamCard(game: SteamOwnedGame): GameCard {
+	return {
+		appId: game.appid,
+		storeGameId: String(game.appid),
+		name: game.name ?? `Steam App ${game.appid}`,
+		imageUrl: `https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/${game.appid}/header.jpg`,
+		platform: 'steam',
+		tags: [],
+		rating: null,
+		players: null,
+		playtimeMinutes: game.playtime_forever ?? 0
+	};
+}
 
-	async function worker(): Promise<void> {
-		while (nextIndex < items.length) {
-			const idx = nextIndex++;
-			results[idx] = await fn(items[idx]);
-		}
+async function upsertSteamExternalAccount(
+	userId: string,
+	steamId: string
+): Promise<{ ok: true } | { ok: false; error: string }> {
+	await ensureDbSchema();
+	const db = getDb();
+
+	const conflict = await db
+		.select()
+		.from(externalAccounts)
+		.where(
+			and(eq(externalAccounts.provider, 'steam'), eq(externalAccounts.providerAccountId, steamId))
+		)
+		.get();
+
+	if (conflict && conflict.userId !== userId) {
+		return {
+			ok: false,
+			error: 'This Steam account is already linked to another QuickCoop user.'
+		};
 	}
 
-	const workers = Array.from({ length: Math.min(concurrency, items.length) }, () => worker());
-	await Promise.all(workers);
-	return results;
+	const now = Date.now();
+	await db
+		.insert(externalAccounts)
+		.values({
+			id: conflict?.id ?? randomUUID(),
+			userId,
+			provider: 'steam',
+			providerAccountId: steamId,
+			lastSyncedAt: now,
+			createdAt: now
+		})
+		.onConflictDoUpdate({
+			target: [externalAccounts.userId, externalAccounts.provider],
+			set: { providerAccountId: steamId, lastSyncedAt: now }
+		});
+
+	return { ok: true };
 }
 
 function safeEqualStrings(a: string, b: string): boolean {
@@ -434,43 +471,15 @@ api.get('/steam/callback', async (c) => {
 
 		const userId = c.get('userId');
 		if (userId) {
-			await ensureDbSchema();
-			const db = getDb();
-			const conflict = await db
-				.select()
-				.from(externalAccounts)
-				.where(
-					and(
-						eq(externalAccounts.provider, 'steam'),
-						eq(externalAccounts.providerAccountId, steamId)
-					)
-				)
-				.get();
-
-			if (conflict && conflict.userId !== userId) {
+			const result = await upsertSteamExternalAccount(userId, steamId);
+			if (!result.ok) {
 				return c.html(
 					popupCallbackHtml(origin, {
 						type: 'steam-auth-error',
-						error: 'This Steam account is already linked to another QuickCoop user.'
+						error: result.error
 					})
 				);
 			}
-
-			const now = Date.now();
-			await db
-				.insert(externalAccounts)
-				.values({
-					id: conflict?.id ?? randomUUID(),
-					userId,
-					provider: 'steam',
-					providerAccountId: steamId,
-					lastSyncedAt: now,
-					createdAt: now
-				})
-				.onConflictDoUpdate({
-					target: [externalAccounts.userId, externalAccounts.provider],
-					set: { providerAccountId: steamId, lastSyncedAt: now }
-				});
 		} else {
 			setCookie(c, STEAM_PROOF_COOKIE, signSteamProof(steamId), {
 				httpOnly: true,
@@ -528,30 +537,10 @@ api.post('/steam/link', async (c) => {
 		);
 	}
 
-	const conflict = await db
-		.select()
-		.from(externalAccounts)
-		.where(
-			and(eq(externalAccounts.provider, 'steam'), eq(externalAccounts.providerAccountId, steamId))
-		)
-		.get();
-
-	if (conflict && conflict.userId !== userId) {
-		return c.json(
-			{ error: 'This Steam account is already linked to another QuickCoop user.' },
-			409
-		);
+	const result = await upsertSteamExternalAccount(userId, steamId);
+	if (!result.ok) {
+		return c.json({ error: result.error }, 409);
 	}
-
-	const now = Date.now();
-	await db.insert(externalAccounts).values({
-		id: randomUUID(),
-		userId,
-		provider: 'steam',
-		providerAccountId: steamId,
-		lastSyncedAt: now,
-		createdAt: now
-	});
 
 	deleteCookie(c, STEAM_PROOF_COOKIE, { path: '/' });
 	return c.json({ linked: true, steamId });
@@ -582,11 +571,6 @@ api.get('/steam/library', async (c) => {
 			return c.json({ steamId, isPrivate: owned.isPrivate, games: [] as GameCard[] });
 		}
 
-		const playtimeByApp = new Map(owned.games.map((g) => [g.appid, g.playtime_forever ?? 0]));
-		const rawNameByApp = new Map(
-			owned.games.map((g) => [g.appid, g.name ?? `Steam App ${g.appid}`])
-		);
-
 		let games: GameCard[];
 		if (enrich) {
 			const { games: detailed, excludedAppIds } = await buildSteamGameDetails(
@@ -602,33 +586,13 @@ api.get('/steam/library', async (c) => {
 					if (found) {
 						return stripRequirementsRawText({
 							...found,
-							playtimeMinutes: playtimeByApp.get(g.appid) ?? 0
+							playtimeMinutes: g.playtime_forever ?? 0
 						});
 					}
-					return {
-						appId: g.appid,
-						storeGameId: String(g.appid),
-						name: rawNameByApp.get(g.appid) ?? `Steam App ${g.appid}`,
-						imageUrl: `https://cdn.akamai.steamstatic.com/steam/apps/${g.appid}/header.jpg`,
-						platform: 'steam',
-						tags: [],
-						rating: null,
-						players: null,
-						playtimeMinutes: g.playtime_forever ?? 0
-					};
+					return toBasicSteamCard(g);
 				});
 		} else {
-			games = owned.games.map((g) => ({
-				appId: g.appid,
-				storeGameId: String(g.appid),
-				name: g.name ?? `Steam App ${g.appid}`,
-				imageUrl: `https://cdn.akamai.steamstatic.com/steam/apps/${g.appid}/header.jpg`,
-				platform: 'steam',
-				tags: [],
-				rating: null,
-				players: null,
-				playtimeMinutes: g.playtime_forever ?? 0
-			}));
+			games = owned.games.map(toBasicSteamCard);
 		}
 
 		return c.json({ steamId, isPrivate: false, games });
@@ -1116,5 +1080,3 @@ api.post('/admin/curate', async (c) => {
 
 	return c.json({ updated, notFound });
 });
-
-export type AppType = typeof api;

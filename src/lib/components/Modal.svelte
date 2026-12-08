@@ -31,15 +31,15 @@
 {#if open}
 	<div
 		class="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4 backdrop-blur-xs"
-		role="dialog"
-		aria-modal="true"
-		tabindex="-1"
+		role="presentation"
 		onclick={(e) => {
 			if (e.target === e.currentTarget) close();
 		}}
-		onkeydown={handleKeydown}
 	>
 		<div
+			role="dialog"
+			aria-modal="true"
+			tabindex="-1"
 			class="relative w-full {maxWidthClass} max-h-[90vh] overflow-y-auto rounded-2xl border border-border bg-card/95 text-card-foreground shadow-2xl backdrop-blur-xl"
 		>
 			<button

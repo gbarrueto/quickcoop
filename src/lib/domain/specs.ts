@@ -1,5 +1,12 @@
 import type { ParsedRequirements, PlayerSystemSpecs } from '../types';
 
+export const OS_OPTIONS: readonly string[] = [
+	'Windows 11 64-bit',
+	'Windows 10 64-bit',
+	'macOS 14 Sonoma',
+	'Linux (Ubuntu / SteamOS)'
+];
+
 export const DEFAULT_PLAYER_SPECS: PlayerSystemSpecs = {
 	os: 'Windows 11 64-bit',
 	cpuTier: 3,
