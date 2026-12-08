@@ -5,7 +5,6 @@
 	import { apiClient } from '$lib/api-client';
 	import { queryKeys } from '$lib/query-client';
 	import { sessionStore } from '$lib/stores/session.svelte';
-	import type { PageData } from './$types';
 	import BackgroundEffects from '$lib/components/landing/BackgroundEffects.svelte';
 	import SiteHeader from '$lib/components/landing/SiteHeader.svelte';
 	import SiteFooter from '$lib/components/landing/SiteFooter.svelte';
@@ -15,8 +14,6 @@
 	import EpicConnectDialog from '$lib/components/landing/EpicConnectDialog.svelte';
 	import ImportGamesDialog from '$lib/components/landing/ImportGamesDialog.svelte';
 
-	let { data }: { data: PageData } = $props();
-
 	let authModalOpen = $state(false);
 	let steamModalOpen = $state(false);
 	let epicModalOpen = $state(false);
@@ -25,7 +22,6 @@
 	const trendingQuery = createQuery(() => ({
 		queryKey: queryKeys.trending,
 		queryFn: () => apiClient.trendingGames(),
-		initialData: data.trending ?? undefined,
 		staleTime: 10 * 60_000
 	}));
 
