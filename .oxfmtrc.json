@@ -1,0 +1,20 @@
+{
+	"$schema": "./node_modules/oxfmt/configuration_schema.json",
+	"useTabs": true,
+	"singleQuote": true,
+	"trailingComma": "none",
+	"printWidth": 100,
+	"ignorePatterns": [
+		".svelte-kit/**",
+		".vercel/**",
+		".next/**",
+		"build/**",
+		"dist/**",
+		"drizzle/**",
+		"static/**",
+		"scripts/**",
+		"supabase/**",
+		"node_modules/**",
+		"pnpm-lock.yaml"
+	]
+}

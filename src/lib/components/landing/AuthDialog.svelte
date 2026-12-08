@@ -1,0 +1,160 @@
+<script lang="ts">
+	import { Gamepad2, Loader2 } from '@lucide/svelte';
+	import Modal from '$lib/components/Modal.svelte';
+	import { getAuthClient } from '$lib/auth-client';
+	import { sessionStore } from '$lib/stores/session.svelte';
+
+	let { open = $bindable(false) }: { open: boolean } = $props();
+
+	let mode = $state<'signin' | 'signup'>('signin');
+	let name = $state('');
+	let email = $state('');
+	let password = $state('');
+	let loading = $state(false);
+	let error = $state<string | null>(null);
+
+	function switchMode(next: 'signin' | 'signup') {
+		mode = next;
+		error = null;
+	}
+
+	async function handleSubmit(event: SubmitEvent) {
+		event.preventDefault();
+		error = null;
+
+		const cleanEmail = email.trim();
+		const cleanName = name.trim();
+		if (!cleanEmail || !password) {
+			error = 'Please enter your email and password.';
+			return;
+		}
+		if (mode === 'signup' && !cleanName) {
+			error = 'Please enter your display name.';
+			return;
+		}
+
+		loading = true;
+		try {
+			const authClient = getAuthClient();
+			const res =
+				mode === 'signin'
+					? await authClient.signIn.email({ email: cleanEmail, password })
+					: await authClient.signUp.email({ email: cleanEmail, password, name: cleanName });
+
+			if (res.error) {
+				error = res.error.message || 'Authentication failed. Please check your credentials.';
+				return;
+			}
+
+			await sessionStore.onAuthSuccess();
+			password = '';
+			open = false;
+		} catch (err) {
+			error = err instanceof Error ? err.message : 'Authentication failed.';
+		} finally {
+			loading = false;
+		}
+	}
+</script>
+
+<Modal bind:open maxWidthClass="max-w-md" onClose={() => (error = null)}>
+	<div class="bg-primary/20 px-6 py-6 text-center">
+		<div
+			class="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-xl bg-primary text-primary-foreground shadow-lg shadow-primary/20"
+		>
+			<Gamepad2 class="h-6 w-6" />
+		</div>
+		<h2 class="text-lg font-semibold">
+			{mode === 'signin' ? 'Welcome back to QCoop' : 'Create your QCoop account'}
+		</h2>
+		<p class="mt-1 text-xs text-muted-foreground">
+			Save your linked accounts and PC specs across devices.
+		</p>
+	</div>
+
+	<div class="space-y-5 p-6">
+		<div class="grid grid-cols-2 rounded-xl border border-border bg-background/50 p-1 text-sm">
+			<button
+				type="button"
+				onclick={() => switchMode('signin')}
+				class="cursor-pointer rounded-lg py-1.5 font-medium transition-colors {mode === 'signin'
+					? 'bg-primary text-primary-foreground'
+					: 'text-muted-foreground hover:text-foreground'}"
+			>
+				Sign In
+			</button>
+			<button
+				type="button"
+				onclick={() => switchMode('signup')}
+				class="cursor-pointer rounded-lg py-1.5 font-medium transition-colors {mode === 'signup'
+					? 'bg-primary text-primary-foreground'
+					: 'text-muted-foreground hover:text-foreground'}"
+			>
+				Sign Up
+			</button>
+		</div>
+
+		<form onsubmit={handleSubmit} class="space-y-4">
+			{#if mode === 'signup'}
+				<div class="space-y-1.5">
+					<label for="auth-name" class="text-xs font-medium text-muted-foreground">Name</label>
+					<input
+						id="auth-name"
+						type="text"
+						bind:value={name}
+						required
+						autocomplete="name"
+						placeholder="PlayerOne"
+						class="w-full rounded-lg border border-border bg-input px-3 py-2 text-sm text-foreground outline-none focus:border-primary focus:ring-2 focus:ring-primary/30"
+					/>
+				</div>
+			{/if}
+
+			<div class="space-y-1.5">
+				<label for="auth-email" class="text-xs font-medium text-muted-foreground">Email</label>
+				<input
+					id="auth-email"
+					type="email"
+					bind:value={email}
+					required
+					autocomplete="email"
+					placeholder="you@example.com"
+					class="w-full rounded-lg border border-border bg-input px-3 py-2 text-sm text-foreground outline-none focus:border-primary focus:ring-2 focus:ring-primary/30"
+				/>
+			</div>
+
+			<div class="space-y-1.5">
+				<label for="auth-password" class="text-xs font-medium text-muted-foreground">Password</label>
+				<input
+					id="auth-password"
+					type="password"
+					bind:value={password}
+					required
+					minlength={8}
+					autocomplete={mode === 'signin' ? 'current-password' : 'new-password'}
+					placeholder="••••••••"
+					class="w-full rounded-lg border border-border bg-input px-3 py-2 text-sm text-foreground outline-none focus:border-primary focus:ring-2 focus:ring-primary/30"
+				/>
+			</div>
+
+			{#if error}
+				<p class="rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-red-300">
+					{error}
+				</p>
+			{/if}
+
+			<button
+				type="submit"
+				disabled={loading}
+				class="flex w-full cursor-pointer items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
+			>
+				{#if loading}
+					<Loader2 class="h-4 w-4 animate-spin" />
+					{mode === 'signin' ? 'Signing in...' : 'Creating account...'}
+				{:else}
+					{mode === 'signin' ? 'Sign In' : 'Create Account'}
+				{/if}
+			</button>
+		</form>
+	</div>
+</Modal>

@@ -1,0 +1,24 @@
+# Dependencies & build output
+node_modules/
+.svelte-kit/
+.vercel/
+.next/
+build/
+dist/
+
+# Local databases & env
+*.db
+*.db-shm
+*.db-wal
+.env
+.env.*
+!.env.example
+
+# Local scripts / legacy / tooling
+scripts/
+supabase/
+.venv/
+.agents/
+.claude/
+.github/
+.DS_Store

@@ -1,0 +1,40 @@
+<script lang="ts">
+	import type { Platform } from '$lib/types';
+
+	let { platform }: { platform: Platform } = $props();
+
+	const META: Record<Platform, { label: string; icon?: string; classes: string }> = {
+		steam: {
+			label: 'Steam',
+			icon: '/steam-svgrepo-com.svg',
+			classes: 'border-sky-400/30 bg-sky-500/15 text-sky-200'
+		},
+		epic: {
+			label: 'Epic',
+			icon: '/epic-games-svgrepo-com.svg',
+			classes: 'border-zinc-400/30 bg-zinc-500/20 text-zinc-100'
+		},
+		xbox: {
+			label: 'Game Pass',
+			icon: '/xbox-fill-svgrepo-com.svg',
+			classes: 'border-emerald-400/30 bg-emerald-500/15 text-emerald-200'
+		},
+		import: {
+			label: 'Import',
+			classes: 'border-amber-400/30 bg-amber-500/15 text-amber-200'
+		}
+	};
+
+	let info = $derived(META[platform]);
+</script>
+
+<span
+	class="inline-flex items-center gap-1 rounded-full border px-1.5 py-0.5 text-[10px] font-medium {info.classes}"
+	title={info.label}
+>
+	{#if info.icon}
+		<img src={info.icon} alt={info.label} class="h-3.5 w-3.5" />
+	{:else}
+		<span>{info.label}</span>
+	{/if}
+</span>

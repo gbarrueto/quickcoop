@@ -1,0 +1,892 @@
+import { Hono, type Context } from 'hono';
+import { getCookie, setCookie, deleteCookie } from 'hono/cookie';
+import { z } from 'zod';
+import { and, eq, inArray } from 'drizzle-orm';
+import { randomUUID } from 'node:crypto';
+import type { GameCard } from '$lib/types';
+import { getAuth } from '../auth';
+import { decryptToken, encryptToken } from '../crypto';
+import { ensureDbSchema, getDb } from '../db/client';
+import {
+	getCatalogRecommendations,
+	getUserLibraryByProvider,
+	linkUserGames,
+	listIncompleteListings,
+	patchListingCuration,
+	primaryImageUrl
+} from '../db/catalog';
+import { deleteCache, getCache, setCache } from '../db/kv-cache';
+import { externalAccounts, user as userTable } from '../db/schema';
+import {
+	buildSteamGameDetails,
+	buildSteamOpenIdUrl,
+	fetchSteamFriends,
+	fetchSteamOwnedGames,
+	fetchTrendingMultiplayer,
+	getSteamGameRequirements,
+	searchSteamGames,
+	verifySteamOpenIdCallback
+} from '../providers/steam';
+import {
+	buildEpicGameDetails,
+	deleteEpicAccount,
+	DuplicateAccountLinkError,
+	EpicUnauthorizedError,
+	exchangeEpicAuthCode,
+	fetchEpicFriends,
+	fetchEpicLibraryRecords,
+	refreshEpicAccessToken,
+	resolveValidEpicAccount,
+	saveEpicAccount,
+	type EpicTokenResponse
+} from '../providers/epic';
+import { fetchGamePassCatalog } from '../providers/gamepass';
+import { enrichGameMetadata } from '../providers/enrichment';
+import { hashIdFromString } from '$lib/domain/matching';
+
+const EPIC_SESSION_COOKIE = 'qcoop_epic_session';
+const EPIC_EPHEMERAL_TTL = 30 * 24 * 60 * 60; // 30 days
+const TOKEN_REFRESH_BUFFER_MS = 5 * 60 * 1000;
+
+type EphemeralEpicPayload = {
+	accountId: string;
+	displayName: string | null;
+	encryptedAccessToken: string;
+	encryptedRefreshToken: string;
+	tokenExpiresAt: number;
+};
+
+type ApiEnv = {
+	Variables: {
+		userId: string | null;
+		user: { id: string; email: string; name: string; isAnonymous?: boolean } | null;
+	};
+};
+
+const inFlightEphemeralRefresh = new Map<
+	string,
+	Promise<{ accountId: string; displayName: string | null; accessToken: string } | null>
+>();
+
+async function resolveEpicCredentials(
+	c: Context<ApiEnv>,
+	forceRefresh = false
+): Promise<{ accountId: string; displayName: string | null; accessToken: string } | null> {
+	const userId = c.get('userId');
+	if (userId) {
+		const account = await resolveValidEpicAccount(userId, forceRefresh);
+		if (account) {
+			return {
+				accountId: account.accountId,
+				displayName: account.displayName,
+				accessToken: account.accessToken
+			};
+		}
+	}
+
+	const sessionId = getCookie(c, EPIC_SESSION_COOKIE);
+	if (!sessionId) return null;
+
+	const existing = inFlightEphemeralRefresh.get(sessionId);
+	if (existing) return existing;
+
+	const run = (async () => {
+		const key = `epic:ephemeral:${sessionId}`;
+		const stored = await getCache<EphemeralEpicPayload>(key);
+		if (!stored) return null;
+
+		let accessToken = decryptToken(stored.encryptedAccessToken);
+		const refreshToken = decryptToken(stored.encryptedRefreshToken);
+
+		if (
+			(forceRefresh || Date.now() + TOKEN_REFRESH_BUFFER_MS >= stored.tokenExpiresAt) &&
+			refreshToken
+		) {
+			const refreshed = await refreshEpicAccessToken(refreshToken);
+			accessToken = refreshed.access_token;
+			const nextExpires = Date.now() + (refreshed.expires_in || 7200) * 1000;
+			await setCache<EphemeralEpicPayload>(
+				key,
+				{
+					accountId: refreshed.account_id || stored.accountId,
+					displayName: refreshed.displayName ?? stored.displayName,
+					encryptedAccessToken: encryptToken(refreshed.access_token),
+					encryptedRefreshToken: encryptToken(refreshed.refresh_token || refreshToken),
+					tokenExpiresAt: nextExpires
+				},
+				EPIC_EPHEMERAL_TTL
+			);
+		}
+
+		return { accountId: stored.accountId, displayName: stored.displayName, accessToken };
+	})();
+
+	inFlightEphemeralRefresh.set(sessionId, run);
+	try {
+		return await run;
+	} finally {
+		inFlightEphemeralRefresh.delete(sessionId);
+	}
+}
+
+function escapeJsString(value: string): string {
+	return JSON.stringify(value);
+}
+
+function popupCallbackHtml(origin: string, payload: Record<string, unknown>): string {
+	return `<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>QCoop Auth</title></head>
+<body style="background:#171626;color:#f2f2f2;font-family:system-ui,sans-serif;display:grid;place-items:center;height:100vh;margin:0">
+  <p>Authentication complete. You can close this window.</p>
+  <script>
+    try {
+      if (window.opener) {
+        window.opener.postMessage(${escapeJsString(JSON.stringify(payload))}, ${escapeJsString(origin)});
+      }
+    } catch (e) {}
+    window.close();
+  </script>
+</body>
+</html>`;
+}
+
+export const api = new Hono<ApiEnv>().basePath('/api');
+
+const PUBLIC_API_PREFIXES = [
+	'/api/auth',
+	'/api/trending',
+	'/api/gamepass',
+	'/api/steam/search',
+	'/api/steam/friends',
+	'/api/steam/requirements',
+	'/api/catalog/',
+	'/api/admin/'
+];
+
+// Resolve Better Auth session only on session-aware routes that actually carry a cookie
+api.use('*', async (c, next) => {
+	c.set('userId', null);
+	c.set('user', null);
+
+	const cookieHeader = c.req.header('cookie') ?? '';
+	const isPublic = PUBLIC_API_PREFIXES.some((prefix) => c.req.path.startsWith(prefix));
+
+	if (!isPublic && cookieHeader.includes('better-auth.session_token')) {
+		try {
+			await ensureDbSchema();
+			const session = await getAuth().api.getSession({ headers: c.req.raw.headers });
+			if (session?.user) {
+				c.set('userId', session.user.id);
+				c.set('user', {
+					id: session.user.id,
+					email: session.user.email,
+					name: session.user.name,
+					isAnonymous: (session.user as { isAnonymous?: boolean }).isAnonymous ?? false
+				});
+			}
+		} catch {
+			// Anonymous visitor without valid session cookie
+		}
+	}
+
+	await next();
+});
+
+// ---------------------------------------------------------------------------
+// Better Auth pass-through
+// ---------------------------------------------------------------------------
+api.all('/auth/*', async (c) => {
+	await ensureDbSchema();
+	return getAuth().handler(c.req.raw);
+});
+
+// ---------------------------------------------------------------------------
+// Current user profile & linked external accounts
+// ---------------------------------------------------------------------------
+api.get('/me', async (c) => {
+	const currentUser = c.get('user');
+	const accounts: { steamId: string | null; epicAccountId: string | null } = {
+		steamId: null,
+		epicAccountId: null
+	};
+	let playerSpecs = null;
+
+	if (currentUser) {
+		await ensureDbSchema();
+		const db = getDb();
+		const [extRows, userRow] = await Promise.all([
+			db.select().from(externalAccounts).where(eq(externalAccounts.userId, currentUser.id)),
+			db.select().from(userTable).where(eq(userTable.id, currentUser.id)).get()
+		]);
+
+		for (const row of extRows) {
+			if (row.provider === 'steam') accounts.steamId = row.providerAccountId;
+			if (row.provider === 'epic') accounts.epicAccountId = row.providerAccountId;
+		}
+		if (userRow?.playerSpecsJson) {
+			try {
+				playerSpecs = JSON.parse(userRow.playerSpecsJson);
+			} catch {
+				playerSpecs = null;
+			}
+		}
+	}
+
+	if (!accounts.epicAccountId) {
+		const sessionId = getCookie(c, EPIC_SESSION_COOKIE);
+		if (sessionId) {
+			const eph = await getCache<EphemeralEpicPayload>(`epic:ephemeral:${sessionId}`);
+			if (eph) accounts.epicAccountId = eph.accountId;
+		}
+	}
+
+	return c.json({ user: currentUser, accounts, playerSpecs });
+});
+
+const specsSchema = z.object({
+	os: z.string().min(1),
+	cpuTier: z.number().int().min(1).max(5),
+	gpuTier: z.number().int().min(1).max(5),
+	ramGb: z.number().positive(),
+	vramGb: z.number().nonnegative(),
+	storageGb: z.number().positive()
+});
+
+api.patch('/me/specs', async (c) => {
+	const userId = c.get('userId');
+	if (!userId) return c.json({ saved: false }, 200);
+
+	const parsed = specsSchema.safeParse(await c.req.json().catch(() => null));
+	if (!parsed.success) return c.json({ error: 'Invalid specs payload' }, 400);
+
+	await ensureDbSchema();
+	await getDb()
+		.update(userTable)
+		.set({ playerSpecsJson: JSON.stringify(parsed.data), updatedAt: new Date() })
+		.where(eq(userTable.id, userId));
+
+	return c.json({ saved: true });
+});
+
+// ---------------------------------------------------------------------------
+// Steam routes (unified, backed by Turso catalog cache)
+// ---------------------------------------------------------------------------
+api.get('/steam/login', (c) => {
+	const origin = new URL(c.req.url).origin;
+	return c.redirect(buildSteamOpenIdUrl(origin));
+});
+
+api.get('/steam/callback', async (c) => {
+	const url = new URL(c.req.url);
+	const origin = url.origin;
+
+	try {
+		const steamId = await verifySteamOpenIdCallback(url.searchParams);
+		if (!steamId) {
+			return c.html(
+				popupCallbackHtml(origin, {
+					type: 'steam-auth-error',
+					error: 'Steam OpenID verification failed'
+				})
+			);
+		}
+
+		const userId = c.get('userId');
+		if (userId) {
+			await ensureDbSchema();
+			const db = getDb();
+			const conflict = await db
+				.select()
+				.from(externalAccounts)
+				.where(
+					and(
+						eq(externalAccounts.provider, 'steam'),
+						eq(externalAccounts.providerAccountId, steamId)
+					)
+				)
+				.get();
+
+			if (conflict && conflict.userId !== userId) {
+				return c.html(
+					popupCallbackHtml(origin, {
+						type: 'steam-auth-error',
+						error: 'This Steam account is already linked to another QuickCoop user.'
+					})
+				);
+			}
+
+			const now = Date.now();
+			await db
+				.insert(externalAccounts)
+				.values({
+					id: conflict?.id ?? randomUUID(),
+					userId,
+					provider: 'steam',
+					providerAccountId: steamId,
+					lastSyncedAt: now,
+					createdAt: now
+				})
+				.onConflictDoUpdate({
+					target: [externalAccounts.userId, externalAccounts.provider],
+					set: { providerAccountId: steamId, lastSyncedAt: now }
+				});
+		}
+
+		return c.html(popupCallbackHtml(origin, { type: 'steam-auth-success', steamId }));
+	} catch (err) {
+		const message = err instanceof Error ? err.message : 'Steam authentication failed';
+		return c.html(popupCallbackHtml(origin, { type: 'steam-auth-error', error: message }));
+	}
+});
+
+api.post('/steam/link', async (c) => {
+	const userId = c.get('userId');
+	if (!userId) return c.json({ linked: false }, 200);
+
+	const body = (await c.req.json().catch(() => null)) as { steamId?: unknown } | null;
+	const steamId = typeof body?.steamId === 'string' ? body.steamId.trim() : '';
+	if (!/^\d{17}$/.test(steamId)) {
+		return c.json({ error: 'Invalid steamId' }, 400);
+	}
+
+	await ensureDbSchema();
+	const db = getDb();
+	const conflict = await db
+		.select()
+		.from(externalAccounts)
+		.where(
+			and(eq(externalAccounts.provider, 'steam'), eq(externalAccounts.providerAccountId, steamId))
+		)
+		.get();
+
+	if (conflict && conflict.userId !== userId) {
+		return c.json(
+			{ error: 'This Steam account is already linked to another QuickCoop user.' },
+			409
+		);
+	}
+
+	const now = Date.now();
+	await db
+		.insert(externalAccounts)
+		.values({
+			id: conflict?.id ?? randomUUID(),
+			userId,
+			provider: 'steam',
+			providerAccountId: steamId,
+			lastSyncedAt: now,
+			createdAt: now
+		})
+		.onConflictDoUpdate({
+			target: [externalAccounts.userId, externalAccounts.provider],
+			set: { providerAccountId: steamId, lastSyncedAt: now }
+		});
+
+	return c.json({ linked: true, steamId });
+});
+
+api.post('/steam/disconnect', async (c) => {
+	const userId = c.get('userId');
+	if (userId) {
+		await ensureDbSchema();
+		await getDb()
+			.delete(externalAccounts)
+			.where(and(eq(externalAccounts.userId, userId), eq(externalAccounts.provider, 'steam')));
+	}
+	return c.json({ success: true });
+});
+
+api.get('/steam/library', async (c) => {
+	const steamId = c.req.query('steamId')?.trim();
+	if (!steamId) return c.json({ error: 'steamId is required' }, 400);
+
+	const includeNsfw = c.req.query('includeNsfw') === 'true';
+	const enrich = c.req.query('enrich') !== 'false';
+
+	try {
+		const owned = await fetchSteamOwnedGames(steamId);
+		if (owned.isPrivate || owned.games.length === 0) {
+			return c.json({ steamId, isPrivate: owned.isPrivate, games: [] as GameCard[] });
+		}
+
+		const playtimeByApp = new Map(owned.games.map((g) => [g.appid, g.playtime_forever ?? 0]));
+		const rawNameByApp = new Map(
+			owned.games.map((g) => [g.appid, g.name ?? `Steam App ${g.appid}`])
+		);
+
+		let games: GameCard[];
+		if (enrich) {
+			const { games: detailed, listingIds } = await buildSteamGameDetails(
+				owned.games.map((g) => g.appid),
+				{ maxNew: 60, includeNsfw }
+			);
+			const detailedByApp = new Map(detailed.map((g) => [g.appId, g]));
+
+			games = owned.games.map((g) => {
+				const found = detailedByApp.get(g.appid);
+				if (found) {
+					return { ...found, playtimeMinutes: playtimeByApp.get(g.appid) ?? 0 };
+				}
+				return {
+					appId: g.appid,
+					storeGameId: String(g.appid),
+					name: rawNameByApp.get(g.appid) ?? `Steam App ${g.appid}`,
+					imageUrl: `https://cdn.akamai.steamstatic.com/steam/apps/${g.appid}/header.jpg`,
+					platform: 'steam',
+					tags: [],
+					rating: null,
+					players: null,
+					playtimeMinutes: g.playtime_forever ?? 0
+				};
+			});
+
+			const userId = c.get('userId');
+			if (userId && listingIds.length > 0) {
+				await linkUserGames(
+					userId,
+					listingIds.map((listingId) => ({ listingId }))
+				);
+			}
+		} else {
+			games = owned.games.map((g) => ({
+				appId: g.appid,
+				storeGameId: String(g.appid),
+				name: g.name ?? `Steam App ${g.appid}`,
+				imageUrl: `https://cdn.akamai.steamstatic.com/steam/apps/${g.appid}/header.jpg`,
+				platform: 'steam',
+				tags: [],
+				rating: null,
+				players: null,
+				playtimeMinutes: g.playtime_forever ?? 0
+			}));
+		}
+
+		return c.json({ steamId, isPrivate: false, games });
+	} catch (err) {
+		const message = err instanceof Error ? err.message : 'Failed to load Steam library';
+		return c.json({ error: message }, 502);
+	}
+});
+
+api.get('/steam/friends', async (c) => {
+	const steamId = c.req.query('steamId')?.trim();
+	if (!steamId) return c.json({ error: 'steamId is required' }, 400);
+
+	try {
+		const result = await fetchSteamFriends(steamId);
+		return c.json(result);
+	} catch (err) {
+		const message = err instanceof Error ? err.message : 'Failed to load Steam friends';
+		return c.json({ error: message }, 502);
+	}
+});
+
+api.get('/steam/requirements', async (c) => {
+	const appId = Number(c.req.query('appId') ?? 0);
+	const searchName = c.req.query('searchName')?.trim() || undefined;
+
+	if (!appId && !searchName) {
+		return c.json({ error: 'appId or searchName is required' }, 400);
+	}
+
+	try {
+		const requirements = await getSteamGameRequirements(appId, searchName);
+		if (!requirements) {
+			return c.json({ error: 'No minimum PC requirements found for this game' }, 404);
+		}
+		return c.json({ appId, requirements });
+	} catch (err) {
+		const message = err instanceof Error ? err.message : 'Failed to fetch requirements';
+		return c.json({ error: message }, 502);
+	}
+});
+
+api.get('/steam/search', async (c) => {
+	const term = c.req.query('term')?.trim();
+	const limit = Math.min(10, Math.max(1, Number(c.req.query('limit') ?? 6)));
+	if (!term) return c.json({ results: [] });
+
+	try {
+		const results = await searchSteamGames(term, limit);
+		return c.json({ results });
+	} catch (err) {
+		const message = err instanceof Error ? err.message : 'Steam search failed';
+		return c.json({ error: message, results: [] }, 502);
+	}
+});
+
+// ---------------------------------------------------------------------------
+// Epic Games routes (auto-refresh, Turso cache, no Cloudflare/Python bridge)
+// ---------------------------------------------------------------------------
+const epicExchangeSchema = z.object({
+	authorizationCode: z.string().min(4)
+});
+
+api.post('/epic/auth/token-exchange', async (c) => {
+	const parsed = epicExchangeSchema.safeParse(await c.req.json().catch(() => null));
+	if (!parsed.success) return c.json({ error: 'Missing or invalid authorizationCode' }, 400);
+
+	try {
+		const tokens: EpicTokenResponse = await exchangeEpicAuthCode(parsed.data.authorizationCode);
+		const userId = c.get('userId');
+
+		if (userId) {
+			const saved = await saveEpicAccount(userId, tokens);
+			return c.json({
+				success: true,
+				accountId: saved.accountId,
+				displayName: saved.displayName
+			});
+		}
+
+		// Anonymous visitor without Better Auth session yet — store encrypted in Turso kv_cache
+		const sessionId = randomUUID();
+		const expiresAt = Date.now() + (tokens.expires_in || 7200) * 1000;
+		await setCache<EphemeralEpicPayload>(
+			`epic:ephemeral:${sessionId}`,
+			{
+				accountId: tokens.account_id,
+				displayName: tokens.displayName ?? null,
+				encryptedAccessToken: encryptToken(tokens.access_token),
+				encryptedRefreshToken: encryptToken(tokens.refresh_token),
+				tokenExpiresAt: expiresAt
+			},
+			EPIC_EPHEMERAL_TTL
+		);
+
+		setCookie(c, EPIC_SESSION_COOKIE, sessionId, {
+			httpOnly: true,
+			secure: process.env.NODE_ENV === 'production',
+			sameSite: 'Lax',
+			path: '/',
+			maxAge: EPIC_EPHEMERAL_TTL
+		});
+
+		return c.json({
+			success: true,
+			accountId: tokens.account_id,
+			displayName: tokens.displayName ?? null
+		});
+	} catch (err) {
+		if (err instanceof DuplicateAccountLinkError) {
+			return c.json({ error: err.message }, 409);
+		}
+		const message = err instanceof Error ? err.message : 'Epic token exchange failed';
+		return c.json({ error: message }, 500);
+	}
+});
+
+api.post('/epic/auth/migrate', async (c) => {
+	const userId = c.get('userId');
+	const sessionId = getCookie(c, EPIC_SESSION_COOKIE);
+	if (!userId || !sessionId) return c.json({ migrated: false });
+
+	const key = `epic:ephemeral:${sessionId}`;
+	const stored = await getCache<EphemeralEpicPayload>(key);
+	if (!stored) return c.json({ migrated: false });
+
+	try {
+		await saveEpicAccount(userId, {
+			account_id: stored.accountId,
+			displayName: stored.displayName ?? undefined,
+			access_token: decryptToken(stored.encryptedAccessToken),
+			refresh_token: decryptToken(stored.encryptedRefreshToken),
+			expires_in: Math.max(60, Math.floor((stored.tokenExpiresAt - Date.now()) / 1000))
+		});
+		await deleteCache(key);
+		deleteCookie(c, EPIC_SESSION_COOKIE, { path: '/' });
+		return c.json({ migrated: true, accountId: stored.accountId });
+	} catch (err) {
+		console.error('[api/epic/migrate] failed', err);
+		return c.json({ migrated: false });
+	}
+});
+
+api.post('/epic/auth/disconnect', async (c) => {
+	const userId = c.get('userId');
+	if (userId) {
+		await deleteEpicAccount(userId);
+	}
+	const sessionId = getCookie(c, EPIC_SESSION_COOKIE);
+	if (sessionId) {
+		await deleteCache(`epic:ephemeral:${sessionId}`);
+		deleteCookie(c, EPIC_SESSION_COOKIE, { path: '/' });
+	}
+	return c.json({ success: true });
+});
+
+async function withEpicRetry<T>(
+	c: Context<ApiEnv>,
+	fn: (account: {
+		accountId: string;
+		displayName: string | null;
+		accessToken: string;
+	}) => Promise<T>
+): Promise<{
+	account: { accountId: string; displayName: string | null; accessToken: string };
+	data: T;
+} | null> {
+	const account = await resolveEpicCredentials(c);
+	if (!account) return null;
+
+	try {
+		return { account, data: await fn(account) };
+	} catch (err) {
+		if (!(err instanceof EpicUnauthorizedError)) throw err;
+		const refreshed = await resolveEpicCredentials(c, true);
+		if (!refreshed) throw err;
+		return { account: refreshed, data: await fn(refreshed) };
+	}
+}
+
+api.get('/epic/library', async (c) => {
+	try {
+		const resolved = await withEpicRetry(c, async (account) => {
+			const records = await fetchEpicLibraryRecords(account.accessToken);
+			return buildEpicGameDetails(account.accessToken, records);
+		});
+		if (!resolved) {
+			return c.json({ error: 'Epic Games account not connected' }, 401);
+		}
+
+		const {
+			account,
+			data: { games, listingIds }
+		} = resolved;
+
+		const userId = c.get('userId');
+		if (userId && listingIds.length > 0) {
+			await linkUserGames(
+				userId,
+				listingIds.map((listingId) => ({ listingId }))
+			);
+		}
+
+		return c.json({
+			accountId: account.accountId,
+			gamesCount: games.length,
+			games
+		});
+	} catch (err) {
+		if (err instanceof EpicUnauthorizedError) {
+			return c.json({ error: 'Epic Games session expired. Please reconnect your account.' }, 401);
+		}
+		const message = err instanceof Error ? err.message : 'Failed to load Epic library';
+		return c.json({ error: message }, 502);
+	}
+});
+
+api.get('/epic/friends', async (c) => {
+	try {
+		const resolved = await withEpicRetry(c, (account) =>
+			fetchEpicFriends(account.accessToken, account.accountId)
+		);
+		if (!resolved) {
+			return c.json({ error: 'Epic Games account not connected' }, 401);
+		}
+
+		const { account, data: friends } = resolved;
+		const ids = friends.map((f) => f.accountId);
+
+		// Cross-reference QCoop registered Epic users in one query
+		const qcoopByEpicId = new Map<string, { userId: string; username: string }>();
+		if (ids.length > 0) {
+			await ensureDbSchema();
+			const db = getDb();
+			const matches = await db
+				.select({
+					providerAccountId: externalAccounts.providerAccountId,
+					userId: externalAccounts.userId,
+					username: userTable.name
+				})
+				.from(externalAccounts)
+				.innerJoin(userTable, eq(externalAccounts.userId, userTable.id))
+				.where(
+					and(
+						eq(externalAccounts.provider, 'epic'),
+						inArray(externalAccounts.providerAccountId, ids.slice(0, 200))
+					)
+				);
+
+			for (const m of matches) {
+				qcoopByEpicId.set(m.providerAccountId, { userId: m.userId, username: m.username });
+			}
+		}
+
+		return c.json({
+			accountId: account.accountId,
+			friends: friends.map((f) => ({
+				...f,
+				qcoopUserId: qcoopByEpicId.get(f.accountId)?.userId ?? null,
+				qcoopUsername: qcoopByEpicId.get(f.accountId)?.username ?? null
+			}))
+		});
+	} catch (err) {
+		if (err instanceof EpicUnauthorizedError) {
+			return c.json({ error: 'Epic Games session expired. Please reconnect your account.' }, 401);
+		}
+		const message = err instanceof Error ? err.message : 'Failed to load Epic friends';
+		return c.json({ error: message }, 502);
+	}
+});
+
+// Returns synced Epic library for a friend who also has a QCoop account
+api.get('/epic/friend-library/:userId', async (c) => {
+	const friendUserId = c.req.param('userId');
+	if (!friendUserId) return c.json({ games: [] });
+
+	const rows = await getUserLibraryByProvider(friendUserId, 'epic');
+	const games: GameCard[] = rows.map((row) => ({
+		appId: hashIdFromString(row.storeGameId),
+		storeGameId: row.storeGameId,
+		name: row.title,
+		imageUrl: primaryImageUrl(row.images) ?? '',
+		platform: 'epic',
+		tags: row.tags,
+		coopModes: row.coopModes,
+		rating: row.rating,
+		players: row.maxPlayers,
+		description: row.description,
+		price: row.price,
+		requirements: row.requirements,
+		playtimeMinutes: row.playtimeMinutes
+	}));
+
+	return c.json({ userId: friendUserId, games });
+});
+
+// ---------------------------------------------------------------------------
+// Game Pass, Trending & Catalog Recommendations
+// ---------------------------------------------------------------------------
+api.get('/gamepass', async (c) => {
+	try {
+		const games = await fetchGamePassCatalog();
+		c.header('Cache-Control', 'public, max-age=300, s-maxage=3600, stale-while-revalidate=86400');
+		return c.json({ games });
+	} catch (err) {
+		const message = err instanceof Error ? err.message : 'Failed to load Game Pass catalog';
+		return c.json({ error: message, games: [] as GameCard[] }, 502);
+	}
+});
+
+api.get('/trending', async (c) => {
+	try {
+		const payload = await fetchTrendingMultiplayer();
+		c.header('Cache-Control', 'public, max-age=300, s-maxage=3600, stale-while-revalidate=86400');
+		return c.json(payload);
+	} catch (err) {
+		const message = err instanceof Error ? err.message : 'Failed to load trending games';
+		return c.json({ error: message, games: [] }, 502);
+	}
+});
+
+api.get('/catalog/recommendations', async (c) => {
+	const rawTags = c.req.query('tags') ?? '';
+	const tags = rawTags
+		.split(',')
+		.map((t) => t.trim())
+		.filter(Boolean);
+
+	const candidates = await getCatalogRecommendations(tags, 20);
+	return c.json({ candidates });
+});
+
+// ---------------------------------------------------------------------------
+// Last-resort curation & optional adapter enrichment endpoint
+// ---------------------------------------------------------------------------
+const curateItemSchema = z.object({
+	provider: z.enum(['steam', 'epic', 'xbox']),
+	storeGameId: z.string().min(1),
+	title: z.string().optional(),
+	enrichFromAdapters: z.boolean().optional(),
+	tags: z.array(z.string()).optional(),
+	coopModes: z.array(z.string()).optional(),
+	description: z.string().nullable().optional(),
+	rating: z.number().min(0).max(100).nullable().optional(),
+	maxPlayers: z.string().nullable().optional(),
+	images: z.array(z.object({ type: z.string(), url: z.string().url() })).optional(),
+	price: z
+		.object({
+			currency: z.string(),
+			initial: z.number(),
+			final: z.number(),
+			discountPercent: z.number(),
+			formatted: z.string()
+		})
+		.nullable()
+		.optional()
+});
+
+const curatePayloadSchema = z.object({
+	items: z.array(curateItemSchema).min(1).max(200)
+});
+
+api.get('/admin/curate', async (c) => {
+	const expectedSecret = process.env.CURATION_SECRET?.trim();
+	if (!expectedSecret || c.req.header('x-curation-secret') !== expectedSecret) {
+		return c.json({ error: 'Unauthorized' }, 401);
+	}
+
+	const provider = c.req.query('provider')?.trim() || 'epic';
+	const limit = Math.min(500, Math.max(1, Number(c.req.query('limit') ?? 200)));
+	const listings = await listIncompleteListings(provider, limit);
+
+	return c.json({ provider, count: listings.length, listings });
+});
+
+api.post('/admin/curate', async (c) => {
+	const expectedSecret = process.env.CURATION_SECRET?.trim();
+	if (!expectedSecret || c.req.header('x-curation-secret') !== expectedSecret) {
+		return c.json({ error: 'Unauthorized' }, 401);
+	}
+
+	const parsed = curatePayloadSchema.safeParse(await c.req.json().catch(() => null));
+	if (!parsed.success) {
+		return c.json({ error: 'Invalid curation payload', issues: parsed.error.issues }, 400);
+	}
+
+	let updated = 0;
+	let notFound = 0;
+
+	for (const item of parsed.data.items) {
+		let tags = item.tags;
+		let coopModes = item.coopModes;
+		let rating = item.rating;
+		let maxPlayers = item.maxPlayers;
+		let price = item.price;
+
+		if (
+			item.enrichFromAdapters &&
+			item.title &&
+			(item.provider === 'steam' || item.provider === 'epic')
+		) {
+			const enriched = await enrichGameMetadata(item.title, item.provider);
+			if (enriched) {
+				tags = [...new Set([...(tags ?? []), ...enriched.tags])];
+				coopModes = [...new Set([...(coopModes ?? []), ...enriched.coopModes])];
+				rating = rating ?? enriched.rating;
+				maxPlayers = maxPlayers ?? enriched.maxPlayers;
+				price = price ?? enriched.price;
+			}
+		}
+
+		const ok = await patchListingCuration({
+			provider: item.provider,
+			storeGameId: item.storeGameId,
+			tags,
+			coopModes,
+			description: item.description,
+			rating,
+			maxPlayers,
+			images: item.images,
+			price
+		});
+		if (ok) updated += 1;
+		else notFound += 1;
+	}
+
+	return c.json({ updated, notFound });
+});
+
+export type AppType = typeof api;

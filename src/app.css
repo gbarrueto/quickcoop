@@ -1,0 +1,128 @@
+@import 'tailwindcss';
+
+@custom-variant dark (&:is(.dark *));
+
+/* Default QCoop theme — preserved 1:1 from v1 */
+:root {
+	--background: oklch(21.299% 0.05261 268.781);
+	--foreground: oklch(0.95 0 0);
+	--card: oklch(21.724% 0.0546 267.835);
+	--card-foreground: oklch(0.95 0 0);
+	--popover: oklch(0.14 0.02 270);
+	--popover-foreground: oklch(0.95 0 0);
+	--primary: oklch(48.519% 0.20035 309.862);
+	--primary-foreground: oklch(0.12 0.02 270);
+	--secondary: oklch(71.774% 0.13767 105.1);
+	--secondary-foreground: oklch(0.95 0 0);
+	--tertiary: oklch(46.382% 0.16 265.519);
+	--tertiary-foreground: oklch(0.95 0 0);
+	--quaternary: oklch(58.832% 0.11838 56.262);
+	--quaternary-foreground: oklch(0.95 0 0);
+	--muted: oklch(0.22 0.02 270);
+	--muted-foreground: oklch(0.65 0 0);
+	--accent: oklch(0.65 0.2 330);
+	--accent-foreground: oklch(0.95 0 0);
+	--destructive: oklch(0.55 0.25 27);
+	--destructive-foreground: oklch(0.95 0 0);
+	--border: oklch(0.3 0.05 270);
+	--input: oklch(0.2 0.02 270);
+	--ring: oklch(0.7 0.25 180);
+	--radius: 0.5rem;
+	--glow: oklch(66.997% 0.21951 317.544);
+}
+
+:root[data-theme='cyber'] {
+	--background: oklch(0.12 0.02 270);
+	--foreground: oklch(0.95 0 0);
+	--card: oklch(0.16 0.02 270);
+	--card-foreground: oklch(0.95 0 0);
+	--popover: oklch(0.14 0.02 270);
+	--popover-foreground: oklch(0.95 0 0);
+	--primary: oklch(0.7 0.25 180);
+	--primary-foreground: oklch(0.12 0.02 270);
+	--secondary: oklch(0.22 0.03 270);
+	--secondary-foreground: oklch(0.95 0 0);
+	--muted: oklch(0.22 0.02 270);
+	--muted-foreground: oklch(0.65 0 0);
+	--accent: oklch(0.65 0.2 330);
+	--accent-foreground: oklch(0.95 0 0);
+	--destructive: oklch(0.55 0.25 27);
+	--destructive-foreground: oklch(0.95 0 0);
+	--border: oklch(0.3 0.05 270);
+	--input: oklch(0.2 0.02 270);
+	--ring: oklch(0.7 0.25 180);
+	--glow: oklch(0.7 0.25 180);
+}
+
+@theme inline {
+	--font-sans: 'Geist', ui-sans-serif, system-ui, sans-serif;
+	--font-mono: 'Geist Mono', ui-monospace, monospace;
+	--color-background: var(--background);
+	--color-foreground: var(--foreground);
+	--color-card: var(--card);
+	--color-card-foreground: var(--card-foreground);
+	--color-popover: var(--popover);
+	--color-popover-foreground: var(--popover-foreground);
+	--color-primary: var(--primary);
+	--color-primary-foreground: var(--primary-foreground);
+	--color-secondary: var(--secondary);
+	--color-secondary-foreground: var(--secondary-foreground);
+	--color-tertiary: var(--tertiary);
+	--color-tertiary-foreground: var(--tertiary-foreground);
+	--color-quaternary: var(--quaternary);
+	--color-quaternary-foreground: var(--quaternary-foreground);
+	--color-muted: var(--muted);
+	--color-muted-foreground: var(--muted-foreground);
+	--color-accent: var(--accent);
+	--color-accent-foreground: var(--accent-foreground);
+	--color-destructive: var(--destructive);
+	--color-destructive-foreground: var(--destructive-foreground);
+	--color-border: var(--border);
+	--color-input: var(--input);
+	--color-ring: var(--ring);
+	--radius-sm: calc(var(--radius) - 4px);
+	--radius-md: calc(var(--radius) - 2px);
+	--radius-lg: var(--radius);
+	--radius-xl: calc(var(--radius) + 4px);
+}
+
+@layer base {
+	* {
+		@apply border-border outline-ring/50;
+		scrollbar-width: thin;
+		scrollbar-color: var(--primary) transparent;
+	}
+
+	*::-webkit-scrollbar {
+		width: 0.7rem;
+		height: 0.7rem;
+	}
+
+	*::-webkit-scrollbar-track {
+		background: transparent;
+	}
+
+	*::-webkit-scrollbar-thumb {
+		border: 2px solid transparent;
+		border-radius: 9999px;
+		background: linear-gradient(
+			180deg,
+			color-mix(in oklch, var(--primary) 85%, white),
+			color-mix(in oklch, var(--accent) 70%, black)
+		);
+		background-clip: padding-box;
+		box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--primary) 25%, transparent);
+	}
+
+	*::-webkit-scrollbar-thumb:hover {
+		background: linear-gradient(
+			180deg,
+			color-mix(in oklch, var(--primary) 95%, white),
+			color-mix(in oklch, var(--accent) 85%, black)
+		);
+	}
+
+	body {
+		@apply bg-background text-foreground;
+	}
+}

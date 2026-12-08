@@ -1,0 +1,298 @@
+import { createClient, type Client } from '@libsql/client';
+import { count } from 'drizzle-orm';
+import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { api } from '../src/lib/server/api';
+import { getCachedListings, upsertListings } from '../src/lib/server/db/catalog';
+import { __setTestDbClient, ensureDbSchema, getDb } from '../src/lib/server/db/client';
+import { deleteCache, getCache, setCache } from '../src/lib/server/db/kv-cache';
+import { gameListings, games } from '../src/lib/server/db/schema';
+
+describe('Turso/libSQL persistence & Hono API', () => {
+	let client: Client;
+	const originalCurationSecret = process.env.CURATION_SECRET;
+
+	beforeEach(async () => {
+		client = createClient({ url: ':memory:' });
+		__setTestDbClient(client);
+		await ensureDbSchema();
+	});
+
+	afterEach(() => {
+		if (originalCurationSecret === undefined) {
+			delete process.env.CURATION_SECRET;
+		} else {
+			process.env.CURATION_SECRET = originalCurationSecret;
+		}
+	});
+
+	afterAll(() => {
+		__setTestDbClient(null);
+	});
+
+	it('kv-cache expires TTL entries and cleans them up on read', async () => {
+		await setCache('test:key', { hello: 'world' }, 60);
+		expect(await getCache<{ hello: string }>('test:key')).toEqual({ hello: 'world' });
+
+		await deleteCache('test:key');
+		expect(await getCache('test:key')).toBeNull();
+
+		await setCache('test:expired', { stale: true }, -1);
+		expect(await getCache('test:expired')).toBeNull();
+	});
+
+	it('upsertListings shares canonical games across stores and updates in-place with zero orphan rows', async () => {
+		const steamIds = await upsertListings('steam', [
+			{
+				storeGameId: '620',
+				title: 'Portal 2',
+				description: 'Co-op puzzle platformer',
+				images: [{ type: 'header', url: 'https://steam.cdn/portal2.jpg' }],
+				requirements: { os: 'Windows 10 64-bit', memoryGb: 4 },
+				tags: ['Puzzle', 'Co-op'],
+				coopModes: ['Online Co-op'],
+				rating: 95,
+				price: {
+					currency: 'USD',
+					initial: 999,
+					final: 999,
+					discountPercent: 0,
+					formatted: '$9.99'
+				},
+				providerMeta: { appId: 620 },
+				kind: 'game'
+			}
+		]);
+
+		const canonicalGameId = (await getCachedListings('steam', ['620'])).get('620')!.gameId;
+
+		await upsertListings('epic', [
+			{
+				storeGameId: 'epic-portal-2',
+				title: 'Portal 2!',
+				description: null,
+				images: [{ type: 'portrait', url: 'https://epic.cdn/portal2.jpg' }],
+				requirements: null,
+				tags: ['Sci-Fi'],
+				coopModes: ['Split Screen'],
+				price: null,
+				providerMeta: { epicNamespace: 'ns-portal', offerId: 'offer-1' },
+				kind: 'game'
+			}
+		]);
+
+		const reupsertedIds = await upsertListings('steam', [
+			{
+				storeGameId: '620',
+				title: 'Portal 2',
+				description: 'Updated description',
+				images: [{ type: 'header', url: 'https://steam.cdn/portal2-v2.jpg' }],
+				requirements: null,
+				tags: ['First-Person'],
+				coopModes: ['Online Co-op'],
+				rating: 97,
+				price: null,
+				providerMeta: { refreshed: true },
+				kind: 'game'
+			}
+		]);
+
+		expect(reupsertedIds.get('620')).toBe(steamIds.get('620'));
+		const db = getDb();
+		const [{ value: gameCount }] = await db.select({ value: count() }).from(games);
+		const [{ value: listingCount }] = await db.select({ value: count() }).from(gameListings);
+		expect(gameCount).toBe(1);
+		expect(listingCount).toBe(2);
+
+		const epicCached = (await getCachedListings('epic', ['epic-portal-2'])).get('epic-portal-2');
+		expect(epicCached?.gameId).toBe(canonicalGameId);
+	});
+
+	it('GET /api/catalog/recommendations ranks Turso catalog candidates by tag overlap', async () => {
+		await upsertListings('steam', [
+			{
+				storeGameId: '548430',
+				title: 'Deep Rock Galactic',
+				description: 'Co-op mining shooter',
+				images: [{ type: 'header', url: 'https://steam.cdn/drg.jpg' }],
+				requirements: null,
+				tags: ['Co-op', 'FPS', 'Sci-Fi'],
+				rating: 95,
+				price: {
+					currency: 'USD',
+					initial: 2999,
+					final: 2999,
+					discountPercent: 0,
+					formatted: '$29.99'
+				},
+				providerMeta: {},
+				kind: 'game'
+			},
+			{
+				storeGameId: '413150',
+				title: 'Stardew Valley',
+				description: 'Relaxing farming RPG',
+				images: [{ type: 'header', url: 'https://steam.cdn/sdv.jpg' }],
+				requirements: null,
+				tags: ['Farming', 'Co-op'],
+				rating: 98,
+				price: {
+					currency: 'USD',
+					initial: 1499,
+					final: 1499,
+					discountPercent: 0,
+					formatted: '$14.99'
+				},
+				providerMeta: {},
+				kind: 'game'
+			}
+		]);
+
+		const res = await api.request('/api/catalog/recommendations?tags=Co-op,FPS');
+		expect(res.status).toBe(200);
+		const body = (await res.json()) as {
+			candidates: Array<{ name: string; price: string }>;
+		};
+		expect(body.candidates.map((c) => c.name)).toEqual(['Deep Rock Galactic', 'Stardew Valley']);
+	});
+
+	it('GET & POST /api/admin/curate enforce CURATION_SECRET and backfill incomplete Epic listings', async () => {
+		process.env.CURATION_SECRET = 'test-curation-secret';
+
+		await upsertListings('epic', [
+			{
+				storeGameId: 'epic-it-takes-two',
+				title: 'It Takes Two',
+				description: 'Co-op adventure',
+				images: [],
+				requirements: null,
+				tags: ['Adventure'],
+				price: null,
+				providerMeta: { epicNamespace: 'ns-itt', offerId: 'offer-itt' },
+				kind: 'game'
+			}
+		]);
+
+		// Missing secret -> 401 on both GET and POST
+		expect((await api.request('/api/admin/curate?provider=epic')).status).toBe(401);
+		expect(
+			(
+				await api.request('/api/admin/curate', {
+					method: 'POST',
+					headers: { 'content-type': 'application/json' },
+					body: JSON.stringify({ items: [] })
+				})
+			).status
+		).toBe(401);
+
+		// GET returns the incomplete listing with epicNamespace + offerId
+		const listRes = await api.request('/api/admin/curate?provider=epic', {
+			headers: { 'x-curation-secret': 'test-curation-secret' }
+		});
+		expect(listRes.status).toBe(200);
+		const listed = (await listRes.json()) as {
+			listings: Array<{
+				storeGameId: string;
+				epicNamespace: string | null;
+				offerId: string | null;
+			}>;
+		};
+		expect(listed.listings).toEqual([
+			{
+				storeGameId: 'epic-it-takes-two',
+				title: 'It Takes Two',
+				epicNamespace: 'ns-itt',
+				offerId: 'offer-itt'
+			}
+		]);
+
+		// POST patches price, tags, and rating -> listing disappears from incomplete queue
+		const patchRes = await api.request('/api/admin/curate', {
+			method: 'POST',
+			headers: {
+				'content-type': 'application/json',
+				'x-curation-secret': 'test-curation-secret'
+			},
+			body: JSON.stringify({
+				items: [
+					{
+						provider: 'epic',
+						storeGameId: 'epic-it-takes-two',
+						tags: ['Online Co-op', 'Split Screen'],
+						rating: 93,
+						price: {
+							currency: 'USD',
+							initial: 3999,
+							final: 1999,
+							discountPercent: 50,
+							formatted: '$19.99'
+						}
+					}
+				]
+			})
+		});
+		expect(patchRes.status).toBe(200);
+		expect(await patchRes.json()).toEqual({ updated: 1, notFound: 0 });
+
+		const cached = (await getCachedListings('epic', ['epic-it-takes-two'])).get(
+			'epic-it-takes-two'
+		);
+		expect(cached?.rating).toBe(93);
+		expect(cached?.price?.formatted).toBe('$19.99');
+		expect(cached?.tags).toEqual(
+			expect.arrayContaining(['Adventure', 'Online Co-op', 'Split Screen'])
+		);
+
+		const afterList = (await (
+			await api.request('/api/admin/curate?provider=epic', {
+				headers: { 'x-curation-secret': 'test-curation-secret' }
+			})
+		).json()) as { listings: unknown[] };
+		expect(afterList.listings).toHaveLength(0);
+	});
+
+	it('Better Auth email sign-up, sign-in, and session resolution on GET /api/me work end-to-end', async () => {
+		const signUpRes = await api.request('http://localhost:5173/api/auth/sign-up/email', {
+			method: 'POST',
+			headers: {
+				'content-type': 'application/json',
+				origin: 'http://localhost:5173'
+			},
+			body: JSON.stringify({
+				name: 'PlayerOne',
+				email: 'player1@example.com',
+				password: 'Password123!'
+			})
+		});
+		const signUpBody = await signUpRes.text();
+		expect(signUpRes.status, signUpBody).toBe(200);
+
+		const signInRes = await api.request('http://localhost:5173/api/auth/sign-in/email', {
+			method: 'POST',
+			headers: {
+				'content-type': 'application/json',
+				origin: 'http://localhost:5173'
+			},
+			body: JSON.stringify({
+				email: 'player1@example.com',
+				password: 'Password123!'
+			})
+		});
+		const signInBody = await signInRes.text();
+		expect(signInRes.status, signInBody).toBe(200);
+
+		const setCookie = signInRes.headers.get('set-cookie');
+		expect(setCookie).toBeTruthy();
+
+		const cookieHeader = setCookie!
+			.split(/,(?=\s*[^;]+=)/)
+			.map((part) => part.split(';')[0].trim())
+			.join('; ');
+
+		const meRes = await api.request('http://localhost:5173/api/me', {
+			headers: { cookie: cookieHeader }
+		});
+		expect(meRes.status).toBe(200);
+		const me = (await meRes.json()) as { user: { email: string; name: string } | null };
+		expect(me.user).toMatchObject({ email: 'player1@example.com', name: 'PlayerOne' });
+	});
+});

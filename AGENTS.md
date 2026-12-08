@@ -1,0 +1,41 @@
+# QuickCoop v2 — Agent Guidelines
+
+These rules apply permanently to every coding agent working in this repository.
+
+## 1. Stack & Architecture
+
+- **Framework:** SvelteKit (Svelte 5 runes: `$state`, `$derived`, `$effect`, `$props`, `$bindable`) + Tailwind CSS v4.
+- **API:** Unified Hono router in `src/lib/server/api/index.ts`, mounted via `src/routes/api/[...paths]/+server.ts`. Do not add parallel SvelteKit `+server.ts` endpoints unless strictly required.
+- **Database & Auth:** Turso (libSQL) + Drizzle ORM (`src/lib/server/db/`) + Better Auth with the `anonymous()` plugin (`src/lib/server/auth.ts`). Local dev defaults to `file:local.db`; production on Vercel requires `TURSO_DATABASE_URL` + `TURSO_AUTH_TOKEN`.
+- **Quality gates:** `pnpm lint` (Oxlint), `pnpm format:check` (Oxfmt), `pnpm check` (`svelte-check`), `pnpm test` (Vitest). Keep `0 errors, 0 warnings`.
+- **Dev server ownership:** Never start `pnpm dev` or background dev servers. Assume the user runs and controls the dev server in their own terminal; if it is not reachable, tell the user.
+- **Keep it compact:** Prefer modifying or extending existing modules over adding wrappers, indirection layers, or one-off hooks. Delete dead code instead of commenting it out.
+
+## 2. Testing Rules (High-Value Only)
+
+Follow a strict anti-bloat policy inspired by Matt Pocock, Kent Beck, and Simon Willison:
+
+1. **Name the concrete bug first:** Every test must catch a specific, realistic regression or business-logic bug. If you cannot name the exact bug a test would catch during a refactor, do not write it (or delete it).
+2. **No tautologies:** Never mirror the implementation inside a test or assert hardcoded constants against themselves (e.g., asserting that a static preset object has `low < mid < high`, or checking what TypeScript already enforces at compile time).
+3. **Test public seams, not internals:** Attach tests to domain entrypoints (`src/lib/domain/`), persistence boundaries (`src/lib/server/db/` against `:memory:` libSQL), and HTTP contracts (`api.request(...)`). Avoid mocking internal helpers.
+4. **Never write low-value test categories:**
+   - No snapshots, "renders without crashing", CSS class-name checks, or copy/string assertions.
+   - No `toHaveBeenCalledWith` / over-mocked call-order assertions.
+   - No duplicate tests exercising the same code path.
+
+## 3. UI/UX Anti-Smell Rules ("The Motivated Move")
+
+Every visual element, animation, badge, and string must orient the user, communicate real state, or reduce cognitive friction. Avoid LLM UI slop:
+
+1. **No monospace decorative eyebrows:** Never add tactical/futuristic prefixes (`01 // OVERVIEW`, `// SYSTEM READY`) above headings or cards.
+2. **No context leakage in user copy:** User-facing text must describe the user's task, never the backend stack, encryption algorithm, or prompt constraints (avoid _"AES-256-GCM encrypted in Turso"_, _"No mocks, real API"_, _"Client-side matching"_).
+3. **No fake telemetry or perpetual badges:** Reserve badges and animated indicators strictly for exceptional or changing states (`Private profile`, `Syncing`, `Error`, `Disconnected`). Never show pulsing dots or `LIVE`/`ACTIVE`/`VERIFIED` pills for normal, steady states.
+4. **No card inception:** Use whitespace, typography scale, and hairline dividers for hierarchy before nesting bordered rounded cards inside bordered rounded cards.
+5. **No decorative emojis:** Never use emojis in headings, buttons, or labels. Use consistent monochrome/single-palette icons from `@lucide/svelte` only when they add functional clarity.
+6. **Literal, humble copy:** Ban performative startup verbs (_Elevate, Supercharge, Unleash, Streamline, Empower, Unlock, Seamless, Effortless_). Never add helper text next to a button that merely repeats the button label.
+7. **No invented data:** Never fabricate ratings, player counts, or fake demo friends presented as real user data. Show honest empty states or omit unavailable fields.
+
+## 4. Safety & Secrets
+
+- Never commit `.env*` files, OAuth tokens, or API keys.
+- Provider OAuth tokens (Epic) must always be encrypted at the application layer via `src/lib/server/crypto.ts` before hitting the database or `kv_cache`.

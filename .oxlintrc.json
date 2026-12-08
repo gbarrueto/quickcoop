@@ -1,0 +1,41 @@
+{
+	"$schema": "./node_modules/oxlint/configuration_schema.json",
+	"plugins": ["typescript", "unicorn", "oxc", "import"],
+	"categories": {
+		"correctness": "error",
+		"suspicious": "warn"
+	},
+	"env": {
+		"browser": true,
+		"node": true,
+		"es2024": true
+	},
+	"globals": {
+		"$state": "readonly",
+		"$derived": "readonly",
+		"$effect": "readonly",
+		"$props": "readonly",
+		"$bindable": "readonly",
+		"$inspect": "readonly",
+		"chrome": "readonly"
+	},
+	"rules": {
+		"no-unused-vars": ["warn", { "argsIgnorePattern": "^_", "varsIgnorePattern": "^_" }],
+		"typescript/no-explicit-any": "warn",
+		"import/no-unassigned-import": ["warn", { "allow": ["**/*.css"] }],
+		"no-underscore-dangle": "off",
+		"unicorn/require-module-specifiers": "off"
+	},
+	"ignorePatterns": [
+		".svelte-kit/**",
+		".vercel/**",
+		".next/**",
+		"build/**",
+		"dist/**",
+		"drizzle/**",
+		"static/**",
+		"scripts/**",
+		"supabase/**",
+		"node_modules/**"
+	]
+}

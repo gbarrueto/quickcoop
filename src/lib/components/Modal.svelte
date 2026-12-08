@@ -1,0 +1,56 @@
+<script lang="ts">
+	import type { Snippet } from 'svelte';
+	import { X } from '@lucide/svelte';
+
+	let {
+		open = $bindable(false),
+		onClose,
+		maxWidthClass = 'max-w-xl',
+		children
+	}: {
+		open: boolean;
+		onClose?: () => void;
+		maxWidthClass?: string;
+		children: Snippet;
+	} = $props();
+
+	function close() {
+		open = false;
+		onClose?.();
+	}
+
+	function handleKeydown(event: KeyboardEvent) {
+		if (open && event.key === 'Escape') {
+			close();
+		}
+	}
+</script>
+
+<svelte:window onkeydown={handleKeydown} />
+
+{#if open}
+	<div
+		class="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4 backdrop-blur-xs"
+		role="dialog"
+		aria-modal="true"
+		tabindex="-1"
+		onclick={(e) => {
+			if (e.target === e.currentTarget) close();
+		}}
+		onkeydown={handleKeydown}
+	>
+		<div
+			class="relative w-full {maxWidthClass} max-h-[90vh] overflow-y-auto rounded-2xl border border-border bg-card/95 text-card-foreground shadow-2xl backdrop-blur-xl"
+		>
+			<button
+				type="button"
+				onclick={close}
+				aria-label="Close dialog"
+				class="absolute top-3 right-3 z-10 rounded-full p-1.5 text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground"
+			>
+				<X class="h-4 w-4" />
+			</button>
+			{@render children()}
+		</div>
+	</div>
+{/if}
