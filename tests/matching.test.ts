@@ -105,6 +105,16 @@ describe('matching domain logic', () => {
 			'Portal 2',
 			'Deep Rock Galactic'
 		]);
+
+		// A private friend snapshot must not wipe out shared games with other selected friends
+		const privateFriend = {
+			appIds: new Set<number>(),
+			nameKeys: new Set<string>(),
+			isPrivate: true
+		};
+		expect(
+			filterSharedGames(userGames, [friendA, friendB, privateFriend]).map((g) => g.name)
+		).toEqual(['Portal 2', 'Deep Rock Galactic']);
 	});
 
 	describe('filterGamesByCategories', () => {

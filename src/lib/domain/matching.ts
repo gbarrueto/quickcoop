@@ -365,13 +365,14 @@ export function filterSharedGames(
 	allUserGames: GameCard[],
 	selectedLibrarySets: FriendLibrarySnapshot[]
 ): GameCard[] {
-	if (selectedLibrarySets.length === 0) {
+	const visibleSets = selectedLibrarySets.filter((library) => !library.isPrivate);
+	if (visibleSets.length === 0) {
 		return allUserGames;
 	}
 
 	return allUserGames.filter((game) => {
 		const nameKey = gameMatchKey(game);
-		return selectedLibrarySets.every(
+		return visibleSets.every(
 			(library) =>
 				(game.appId > 0 && library.appIds.has(game.appId)) ||
 				(nameKey.length > 0 && library.nameKeys.has(nameKey))

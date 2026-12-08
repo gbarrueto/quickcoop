@@ -105,6 +105,10 @@ describe('Turso/libSQL persistence & Hono API', () => {
 
 		const epicCached = (await getCachedListings('epic', ['epic-portal-2'])).get('epic-portal-2');
 		expect(epicCached?.gameId).toBe(canonicalGameId);
+		// Re-upserting Steam must preserve tags merged from Epic on the canonical games row
+		expect(epicCached?.gameTags).toEqual(
+			expect.arrayContaining(['Puzzle', 'Co-op', 'Sci-Fi', 'First-Person'])
+		);
 	});
 
 	it('GET /api/catalog/recommendations ranks Turso catalog candidates by tag overlap', async () => {
@@ -294,5 +298,17 @@ describe('Turso/libSQL persistence & Hono API', () => {
 		expect(meRes.status).toBe(200);
 		const me = (await meRes.json()) as { user: { email: string; name: string } | null };
 		expect(me.user).toMatchObject({ email: 'player1@example.com', name: 'PlayerOne' });
+
+		// POST /api/steam/link must reject squatting without signed OpenID proof cookie
+		const linkRes = await api.request('http://localhost:5173/api/steam/link', {
+			method: 'POST',
+			headers: { 'content-type': 'application/json', cookie: cookieHeader },
+			body: JSON.stringify({ steamId: '76561198000000001' })
+		});
+		expect(linkRes.status).toBe(403);
+
+		// GET /api/epic/friend-library/:userId must require caller Epic auth (blocks IDOR)
+		const idorRes = await api.request('/api/epic/friend-library/some-victim-user-id');
+		expect(idorRes.status).toBe(401);
 	});
 });

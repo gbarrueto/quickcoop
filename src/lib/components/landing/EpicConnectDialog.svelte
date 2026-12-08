@@ -15,6 +15,8 @@
 	let extensionAvailable = $state(false);
 	let isWaiting = $state(false);
 	let popupClosed = $state(false);
+	let manualFallback = $state(false);
+	let retryNotice = $state<string | null>(null);
 	let authCode = $state('');
 	let epicError = $state<string | null>(null);
 	let disconnecting = $state(false);
@@ -22,8 +24,11 @@
 	let popupRef: Window | null = null;
 	let pollTimer: ReturnType<typeof setInterval> | null = null;
 	let codeReceived = false;
+	let flowSeq = 0;
 
-	let showCodeInput = $derived(!sessionStore.epicAccountId && popupClosed && !extensionAvailable);
+	let showCodeInput = $derived(
+		!sessionStore.epicAccountId && ((popupClosed && !extensionAvailable) || manualFallback)
+	);
 
 	function clearPoll() {
 		if (pollTimer) {
@@ -33,9 +38,12 @@
 	}
 
 	function resetFlow() {
+		flowSeq += 1;
 		epicError = null;
+		retryNotice = null;
 		isWaiting = false;
 		popupClosed = false;
+		manualFallback = false;
 		authCode = '';
 		codeReceived = false;
 		clearPoll();
@@ -49,24 +57,34 @@
 			return;
 		}
 
+		const reqSeq = ++flowSeq;
 		epicError = null;
+		retryNotice = null;
 		isWaiting = true;
 		try {
 			const res = await apiClient.epicTokenExchange(trimmed);
 			sessionStore.setEpicAccountId(res.accountId);
-			popupClosed = false;
-			authCode = '';
+			if (reqSeq === flowSeq) {
+				popupClosed = false;
+				manualFallback = false;
+				authCode = '';
+			}
 		} catch (err) {
+			if (!open || reqSeq !== flowSeq) return;
 			epicError = err instanceof Error ? err.message : 'Epic authentication failed.';
 		} finally {
-			isWaiting = false;
+			if (reqSeq === flowSeq) {
+				isWaiting = false;
+			}
 		}
 	}
 
 	function startPopupAuth() {
 		epicError = null;
+		retryNotice = null;
 		isWaiting = true;
 		popupClosed = false;
+		manualFallback = false;
 		codeReceived = false;
 
 		const popup = window.open(EPIC_LOGIN_URL, 'epic-oauth-popup', 'width=560,height=680');
@@ -83,7 +101,13 @@
 				clearPoll();
 				if (!codeReceived) {
 					isWaiting = false;
-					popupClosed = true;
+					if (extensionAvailable) {
+						popupClosed = false;
+						retryNotice =
+							'The popup closed before the code was captured. Try connecting again or enter the authorization code manually.';
+					} else {
+						popupClosed = true;
+					}
 				}
 			}
 		}, 500);
@@ -123,6 +147,7 @@
 
 	onMount(() => {
 		window.addEventListener('message', handleMessage);
+		window.postMessage({ type: 'epic-ext-ping' }, window.location.origin);
 		return () => {
 			window.removeEventListener('message', handleMessage);
 			clearPoll();
@@ -219,17 +244,38 @@
 				Sign into the Epic Games Launcher once first so Epic accepts your account terms.
 			</p>
 
-			{#if !popupClosed && !isWaiting}
-				<button
-					type="button"
-					onclick={startPopupAuth}
-					class="w-full cursor-pointer rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground transition-opacity hover:opacity-90"
-				>
-					Connect with Epic
-				</button>
+			{#if !showCodeInput && !isWaiting}
+				<div class="space-y-3">
+					{#if retryNotice}
+						<div
+							class="rounded-lg border border-amber-400/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-200"
+						>
+							{retryNotice}
+						</div>
+					{/if}
+					<button
+						type="button"
+						onclick={startPopupAuth}
+						class="w-full cursor-pointer rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground transition-opacity hover:opacity-90"
+					>
+						Connect with Epic
+					</button>
+					{#if extensionAvailable && retryNotice}
+						<button
+							type="button"
+							onclick={() => {
+								retryNotice = null;
+								manualFallback = true;
+							}}
+							class="w-full cursor-pointer rounded-lg border border-border px-4 py-2 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+						>
+							Enter authorization code manually
+						</button>
+					{/if}
+				</div>
 			{/if}
 
-			{#if isWaiting && !popupClosed}
+			{#if !showCodeInput && isWaiting}
 				<div class="space-y-3 text-center">
 					<div
 						class="mx-auto h-8 w-8 animate-spin rounded-full border-2 border-primary border-t-transparent"

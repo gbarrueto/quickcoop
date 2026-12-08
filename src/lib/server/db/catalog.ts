@@ -1,5 +1,6 @@
 import { and, desc, eq, inArray, isNull } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
+import { hashIdFromString } from '$lib/domain/matching';
 import { ensureDbSchema, getDb, getLibsqlClient } from './client';
 import { gameListings, games, userGames } from './schema';
 import type { GamePrice, ParsedRequirements, RecommendedGame } from '$lib/types';
@@ -15,6 +16,7 @@ export type CachedListing = {
 	images: { type: string; url: string }[];
 	requirements: ParsedRequirements | null;
 	tags: string[];
+	gameTags: string[];
 	coopModes: string[];
 	rating: number | null;
 	maxPlayers: string | null;
@@ -101,6 +103,7 @@ export async function getCachedListings(
 				images: safeParse(listing.imagesJson, []),
 				requirements: safeParse(listing.requirementsJson, null),
 				tags: safeParse(listing.tagsJson, []),
+				gameTags: safeParse(game.tagsJson, []),
 				coopModes: safeParse(game.coopModesJson, []),
 				rating: game.rating,
 				maxPlayers: game.maxPlayers,
@@ -252,16 +255,23 @@ export async function upsertListings(
 				]
 			});
 		} else if (prev) {
+			const combinedGameTags = [...new Set([...prev.gameTags, ...mergedTags])];
+			const combinedGameCoop = [...new Set([...prev.coopModes, ...mergedCoop])];
 			statements.push({
 				sql: `UPDATE games
-					SET description = ?, primary_image_url = ?, tags_json = ?,
-						coop_modes_json = ?, rating = ?, max_players = ?, updated_at = ?
+					SET description = COALESCE(?, description),
+						primary_image_url = COALESCE(?, primary_image_url),
+						tags_json = ?,
+						coop_modes_json = ?,
+						rating = COALESCE(?, rating),
+						max_players = COALESCE(?, max_players),
+						updated_at = ?
 					WHERE id = ?`,
 				args: [
 					mergedDesc,
 					primaryImageUrl(mergedImages),
-					JSON.stringify(mergedTags),
-					JSON.stringify(mergedCoop),
+					JSON.stringify(combinedGameTags),
+					JSON.stringify(combinedGameCoop),
 					mergedRating,
 					mergedMaxPlayers,
 					now,
@@ -347,6 +357,17 @@ export async function linkUserGames(
 	}
 }
 
+export async function deleteUserGamesByProvider(userId: string, provider: string): Promise<void> {
+	await ensureDbSchema();
+	const client = getLibsqlClient();
+	await client.execute({
+		sql: `DELETE FROM user_games
+			WHERE user_id = ?
+			  AND listing_id IN (SELECT id FROM game_listings WHERE provider = ?)`,
+		args: [userId, provider]
+	});
+}
+
 export async function getUserLibraryByProvider(userId: string, provider?: string) {
 	await ensureDbSchema();
 	const db = getDb();
@@ -412,7 +433,7 @@ export async function getCatalogRecommendations(
 		const price = safeParse<GamePrice | null>(listing?.priceJson, null);
 
 		byGameId.set(game.id, {
-			appId: Number(listing?.storeGameId) || Math.abs(hashString(game.name)),
+			appId: Number(listing?.storeGameId) || hashIdFromString(game.name),
 			name: game.name,
 			imageUrl: game.primaryImageUrl ?? '',
 			categories: matched.length > 0 ? matched.slice(0, 3) : gameTags.slice(0, 2),
@@ -489,9 +510,10 @@ export async function patchListingCuration(patch: {
 	await ensureDbSchema();
 	const db = getDb();
 
-	const row = await db
-		.select()
+	const joined = await db
+		.select({ listing: gameListings, game: games })
 		.from(gameListings)
+		.innerJoin(games, eq(gameListings.gameId, games.id))
 		.where(
 			and(
 				eq(gameListings.provider, patch.provider),
@@ -500,12 +522,19 @@ export async function patchListingCuration(patch: {
 		)
 		.get();
 
-	if (!row) return false;
+	if (!joined) return false;
+	const { listing: row, game } = joined;
 
 	const now = Date.now();
-	const nextTags = patch.tags
+	const nextListingTags = patch.tags
 		? [...new Set([...safeParse<string[]>(row.tagsJson, []), ...patch.tags])]
 		: safeParse<string[]>(row.tagsJson, []);
+	const nextGameTags = patch.tags
+		? [...new Set([...safeParse<string[]>(game.tagsJson, []), ...patch.tags])]
+		: safeParse<string[]>(game.tagsJson, []);
+	const nextGameCoop = patch.coopModes
+		? [...new Set([...safeParse<string[]>(game.coopModesJson, []), ...patch.coopModes])]
+		: undefined;
 	const nextImages = patch.images?.length
 		? patch.images
 		: safeParse<{ type: string; url: string }[]>(row.imagesJson, []);
@@ -513,7 +542,7 @@ export async function patchListingCuration(patch: {
 	await db
 		.update(gameListings)
 		.set({
-			tagsJson: JSON.stringify(nextTags),
+			tagsJson: JSON.stringify(nextListingTags),
 			imagesJson: JSON.stringify(nextImages),
 			...(patch.price !== undefined
 				? { priceJson: patch.price ? JSON.stringify(patch.price) : null }
@@ -523,26 +552,19 @@ export async function patchListingCuration(patch: {
 		})
 		.where(eq(gameListings.id, row.id));
 
+	const nextPrimaryImage = patch.images?.length ? primaryImageUrl(nextImages) : null;
 	await db
 		.update(games)
 		.set({
-			tagsJson: JSON.stringify(nextTags),
-			...(patch.coopModes ? { coopModesJson: JSON.stringify(patch.coopModes) } : {}),
-			...(patch.images?.length ? { primaryImageUrl: primaryImageUrl(nextImages) } : {}),
-			...(patch.description !== undefined ? { description: patch.description } : {}),
-			...(patch.rating !== undefined ? { rating: patch.rating } : {}),
-			...(patch.maxPlayers !== undefined ? { maxPlayers: patch.maxPlayers } : {}),
+			tagsJson: JSON.stringify(nextGameTags),
+			...(nextGameCoop ? { coopModesJson: JSON.stringify(nextGameCoop) } : {}),
+			...(nextPrimaryImage ? { primaryImageUrl: nextPrimaryImage } : {}),
+			...(patch.description != null ? { description: patch.description } : {}),
+			...(patch.rating != null ? { rating: patch.rating } : {}),
+			...(patch.maxPlayers != null ? { maxPlayers: patch.maxPlayers } : {}),
 			updatedAt: now
 		})
 		.where(eq(games.id, row.gameId));
 
 	return true;
-}
-
-function hashString(value: string): number {
-	let hash = 0;
-	for (let i = 0; i < value.length; i += 1) {
-		hash = (hash * 31 + value.charCodeAt(i)) | 0;
-	}
-	return Math.abs(hash) % 9_999_999;
 }

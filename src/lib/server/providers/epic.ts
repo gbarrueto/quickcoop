@@ -1,8 +1,10 @@
 import { and, eq } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
+import { hashIdFromString } from '$lib/domain/matching';
 import type { GameCard, GameDlc, ParsedRequirements } from '$lib/types';
 import { decryptToken, encryptToken } from '../crypto';
 import {
+	deleteUserGamesByProvider,
 	getCachedListings,
 	primaryImageUrl,
 	upsertListings,
@@ -49,7 +51,10 @@ export class EpicUnauthorizedError extends Error {
 	}
 }
 
-const inFlightAccountRefresh = new Map<string, Promise<ResolvedEpicAccount | null>>();
+const inFlightAccountRefresh = new Map<
+	string,
+	{ promise: Promise<ResolvedEpicAccount | null>; forceRefresh: boolean }
+>();
 
 export type EpicTokenResponse = {
 	access_token: string;
@@ -139,14 +144,6 @@ function getEpicBasicAuth(): string {
 	return `Basic ${Buffer.from(`${clientId}:${clientSecret}`).toString('base64')}`;
 }
 
-function stableHash(value: string): number {
-	let hash = 0;
-	for (let i = 0; i < value.length; i += 1) {
-		hash = (hash * 31 + value.charCodeAt(i)) | 0;
-	}
-	return (Math.abs(hash) % 900_000_000) + 100_000_000;
-}
-
 function toTitleCaseTag(raw: string): string {
 	return raw
 		.replace(/[_-]+/g, ' ')
@@ -220,7 +217,8 @@ export async function exchangeEpicAuthCode(code: string): Promise<EpicTokenRespo
 
 	if (!res.ok) {
 		const text = await res.text().catch(() => '');
-		throw new Error(`Epic auth code exchange failed (${res.status}): ${text.slice(0, 200)}`);
+		console.error(`[epic] auth code exchange failed (${res.status}):`, text.slice(0, 500));
+		throw new Error(`Epic auth code exchange failed (${res.status})`);
 	}
 
 	return (await res.json()) as EpicTokenResponse;
@@ -245,7 +243,11 @@ export async function refreshEpicAccessToken(refreshToken: string): Promise<Epic
 
 	if (!res.ok) {
 		const text = await res.text().catch(() => '');
-		throw new Error(`Epic token refresh failed (${res.status}): ${text.slice(0, 200)}`);
+		console.error(`[epic] token refresh failed (${res.status}):`, text.slice(0, 500));
+		if (res.status === 400 || res.status === 401) {
+			throw new EpicUnauthorizedError('Epic refresh token is invalid or expired');
+		}
+		throw new Error(`Epic token refresh failed (${res.status})`);
 	}
 
 	return (await res.json()) as EpicTokenResponse;
@@ -330,8 +332,8 @@ export async function resolveValidEpicAccount(
 	forceRefresh = false
 ): Promise<ResolvedEpicAccount | null> {
 	const existingFlight = inFlightAccountRefresh.get(userId);
-	if (existingFlight) {
-		return existingFlight;
+	if (existingFlight && (!forceRefresh || existingFlight.forceRefresh)) {
+		return existingFlight.promise;
 	}
 
 	const run = (async (): Promise<ResolvedEpicAccount | null> => {
@@ -354,7 +356,19 @@ export async function resolveValidEpicAccount(
 		let displayName = row.displayName;
 
 		if (forceRefresh || tokenExpiresAt <= Date.now() + TOKEN_REFRESH_BUFFER_MS) {
-			const refreshed = await refreshEpicAccessToken(refreshToken);
+			let refreshed: EpicTokenResponse;
+			try {
+				refreshed = await refreshEpicAccessToken(refreshToken);
+			} catch (err) {
+				if (err instanceof EpicUnauthorizedError) {
+					await db
+						.delete(externalAccounts)
+						.where(and(eq(externalAccounts.userId, userId), eq(externalAccounts.provider, 'epic')))
+						.catch((delErr) => console.error('[epic] failed to delete stale account row:', delErr));
+				}
+				throw err;
+			}
+
 			const now = Date.now();
 			accessToken = refreshed.access_token;
 			refreshToken = refreshed.refresh_token || refreshToken;
@@ -386,11 +400,13 @@ export async function resolveValidEpicAccount(
 		};
 	})();
 
-	inFlightAccountRefresh.set(userId, run);
+	inFlightAccountRefresh.set(userId, { promise: run, forceRefresh });
 	try {
 		return await run;
 	} finally {
-		inFlightAccountRefresh.delete(userId);
+		if (inFlightAccountRefresh.get(userId)?.promise === run) {
+			inFlightAccountRefresh.delete(userId);
+		}
 	}
 }
 
@@ -400,6 +416,7 @@ export async function deleteEpicAccount(userId: string): Promise<void> {
 	await db
 		.delete(externalAccounts)
 		.where(and(eq(externalAccounts.userId, userId), eq(externalAccounts.provider, 'epic')));
+	await deleteUserGamesByProvider(userId, 'epic');
 }
 
 // ---------------------------------------------------------------------------
@@ -652,7 +669,7 @@ function extractProductImages(
 
 function cachedEpicToGameCard(cached: CachedListing, dlcs: GameDlc[]): GameCard {
 	return {
-		appId: stableHash(cached.storeGameId),
+		appId: hashIdFromString(cached.storeGameId),
 		storeGameId: cached.storeGameId,
 		name: cached.title,
 		imageUrl: primaryImageUrl(cached.images) ?? '',
@@ -801,7 +818,7 @@ export async function buildEpicGameDetails(
 
 		const dlcs = dlcsByParent.get(fresh.storeGameId) ?? [];
 		games.push({
-			appId: stableHash(fresh.storeGameId),
+			appId: hashIdFromString(fresh.storeGameId),
 			storeGameId: fresh.storeGameId,
 			name: fresh.title,
 			imageUrl: primaryImageUrl(fresh.images) ?? '',

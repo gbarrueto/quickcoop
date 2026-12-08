@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { untrack } from 'svelte';
 	import {
 		AlertTriangle,
 		CheckCircle2,
@@ -40,13 +41,24 @@
 	let editingParticipantId = $state<string | null>(null);
 	let bannerBroken = $state(false);
 
+	let isOpen = $derived(Boolean(game));
+	let activeGameId = $derived(game?.storeGameId ?? null);
+
 	$effect(() => {
-		if (game) {
+		if (isOpen && activeGameId) {
 			bannerBroken = false;
 			editingParticipantId = null;
-			void matchingStore.loadRequirements(game);
+			untrack(() => {
+				if (game) {
+					void matchingStore.loadRequirements(game);
+				}
+			});
 		}
 	});
+
+	let displayTags = $derived(
+		game ? [...new Set([...game.tags, ...(game.coopModes ?? [])])].slice(0, 6) : []
+	);
 
 	let requirements = $derived(game ? matchingStore.getCachedRequirements(game) : null);
 	let isLoadingRequirements = $derived(
@@ -142,9 +154,9 @@
 
 						<h2 class="text-xl font-bold leading-tight text-foreground">{game.name}</h2>
 
-						{#if game.tags.length > 0 || (game.coopModes && game.coopModes.length > 0)}
+						{#if displayTags.length > 0}
 							<div class="flex flex-wrap gap-1">
-								{#each [...game.tags, ...(game.coopModes ?? [])].slice(0, 6) as tag (`${tag}`)}
+								{#each displayTags as tag (tag)}
 									<span
 										class="rounded-md border border-border/60 bg-background/60 px-1.5 py-0.5 text-[10px] text-muted-foreground"
 									>
@@ -370,7 +382,7 @@
 													min="1"
 													max="5"
 													value={specs.cpuTier}
-													oninput={(e) =>
+													onchange={(e) =>
 														patchSpecs(participant.id, {
 															cpuTier: Number(e.currentTarget.value) || 1
 														})}
@@ -385,7 +397,7 @@
 													min="1"
 													max="5"
 													value={specs.gpuTier}
-													oninput={(e) =>
+													onchange={(e) =>
 														patchSpecs(participant.id, {
 															gpuTier: Number(e.currentTarget.value) || 1
 														})}
@@ -400,7 +412,7 @@
 													min="2"
 													max="256"
 													value={specs.ramGb}
-													oninput={(e) =>
+													onchange={(e) =>
 														patchSpecs(participant.id, {
 															ramGb: Number(e.currentTarget.value) || HARDWARE_TIER_PRESETS.low.ramGb
 														})}
@@ -415,7 +427,7 @@
 													min="1"
 													max="64"
 													value={specs.vramGb}
-													oninput={(e) =>
+													onchange={(e) =>
 														patchSpecs(participant.id, {
 															vramGb: Number(e.currentTarget.value) || 1
 														})}
@@ -430,7 +442,7 @@
 													min="10"
 													max="8000"
 													value={specs.storageGb}
-													oninput={(e) =>
+													onchange={(e) =>
 														patchSpecs(participant.id, {
 															storageGb: Number(e.currentTarget.value) || 10
 														})}

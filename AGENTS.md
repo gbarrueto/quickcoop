@@ -6,7 +6,7 @@ These rules apply permanently to every coding agent working in this repository.
 
 - **Framework:** SvelteKit (Svelte 5 runes: `$state`, `$derived`, `$effect`, `$props`, `$bindable`) + Tailwind CSS v4.
 - **API:** Unified Hono router in `src/lib/server/api/index.ts`, mounted via `src/routes/api/[...paths]/+server.ts`. Do not add parallel SvelteKit `+server.ts` endpoints unless strictly required.
-- **Database & Auth:** Turso (libSQL) + Drizzle ORM (`src/lib/server/db/`) + Better Auth with the `anonymous()` plugin (`src/lib/server/auth.ts`). Local dev defaults to `file:local.db`; production on Vercel requires `TURSO_DATABASE_URL` + `TURSO_AUTH_TOKEN`.
+- **Database & Auth:** Turso (libSQL) + Drizzle ORM (`src/lib/server/db/`) + Better Auth (`src/lib/server/auth.ts`). Local dev defaults to `file:local.db`; production on Vercel requires `TURSO_DATABASE_URL` + `TURSO_AUTH_TOKEN`.
 - **Quality gates:** `pnpm lint` (Oxlint), `pnpm format:check` (Oxfmt), `pnpm check` (`svelte-check`), `pnpm test` (Vitest). Keep `0 errors, 0 warnings`.
 - **Dev server ownership:** Never start `pnpm dev` or background dev servers. Assume the user runs and controls the dev server in their own terminal; if it is not reachable, tell the user.
 - **Keep it compact:** Prefer modifying or extending existing modules over adding wrappers, indirection layers, or one-off hooks. Delete dead code instead of commenting it out.

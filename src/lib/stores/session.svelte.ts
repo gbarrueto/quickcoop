@@ -1,6 +1,6 @@
-import { apiClient } from '$lib/api-client';
+import { apiClient, type PendingGuestConnections } from '$lib/api-client';
 import { getAuthClient } from '$lib/auth-client';
-import { loadLocalState, saveLocalState } from '$lib/domain/local-state';
+import { clearLocalState, loadLocalState, saveLocalState } from '$lib/domain/local-state';
 import { queryClient } from '$lib/query-client';
 import type { AuthUser, ImportedGame, PlayerSystemSpecs } from '$lib/types';
 
@@ -13,13 +13,35 @@ class SessionStore {
 	playerSpecs = $state<PlayerSystemSpecs | null>(null);
 	hydrated = $state(false);
 
+	private hydratePromise: Promise<void> | null = null;
+	private saveSpecsTimer: ReturnType<typeof setTimeout> | null = null;
+	private logoutCleanups: Array<() => void> = [];
+	private pendingGuest: PendingGuestConnections | null = null;
+
 	get canBeginMatching(): boolean {
 		return Boolean(
 			this.steamId || this.epicAccountId || this.hasGamePass || this.importedGames.length > 0
 		);
 	}
 
-	async hydrate(): Promise<void> {
+	registerLogoutCleanup(fn: () => void): () => void {
+		this.logoutCleanups.push(fn);
+		return () => {
+			this.logoutCleanups = this.logoutCleanups.filter((entry) => entry !== fn);
+		};
+	}
+
+	hydrate(): Promise<void> {
+		if (this.hydratePromise) {
+			return this.hydratePromise;
+		}
+		this.hydratePromise = this.runHydrate().finally(() => {
+			this.hydratePromise = null;
+		});
+		return this.hydratePromise;
+	}
+
+	private async runHydrate(): Promise<void> {
 		const local = loadLocalState();
 		this.steamId = local.steamId;
 		this.epicAccountId = local.epicAccountId;
@@ -33,7 +55,9 @@ class SessionStore {
 			// Server is the source of truth for Epic (tokens live server-side; stale
 			// localStorage IDs otherwise trigger 401s on /api/epic/*).
 			this.epicAccountId = me.accounts.epicAccountId;
-			if (me.accounts.steamId) {
+			if (me.user) {
+				this.steamId = me.accounts.steamId;
+			} else if (me.accounts.steamId) {
 				this.steamId = me.accounts.steamId;
 			}
 			if (me.playerSpecs) this.playerSpecs = me.playerSpecs;
@@ -75,9 +99,19 @@ class SessionStore {
 	setPlayerSpecs(specs: PlayerSystemSpecs): void {
 		this.playerSpecs = specs;
 		saveLocalState({ playerSpecs: specs });
-		if (this.user) {
-			void apiClient.saveSpecs(specs).catch(() => {});
+		if (this.saveSpecsTimer) {
+			clearTimeout(this.saveSpecsTimer);
+			this.saveSpecsTimer = null;
 		}
+		const userId = this.user?.id;
+		if (!userId) return;
+
+		const snapshot = { ...specs };
+		this.saveSpecsTimer = setTimeout(() => {
+			this.saveSpecsTimer = null;
+			if (this.user?.id !== userId) return;
+			void apiClient.saveSpecs(snapshot).catch(() => {});
+		}, 400);
 	}
 
 	async disconnectSteam(): Promise<void> {
@@ -97,17 +131,104 @@ class SessionStore {
 	}
 
 	async logout(): Promise<void> {
+		if (this.saveSpecsTimer) {
+			clearTimeout(this.saveSpecsTimer);
+			this.saveSpecsTimer = null;
+		}
 		await getAuthClient().signOut();
 		this.user = null;
-		void queryClient.invalidateQueries({ queryKey: ['epic'] });
+		this.steamId = null;
+		this.epicAccountId = null;
+		this.hasGamePass = false;
+		this.importedGames = [];
+		this.playerSpecs = null;
+		this.pendingGuest = null;
+		clearLocalState();
+		for (const cleanup of this.logoutCleanups) {
+			cleanup();
+		}
+		queryClient.clear();
 	}
 
-	async onAuthSuccess(): Promise<void> {
-		// Migrate any anonymous Steam/Epic connections into the newly logged-in account
-		await Promise.all([
-			apiClient.epicMigrateSession().catch(() => {}),
-			this.steamId ? apiClient.steamLink(this.steamId).catch(() => {}) : Promise.resolve()
-		]);
+	async onAuthSuccess(): Promise<PendingGuestConnections | null> {
+		const me = await apiClient.getMe();
+		const rawPending = me.pendingGuest;
+		const pendingSteam =
+			rawPending?.steamId && rawPending.steamId !== me.accounts.steamId ? rawPending.steamId : null;
+		const pendingEpic =
+			rawPending?.epic && rawPending.epic.accountId !== me.accounts.epicAccountId
+				? rawPending.epic
+				: null;
+
+		if (pendingSteam || pendingEpic) {
+			this.user = me.user;
+			this.pendingGuest = { steamId: pendingSteam, epic: pendingEpic };
+			return this.pendingGuest;
+		}
+
+		this.pendingGuest = null;
+		await this.hydrate();
+		return null;
+	}
+
+	async confirmGuestLink(choices: {
+		linkSteam: boolean;
+		linkEpic: boolean;
+	}): Promise<{ errors: string[] }> {
+		const pending = this.pendingGuest;
+		const errors: string[] = [];
+
+		const tasks: Array<Promise<void>> = [];
+		if (choices.linkSteam && pending?.steamId) {
+			const steamId = pending.steamId;
+			tasks.push(
+				apiClient
+					.steamLink(steamId)
+					.then(() => {})
+					.catch((err: unknown) => {
+						errors.push(err instanceof Error ? err.message : 'Failed to link Steam account.');
+					})
+			);
+		}
+
+		if (choices.linkEpic && pending?.epic) {
+			tasks.push(
+				apiClient
+					.epicMigrateSession()
+					.then(() => {})
+					.catch((err: unknown) => {
+						errors.push(err instanceof Error ? err.message : 'Failed to link Epic account.');
+					})
+			);
+		}
+
+		await Promise.all(tasks);
+
+		if (errors.length === 0) {
+			const hasUnselected =
+				Boolean(pending?.steamId && !choices.linkSteam) ||
+				Boolean(pending?.epic && !choices.linkEpic);
+			if (hasUnselected) {
+				await apiClient.discardGuestConnections().catch(() => {});
+			}
+			this.pendingGuest = null;
+		}
+
+		saveLocalState({ steamId: null, epicAccountId: null });
+		void queryClient.invalidateQueries({ queryKey: ['steam'] });
+		void queryClient.invalidateQueries({ queryKey: ['epic'] });
+		await this.hydrate();
+		return { errors };
+	}
+
+	async skipGuestLink(): Promise<void> {
+		this.pendingGuest = null;
+		await apiClient.discardGuestConnections().catch(() => {});
+		this.steamId = null;
+		this.epicAccountId = null;
+		saveLocalState({ steamId: null, epicAccountId: null });
+		void queryClient.invalidateQueries({ queryKey: ['steam'] });
+		void queryClient.invalidateQueries({ queryKey: ['epic'] });
 		await this.hydrate();
 	}
 }

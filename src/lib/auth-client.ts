@@ -1,5 +1,4 @@
 import { createAuthClient } from 'better-auth/svelte';
-import { anonymousClient } from 'better-auth/client/plugins';
 
 type AuthClient = ReturnType<typeof createAuthClient>;
 
@@ -12,9 +11,7 @@ let client: AuthClient | null = null;
  */
 export function getAuthClient(): AuthClient {
 	if (!client) {
-		client = createAuthClient({
-			plugins: [anonymousClient()]
-		});
+		client = createAuthClient();
 	}
 	return client;
 }

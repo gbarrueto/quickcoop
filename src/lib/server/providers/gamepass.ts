@@ -1,3 +1,4 @@
+import { hashIdFromString } from '$lib/domain/matching';
 import type { GameCard } from '$lib/types';
 import { getCache, setCache } from '../db/kv-cache';
 
@@ -44,14 +45,6 @@ const CAPABILITY_LABELS: Record<string, string> = {
 	XblCrossPlatformCoop: 'Cross-Platform Co-op',
 	SharedSplitScreen: 'Split Screen'
 };
-
-function stableHash(value: string): number {
-	let hash = 0;
-	for (let i = 0; i < value.length; i += 1) {
-		hash = (hash * 31 + value.charCodeAt(i)) | 0;
-	}
-	return (Math.abs(hash) % 900_000_000) + 100_000_000;
-}
 
 function normalizeImageUri(uri: string | undefined): string {
 	if (!uri) return '';
@@ -147,7 +140,7 @@ function toGameCard(product: DisplayCatalogProduct): GameCard | null {
 	const description = loc?.ShortDescription?.trim() || loc?.ProductDescription?.trim() || null;
 
 	return {
-		appId: stableHash(storeGameId),
+		appId: hashIdFromString(storeGameId),
 		storeGameId,
 		name,
 		imageUrl: pickProductImage(loc?.Images ?? []),

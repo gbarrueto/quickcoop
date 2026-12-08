@@ -8,11 +8,29 @@ import type {
 	TrendingGame
 } from './types';
 
+export type PendingGuestConnections = {
+	steamId: string | null;
+	epic: { accountId: string; displayName: string | null } | null;
+};
+
+export class ApiError extends Error {
+	readonly status: number;
+
+	constructor(message: string, status: number) {
+		super(message);
+		this.name = 'ApiError';
+		this.status = status;
+	}
+}
+
 async function fetchJson<T>(url: string, init?: RequestInit): Promise<T> {
 	const res = await fetch(url, init);
 	const data = await res.json().catch(() => ({}));
 	if (!res.ok) {
-		throw new Error((data as { error?: string }).error || `Request failed (${res.status})`);
+		throw new ApiError(
+			(data as { error?: string }).error || `Request failed (${res.status})`,
+			res.status
+		);
 	}
 	return data as T;
 }
@@ -23,7 +41,11 @@ export const apiClient = {
 			user: AuthUser | null;
 			accounts: Pick<ConnectedAccounts, 'steamId' | 'epicAccountId'>;
 			playerSpecs: PlayerSystemSpecs | null;
+			pendingGuest?: PendingGuestConnections;
 		}>('/api/me'),
+
+	discardGuestConnections: () =>
+		fetchJson<{ discarded: boolean }>('/api/auth/discard-guest', { method: 'POST' }),
 
 	saveSpecs: (specs: PlayerSystemSpecs) =>
 		fetchJson<{ saved: boolean }>('/api/me/specs', {

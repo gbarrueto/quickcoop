@@ -80,6 +80,12 @@
 		}
 	}
 
+	function handleClose() {
+		clearPoll();
+		isWaiting = false;
+		steamError = null;
+	}
+
 	onMount(() => {
 		window.addEventListener('message', handleMessage);
 		return () => {
@@ -89,7 +95,7 @@
 	});
 </script>
 
-<Modal bind:open maxWidthClass="max-w-xl" onClose={() => (steamError = null)}>
+<Modal bind:open maxWidthClass="max-w-xl" onClose={handleClose}>
 	<div class="bg-primary/20 pt-6 pb-6 text-center">
 		<div class="flex flex-col items-center gap-2">
 			<div class="flex h-14 w-14 items-center justify-center rounded-2xl">

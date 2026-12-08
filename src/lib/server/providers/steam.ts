@@ -1,3 +1,4 @@
+import { normalizeGameName } from '$lib/domain/matching';
 import type { GameCard, GamePrice, ParsedRequirements, TrendingGame } from '$lib/types';
 import {
 	getCachedListings,
@@ -135,8 +136,16 @@ export function buildSteamOpenIdUrl(origin: string): string {
 	return `${STEAM_OPENID_ENDPOINT}?${params.toString()}`;
 }
 
-export async function verifySteamOpenIdCallback(params: URLSearchParams): Promise<string | null> {
+export async function verifySteamOpenIdCallback(
+	params: URLSearchParams,
+	expectedReturnTo?: string
+): Promise<string | null> {
 	if (params.get('openid.mode') !== 'id_res') return null;
+
+	if (expectedReturnTo) {
+		const returnTo = params.get('openid.return_to');
+		if (!returnTo || returnTo !== expectedReturnTo) return null;
+	}
 
 	const claimedId = params.get('openid.claimed_id') ?? '';
 	const idMatch = claimedId.match(/^https?:\/\/steamcommunity\.com\/openid\/id\/(\d{17})$/);
@@ -425,9 +434,9 @@ function cachedToGameCard(cached: CachedListing): GameCard {
 export async function buildSteamGameDetails(
 	appIds: number[],
 	options?: { maxNew?: number; includeNsfw?: boolean }
-): Promise<{ games: GameCard[]; listingIds: string[] }> {
+): Promise<{ games: GameCard[]; listingIds: string[]; excludedAppIds: Set<number> }> {
 	const uniqueIds = [...new Set(appIds.filter((id) => Number.isInteger(id) && id > 0))];
-	if (uniqueIds.length === 0) return { games: [], listingIds: [] };
+	if (uniqueIds.length === 0) return { games: [], listingIds: [], excludedAppIds: new Set() };
 
 	const includeNsfw = options?.includeNsfw ?? false;
 	const maxNew = options?.maxNew ?? 40;
@@ -455,12 +464,16 @@ export async function buildSteamGameDetails(
 
 	const games: GameCard[] = [];
 	const listingIds: string[] = [];
+	const excludedAppIds = new Set<number>();
 
 	for (const appId of uniqueIds) {
 		const storeId = String(appId);
 		const cached = cachedMap.get(storeId);
 		if (cached) {
-			if (!includeNsfw && cached.providerMeta?.isNsfw === true) continue;
+			if (!includeNsfw && cached.providerMeta?.isNsfw === true) {
+				excludedAppIds.add(appId);
+				continue;
+			}
 			games.push(cachedToGameCard(cached));
 			listingIds.push(cached.listingId);
 			continue;
@@ -469,7 +482,10 @@ export async function buildSteamGameDetails(
 		const fresh = detailsByStoreId.get(storeId);
 		const listingId = newlyUpsertedIds.get(storeId);
 		if (!fresh || !listingId) continue;
-		if (!includeNsfw && fresh.isNsfw) continue;
+		if (!includeNsfw && fresh.isNsfw) {
+			excludedAppIds.add(appId);
+			continue;
+		}
 
 		games.push({
 			appId: fresh.appId,
@@ -488,7 +504,15 @@ export async function buildSteamGameDetails(
 		listingIds.push(listingId);
 	}
 
-	return { games, listingIds };
+	return { games, listingIds, excludedAppIds };
+}
+
+async function findExactSteamMatchId(searchName: string): Promise<number> {
+	const targetNorm = normalizeGameName(searchName);
+	if (!targetNorm) return 0;
+	const matches = await searchSteamGames(searchName.trim(), 5);
+	const exact = matches.find((match) => normalizeGameName(match.name) === targetNorm);
+	return exact?.appId ?? 0;
 }
 
 export async function getSteamGameRequirements(
@@ -504,8 +528,7 @@ export async function getSteamGameRequirements(
 	}
 
 	if (targetId === 0 && searchName?.trim()) {
-		const matches = await searchSteamGames(searchName.trim(), 1);
-		targetId = matches[0]?.appId ?? 0;
+		targetId = await findExactSteamMatchId(searchName);
 		if (targetId > 0) {
 			const cached = await getCachedListings('steam', [String(targetId)]);
 			const existing = cached.get(String(targetId));
@@ -517,8 +540,7 @@ export async function getSteamGameRequirements(
 
 	let details = await fetchSteamAppDetails(targetId);
 	if (!details && searchName?.trim()) {
-		const matches = await searchSteamGames(searchName.trim(), 1);
-		const fallbackId = matches[0]?.appId;
+		const fallbackId = await findExactSteamMatchId(searchName);
 		if (fallbackId && fallbackId !== targetId) {
 			const cached = await getCachedListings('steam', [String(fallbackId)]);
 			if (cached.get(String(fallbackId))?.requirements) {

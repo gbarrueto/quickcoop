@@ -35,7 +35,7 @@
 	let dropTargetProfileId = $state<string | null>(null);
 	let brokenAvatars = $state<Record<string, boolean>>({});
 
-	let canDragMerge = $derived(matchingStore.connectedPlatformCount >= 2);
+	let canDragMerge = $derived(matchingStore.canMergePlatforms);
 
 	let filteredFriends = $derived.by(() => {
 		const q = searchQuery.trim().toLowerCase();
@@ -228,7 +228,8 @@
 				</p>
 			</div>
 		{:else}
-			{#each filteredFriends as profile (profile.profileId)}
+			<div role="list" class="space-y-2">
+				{#each filteredFriends as profile (profile.profileId)}
 				{@const displayName = getProfileDisplayName(profile)}
 				{@const avatarUrl = getProfileAvatar(profile)}
 				{@const avatarBroken = brokenAvatars[profile.profileId]}
@@ -408,7 +409,8 @@
 						</div>
 					{/if}
 				</div>
-			{/each}
+				{/each}
+			</div>
 		{/if}
 	</div>
 </aside>

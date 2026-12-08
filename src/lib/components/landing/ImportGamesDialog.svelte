@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { untrack } from 'svelte';
 	import { Gamepad2, Loader2, Plus, Search, Trash2, Upload, X } from '@lucide/svelte';
 	import Modal from '$lib/components/Modal.svelte';
 	import { apiClient } from '$lib/api-client';
@@ -15,14 +16,17 @@
 
 	let debounceTimer: ReturnType<typeof setTimeout> | null = null;
 	let searchSeq = 0;
+	let wasOpen = false;
 
 	$effect(() => {
-		if (open) {
-			selected = sessionStore.importedGames.map((g) => ({ ...g }));
+		const isOpen = open;
+		if (isOpen && !wasOpen) {
+			selected = untrack(() => sessionStore.importedGames.map((g) => ({ ...g })));
 			query = '';
 			results = [];
 			searchError = null;
 		}
+		wasOpen = isOpen;
 	});
 
 	$effect(() => {
@@ -257,7 +261,7 @@
 												</span>
 											{/each}
 										</div>
-									{:else}
+									{:else if !game.appId}
 										<span class="text-[10px] text-muted-foreground">Custom title</span>
 									{/if}
 								</div>

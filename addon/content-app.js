@@ -16,6 +16,17 @@
 		announceReady();
 	}
 
+	// Responder a pings de componentes hidratados tarde en la página.
+	window.addEventListener('message', (event) => {
+		if (
+			event.source === window &&
+			event.origin === window.location.origin &&
+			event.data?.type === 'epic-ext-ping'
+		) {
+			announceReady();
+		}
+	});
+
 	// 2. Relay del code desde el background hacia la página.
 	chrome.runtime.onMessage.addListener((message) => {
 		if (message && message.type === 'epic-auth-code' && message.code) {
