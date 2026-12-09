@@ -28,9 +28,9 @@ Follow a strict anti-bloat policy inspired by Matt Pocock, Kent Beck, and Simon 
 Every visual element, animation, badge, and string must orient the user, communicate real state, or reduce cognitive friction. Avoid LLM UI slop:
 
 1. **No monospace decorative eyebrows:** Never add tactical/futuristic prefixes (`01 // OVERVIEW`, `// SYSTEM READY`) above headings or cards.
-2. **No context leakage in user copy:** User-facing text must describe the user's task, never the backend stack, encryption algorithm, or prompt constraints (avoid _"AES-256-GCM encrypted in Turso"_, _"No mocks, real API"_, _"Client-side matching"_).
+2. **No context leakage in user copy:** User-facing text must describe the user's task, never the backend stack, internal architecture names, encryption algorithms, auth mechanics, or prompt constraints (avoid _"AES-256-GCM encrypted in Turso"_, _"zero-token sync model"_, _"OAuth tokens"_, _"snapshot"_, _"No mocks, real API"_, _"Client-side matching"_).
 3. **No fake telemetry or perpetual badges:** Reserve badges and animated indicators strictly for exceptional or changing states (`Private profile`, `Syncing`, `Error`, `Disconnected`). Never show pulsing dots or `LIVE`/`ACTIVE`/`VERIFIED` pills for normal, steady states.
-4. **No card inception:** Use whitespace, typography scale, and hairline dividers for hierarchy before nesting bordered rounded cards inside bordered rounded cards.
+4. **No card inception or stacked notices:** Use whitespace, typography scale, and hairline dividers for hierarchy before nesting bordered rounded cards inside bordered rounded cards. In modals and panels, keep **at most one contextual notice slot** (`if / else if / else`) instead of stacking multiple alert/info boxes consecutively.
 5. **No decorative emojis:** Never use emojis in headings, buttons, or labels. Use consistent monochrome/single-palette icons from `@lucide/svelte` only when they add functional clarity.
 6. **Literal, humble copy:** Ban performative startup verbs (_Elevate, Supercharge, Unleash, Streamline, Empower, Unlock, Seamless, Effortless_). Never add helper text next to a button that merely repeats the button label.
 7. **No invented data:** Never fabricate ratings, player counts, or fake demo friends presented as real user data. Show honest empty states or omit unavailable fields.
