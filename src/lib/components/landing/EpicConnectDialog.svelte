@@ -232,32 +232,30 @@
 					{/if}
 				</div>
 
-				{#if sessionStore.epicNeedsResync && !syncNotice}
-					<p
-						class="rounded-lg border border-amber-400/35 bg-amber-500/10 px-3 py-2 text-xs text-amber-200"
-					>
-						Re-sync Epic to update your friends list and full game library under our zero-token sync
-						model.
-					</p>
-				{/if}
-
 				{#if syncNotice}
 					<p
 						class="rounded-lg border border-emerald-400/30 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-200"
 					>
 						{syncNotice}
 					</p>
-				{/if}
-
-				<div
-					class="flex items-start gap-2.5 rounded-xl border border-border bg-tertiary/10 px-4 py-3 text-left text-xs text-muted-foreground"
-				>
-					<Info class="mt-0.5 h-4 w-4 shrink-0 text-primary" />
-					<p>
-						No Epic login tokens are stored. Re-sync anytime you add new games or friends on Epic.
-						Epic friends' libraries appear once both of you have synced Epic on QCoop.
+				{:else if sessionStore.epicNeedsResync}
+					<p
+						class="rounded-lg border border-amber-400/35 bg-amber-500/10 px-3 py-2 text-xs text-amber-200"
+					>
+						Your Epic friends list isn't synced yet. Re-sync Epic to load your friends and full game
+						library.
 					</p>
-				</div>
+				{:else}
+					<div
+						class="flex items-start gap-2.5 rounded-xl border border-border bg-tertiary/10 px-4 py-3 text-left text-xs text-muted-foreground"
+					>
+						<Info class="mt-0.5 h-4 w-4 shrink-0 text-primary" />
+						<p>
+							Re-sync anytime you add new games or friends on Epic. Friends' libraries appear once
+							both of you have synced on QCoop.
+						</p>
+					</div>
+				{/if}
 
 				<div class="flex flex-col gap-2 sm:flex-row">
 					<button
@@ -294,7 +292,7 @@
 					<ol class="list-inside list-decimal space-y-1 text-left">
 						<li>Click "Sync with Epic" below</li>
 						<li>Log in to your Epic account in the popup</li>
-						<li>We capture the code, sync your library and friends, and revoke the session</li>
+						<li>We capture the code and import your library and friends automatically</li>
 					</ol>
 				</div>
 			{:else}
@@ -315,9 +313,9 @@
 			{/if}
 
 			<p class="text-xs text-muted-foreground">
-				QCoop reads your Epic library and friends list once, then immediately revokes the temporary
-				token — no Epic login tokens are stored. New to Epic Games? Sign into the Epic Games
-				Launcher once first so Epic accepts your account terms.
+				QCoop reads your Epic library and friends once and does not keep your Epic session signed
+				in. New to Epic Games? Sign into the Epic Games Launcher once first so Epic accepts your
+				account terms.
 			</p>
 
 			{#if !showCodeInput && !isWaiting}
@@ -377,7 +375,7 @@
 						</p>
 						<p class="text-xs text-muted-foreground">
 							{#if isSyncingServer}
-								Saving your game list and revoking the temporary Epic session.
+								Importing your Epic games and friends.
 							{:else if extensionAvailable}
 								Log in to your Epic account — we'll handle the rest.
 							{:else}

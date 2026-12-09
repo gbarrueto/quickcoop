@@ -57,7 +57,7 @@
 			<section class="rounded-2xl border border-border bg-card/80 p-6 backdrop-blur-xs">
 				<div class="mb-3 flex items-center gap-2.5">
 					<KeyRound class="h-5 w-5 text-primary" />
-					<h2 class="text-lg font-semibold">Epic Games Sync & Zero-Token Policy</h2>
+					<h2 class="text-lg font-semibold">Epic Games Sync</h2>
 				</div>
 				<p class="text-sm leading-relaxed text-muted-foreground">
 					Syncing Epic Games lets QCoop read your Epic library and friends list once. We exchange
