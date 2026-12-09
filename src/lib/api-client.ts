@@ -110,7 +110,11 @@ export const apiClient = {
 	getMe: () =>
 		fetchJson<{
 			user: AuthUser | null;
-			accounts: Pick<ConnectedAccounts, 'steamId' | 'epicAccountId'>;
+			accounts: Pick<ConnectedAccounts, 'steamId' | 'epicAccountId'> & {
+				epicDisplayName?: string | null;
+				epicLastSyncedAt?: number | null;
+				epicNeedsResync?: boolean;
+			};
 			playerSpecs: PlayerSystemSpecs | null;
 			pendingGuest?: PendingGuestConnections;
 		}>('/api/me'),
@@ -172,35 +176,49 @@ export const apiClient = {
 			results: Array<{ appId: number; name: string; imageUrl: string; tags: string[] }>;
 		}>(`/api/steam/search?term=${encodeURIComponent(term)}&limit=${limit}`),
 
-	epicTokenExchange: (authorizationCode: string) =>
-		fetchJson<{ success: boolean; accountId: string; displayName: string | null }>(
-			'/api/epic/auth/token-exchange',
-			{
-				method: 'POST',
-				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify({ authorizationCode })
-			}
-		),
+	epicSync: (authorizationCode: string) =>
+		fetchJson<{
+			success: boolean;
+			accountId: string;
+			displayName: string | null;
+			gamesCount: number;
+			friendsCount: number;
+			friendsSynced: boolean;
+			lastSyncedAt: number;
+		}>('/api/epic/sync', {
+			method: 'POST',
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify({ authorizationCode })
+		}),
 
 	epicMigrateSession: () =>
-		fetchJson<{ migrated: boolean; accountId?: string }>('/api/epic/auth/migrate', {
-			method: 'POST'
-		}),
+		fetchJson<{ migrated: boolean; accountId?: string; lastSyncedAt?: number }>(
+			'/api/epic/auth/migrate',
+			{
+				method: 'POST'
+			}
+		),
 
 	epicDisconnect: () =>
 		fetchJson<{ success: boolean }>('/api/epic/auth/disconnect', { method: 'POST' }),
 
 	epicLibrary: (opts?: { onProgress?: (progress: LibraryLoadProgress) => void }) => {
 		const url = opts?.onProgress ? '/api/epic/library?stream=1' : '/api/epic/library';
-		return fetchJsonOrNdjson<{ accountId: string; gamesCount: number; games: GameCard[] }>(
-			url,
-			opts?.onProgress
-		);
+		return fetchJsonOrNdjson<{
+			accountId: string | null;
+			synced: boolean;
+			lastSyncedAt: number | null;
+			gamesCount: number;
+			games: GameCard[];
+		}>(url, opts?.onProgress);
 	},
 
 	epicFriends: () =>
 		fetchJson<{
-			accountId: string;
+			accountId: string | null;
+			synced: boolean;
+			friendsSynced: boolean;
+			lastSyncedAt: number | null;
 			friends: Array<{
 				accountId: string;
 				displayName: string;

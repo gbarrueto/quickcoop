@@ -207,6 +207,17 @@
 				<span>Your Steam friends list is private. Make it Public in Steam Privacy Settings to load Steam friends.</span>
 			</div>
 		{/if}
+
+		{#if matchingStore.epicFriendsNeedResync}
+			<div
+				class="flex items-start gap-2 rounded-lg border border-amber-400/40 bg-amber-500/10 px-2.5 py-2 text-[11px] text-amber-200"
+			>
+				<span>
+					Epic friends aren't synced yet. Return to the home page and click <strong>Re-sync Epic</strong>
+					to load your Epic friends.
+				</span>
+			</div>
+		{/if}
 	</div>
 
 	<div class="min-h-0 flex-1 space-y-2 overflow-y-auto p-3">

@@ -76,6 +76,7 @@ export const externalAccounts = sqliteTable(
 		providerAccountId: text('provider_account_id').notNull(),
 		displayName: text('display_name'),
 		avatarUrl: text('avatar_url'),
+		friendsJson: text('friends_json'),
 		encryptedAccessToken: text('encrypted_access_token'),
 		encryptedRefreshToken: text('encrypted_refresh_token'),
 		tokenExpiresAt: integer('token_expires_at'), // epoch ms

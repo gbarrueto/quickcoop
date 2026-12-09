@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import { CircleCheckBig, Info } from '@lucide/svelte';
+	import { CircleCheckBig, Info, RefreshCw } from '@lucide/svelte';
 	import Modal from '$lib/components/Modal.svelte';
 	import { apiClient } from '$lib/api-client';
 	import { sessionStore } from '$lib/stores/session.svelte';
@@ -14,9 +14,12 @@
 
 	let extensionAvailable = $state(false);
 	let isWaiting = $state(false);
+	let isSyncingServer = $state(false);
+	let resyncing = $state(false);
 	let popupClosed = $state(false);
 	let manualFallback = $state(false);
 	let retryNotice = $state<string | null>(null);
+	let syncNotice = $state<string | null>(null);
 	let authCode = $state('');
 	let epicError = $state<string | null>(null);
 	let disconnecting = $state(false);
@@ -26,9 +29,23 @@
 	let codeReceived = false;
 	let flowSeq = 0;
 
+	let inSyncFlow = $derived(!sessionStore.epicAccountId || resyncing);
 	let showCodeInput = $derived(
-		!sessionStore.epicAccountId && ((popupClosed && !extensionAvailable) || manualFallback)
+		inSyncFlow && ((popupClosed && !extensionAvailable) || manualFallback)
 	);
+
+	let formattedLastSynced = $derived.by(() => {
+		const ts = sessionStore.epicLastSyncedAt;
+		if (!ts) return null;
+		try {
+			return new Intl.DateTimeFormat(undefined, {
+				dateStyle: 'medium',
+				timeStyle: 'short'
+			}).format(new Date(ts));
+		} catch {
+			return new Date(ts).toLocaleString();
+		}
+	});
 
 	function clearPoll() {
 		if (pollTimer) {
@@ -41,7 +58,10 @@
 		flowSeq += 1;
 		epicError = null;
 		retryNotice = null;
+		syncNotice = null;
 		isWaiting = false;
+		isSyncingServer = false;
+		resyncing = false;
 		popupClosed = false;
 		manualFallback = false;
 		authCode = '';
@@ -60,21 +80,33 @@
 		const reqSeq = ++flowSeq;
 		epicError = null;
 		retryNotice = null;
+		syncNotice = null;
 		isWaiting = true;
+		isSyncingServer = true;
 		try {
-			const res = await apiClient.epicTokenExchange(trimmed);
-			sessionStore.setEpicAccountId(res.accountId);
+			const res = await apiClient.epicSync(trimmed);
+			sessionStore.setEpicSync({
+				accountId: res.accountId,
+				displayName: res.displayName,
+				lastSyncedAt: res.lastSyncedAt,
+				friendsSynced: res.friendsSynced
+			});
 			if (reqSeq === flowSeq) {
+				resyncing = false;
 				popupClosed = false;
 				manualFallback = false;
 				authCode = '';
+				syncNotice = res.friendsSynced
+					? `Synced ${res.gamesCount} games and ${res.friendsCount} friends.`
+					: `Synced ${res.gamesCount} games. Epic friends could not be fetched right now — you can re-sync later.`;
 			}
 		} catch (err) {
 			if (!open || reqSeq !== flowSeq) return;
-			epicError = err instanceof Error ? err.message : 'Epic authentication failed.';
+			epicError = err instanceof Error ? err.message : 'Epic sync failed.';
 		} finally {
 			if (reqSeq === flowSeq) {
 				isWaiting = false;
+				isSyncingServer = false;
 			}
 		}
 	}
@@ -82,7 +114,9 @@
 	function startPopupAuth() {
 		epicError = null;
 		retryNotice = null;
+		syncNotice = null;
 		isWaiting = true;
+		isSyncingServer = false;
 		popupClosed = false;
 		manualFallback = false;
 		codeReceived = false;
@@ -104,13 +138,18 @@
 					if (extensionAvailable) {
 						popupClosed = false;
 						retryNotice =
-							'The popup closed before the code was captured. Try connecting again or enter the authorization code manually.';
+							'The popup closed before the code was captured. Try again or enter the authorization code manually.';
 					} else {
 						popupClosed = true;
 					}
 				}
 			}
 		}, 500);
+	}
+
+	function startResync() {
+		resyncing = true;
+		startPopupAuth();
 	}
 
 	async function handleDisconnect() {
@@ -120,7 +159,7 @@
 			await sessionStore.disconnectEpic();
 			resetFlow();
 		} catch (err) {
-			epicError = err instanceof Error ? err.message : 'Failed to disconnect Epic account.';
+			epicError = err instanceof Error ? err.message : 'Failed to remove Epic data.';
 		} finally {
 			disconnecting = false;
 		}
@@ -137,6 +176,7 @@
 		}
 
 		if (data.type === 'epic-auth-code' && data.code) {
+			if (!open || !isWaiting || codeReceived) return;
 			codeReceived = true;
 			clearPoll();
 			if (popupRef && !popupRef.closed) popupRef.close();
@@ -165,48 +205,81 @@
 					alt="Epic Games logo"
 				/>
 			</div>
-			<h2 class="text-lg font-semibold">Connect Epic Games</h2>
+			<h2 class="text-lg font-semibold">Sync Epic Games</h2>
 		</div>
 	</div>
 
 	<div class="space-y-5 px-6 py-6">
-		{#if sessionStore.epicAccountId}
+		{#if !inSyncFlow && sessionStore.epicAccountId}
 			<div class="space-y-3 text-center">
 				<div
 					class="flex flex-col items-center gap-1 rounded-xl border border-primary/30 bg-primary/10 px-4 py-3 text-sm text-primary"
 				>
 					<div class="flex items-center gap-2 font-medium">
-						Epic account connected
+						Epic library synced
 						<CircleCheckBig class="h-4 w-4" />
 					</div>
+					{#if sessionStore.epicDisplayName}
+						<span class="text-xs font-medium text-foreground">{sessionStore.epicDisplayName}</span>
+					{/if}
 					<span class="font-mono text-xs text-muted-foreground">
 						Account ID: {sessionStore.epicAccountId}
 					</span>
+					{#if formattedLastSynced}
+						<span class="text-xs text-muted-foreground">
+							Last synced: {formattedLastSynced}
+						</span>
+					{/if}
 				</div>
 
-				<div
-					class="flex items-start gap-2.5 rounded-xl border border-border bg-tertiary/10 px-4 py-3 text-left text-xs text-muted-foreground"
-				>
-					<Info class="mt-0.5 h-4 w-4 shrink-0 text-primary" />
-					<p>
-						Epic Games keeps friend libraries private by default. Your Epic friends' libraries will
-						appear for matching automatically once those friends also connect their Epic account on
-						QCoop.
+				{#if syncNotice}
+					<p
+						class="rounded-lg border border-emerald-400/30 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-200"
+					>
+						{syncNotice}
 					</p>
-				</div>
+				{:else if sessionStore.epicNeedsResync}
+					<p
+						class="rounded-lg border border-amber-400/35 bg-amber-500/10 px-3 py-2 text-xs text-amber-200"
+					>
+						Your Epic friends list isn't synced yet. Re-sync Epic to load your friends and full game
+						library.
+					</p>
+				{:else}
+					<div
+						class="flex items-start gap-2.5 rounded-xl border border-border bg-tertiary/10 px-4 py-3 text-left text-xs text-muted-foreground"
+					>
+						<Info class="mt-0.5 h-4 w-4 shrink-0 text-primary" />
+						<p>
+							Re-sync anytime you add new games or friends on Epic. Friends' libraries appear once
+							both of you have synced on QCoop.
+						</p>
+					</div>
+				{/if}
 
-				<button
-					type="button"
-					onclick={handleDisconnect}
-					disabled={disconnecting}
-					class="w-full cursor-pointer rounded-lg border border-border bg-background/40 px-4 py-2 text-sm font-medium transition-colors hover:bg-muted disabled:opacity-50"
-				>
-					{disconnecting ? 'Disconnecting...' : 'Disconnect Epic account'}
-				</button>
+				<div class="flex flex-col gap-2 sm:flex-row">
+					<button
+						type="button"
+						onclick={startResync}
+						disabled={disconnecting}
+						class="inline-flex flex-1 cursor-pointer items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-50"
+					>
+						<RefreshCw class="h-4 w-4" />
+						Re-sync Epic
+					</button>
+					<button
+						type="button"
+						onclick={handleDisconnect}
+						disabled={disconnecting}
+						class="flex-1 cursor-pointer rounded-lg border border-border bg-background/40 px-4 py-2 text-sm font-medium transition-colors hover:bg-muted disabled:opacity-50"
+					>
+						{disconnecting ? 'Removing...' : 'Remove Epic data'}
+					</button>
+				</div>
 
 				{#if !sessionStore.user}
 					<p class="text-xs text-muted-foreground">
-						Sign up to keep this connection saved across devices and sessions.
+						Sign up to keep your synced Epic library saved across devices.
 					</p>
 				{/if}
 			</div>
@@ -217,9 +290,9 @@
 				>
 					<p class="font-medium">Automatic mode (QCoop browser extension detected)</p>
 					<ol class="list-inside list-decimal space-y-1 text-left">
-						<li>Click "Connect with Epic" below</li>
+						<li>Click "Sync with Epic" below</li>
 						<li>Log in to your Epic account in the popup</li>
-						<li>We capture the code and connect you automatically</li>
+						<li>We capture the code and import your library and friends automatically</li>
 					</ol>
 				</div>
 			{:else}
@@ -228,7 +301,7 @@
 				>
 					<p class="font-semibold">How it works:</p>
 					<ol class="list-inside list-decimal space-y-1 text-left">
-						<li>Click "Connect with Epic" below</li>
+						<li>Click "Sync with Epic" below</li>
 						<li>Log in to your Epic account in the popup</li>
 						<li>
 							You'll see a JSON response containing your
@@ -240,8 +313,9 @@
 			{/if}
 
 			<p class="text-xs text-muted-foreground">
-				Note: Epic friends' libraries appear when those friends also use QCoop. New to Epic Games?
-				Sign into the Epic Games Launcher once first so Epic accepts your account terms.
+				QCoop reads your Epic library and friends once and does not keep your Epic session signed
+				in. New to Epic Games? Sign into the Epic Games Launcher once first so Epic accepts your
+				account terms.
 			</p>
 
 			{#if !showCodeInput && !isWaiting}
@@ -258,7 +332,7 @@
 						onclick={startPopupAuth}
 						class="w-full cursor-pointer rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground transition-opacity hover:opacity-90"
 					>
-						Connect with Epic
+						{resyncing ? 'Re-sync with Epic' : 'Sync with Epic'}
 					</button>
 					{#if extensionAvailable && retryNotice}
 						<button
@@ -272,6 +346,15 @@
 							Enter authorization code manually
 						</button>
 					{/if}
+					{#if resyncing}
+						<button
+							type="button"
+							onclick={resetFlow}
+							class="w-full cursor-pointer rounded-lg border border-border px-4 py-2 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+						>
+							Back to synced account
+						</button>
+					{/if}
 				</div>
 			{/if}
 
@@ -282,10 +365,18 @@
 					></div>
 					<div>
 						<p class="mb-1 text-sm font-semibold">
-							{extensionAvailable ? 'Connecting automatically…' : 'Popup is open'}
+							{#if isSyncingServer}
+								Syncing your Epic library & friends…
+							{:else if extensionAvailable}
+								Connecting automatically…
+							{:else}
+								Popup is open
+							{/if}
 						</p>
 						<p class="text-xs text-muted-foreground">
-							{#if extensionAvailable}
+							{#if isSyncingServer}
+								Importing your Epic games and friends.
+							{:else if extensionAvailable}
 								Log in to your Epic account — we'll handle the rest.
 							{:else}
 								Log in, copy the <code class="rounded bg-black/30 px-1">authorizationCode</code>,
@@ -332,7 +423,7 @@
 							disabled={!authCode.trim() || isWaiting}
 							class="flex-1 cursor-pointer rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
 						>
-							{isWaiting ? 'Authenticating...' : 'Verify & Connect'}
+							{isWaiting ? 'Syncing...' : 'Verify & Sync'}
 						</button>
 						<button
 							type="button"
@@ -348,7 +439,9 @@
 		{/if}
 
 		{#if epicError}
-			<p class="rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-red-300">
+			<p
+				class="rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-red-300"
+			>
 				{epicError}
 			</p>
 		{/if}

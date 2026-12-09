@@ -9,6 +9,9 @@ class SessionStore {
 	user = $state<AuthUser | null>(null);
 	steamId = $state<string | null>(null);
 	epicAccountId = $state<string | null>(null);
+	epicDisplayName = $state<string | null>(null);
+	epicLastSyncedAt = $state<number | null>(null);
+	epicNeedsResync = $state(false);
 	hasGamePass = $state(false);
 	importedGames = $state<ImportedGame[]>([]);
 	playerSpecs = $state<PlayerSystemSpecs | null>(null);
@@ -66,9 +69,11 @@ class SessionStore {
 		try {
 			const me = await apiClient.getMe();
 			this.user = me.user;
-			// Server is the source of truth for Epic (tokens live server-side; stale
-			// localStorage IDs otherwise trigger 401s on /api/epic/*).
+			// Server is the source of truth for Epic synced snapshots.
 			this.epicAccountId = me.accounts.epicAccountId;
+			this.epicDisplayName = me.accounts.epicDisplayName ?? null;
+			this.epicLastSyncedAt = me.accounts.epicLastSyncedAt ?? null;
+			this.epicNeedsResync = Boolean(me.accounts.epicNeedsResync);
 			if (me.user) {
 				this.steamId = me.accounts.steamId;
 			} else if (me.accounts.steamId) {
@@ -96,7 +101,26 @@ class SessionStore {
 
 	setEpicAccountId(id: string | null): void {
 		this.epicAccountId = id;
+		if (!id) {
+			this.epicDisplayName = null;
+			this.epicLastSyncedAt = null;
+			this.epicNeedsResync = false;
+		}
 		saveLocalState({ epicAccountId: id });
+		void queryClient.invalidateQueries({ queryKey: ['epic'] });
+	}
+
+	setEpicSync(info: {
+		accountId: string;
+		displayName: string | null;
+		lastSyncedAt: number;
+		friendsSynced?: boolean;
+	}): void {
+		this.epicAccountId = info.accountId;
+		this.epicDisplayName = info.displayName;
+		this.epicLastSyncedAt = info.lastSyncedAt;
+		this.epicNeedsResync = info.friendsSynced === false;
+		saveLocalState({ epicAccountId: info.accountId });
 		void queryClient.invalidateQueries({ queryKey: ['epic'] });
 	}
 
@@ -153,6 +177,9 @@ class SessionStore {
 		this.user = null;
 		this.steamId = null;
 		this.epicAccountId = null;
+		this.epicDisplayName = null;
+		this.epicLastSyncedAt = null;
+		this.epicNeedsResync = false;
 		this.hasGamePass = false;
 		this.importedGames = [];
 		this.playerSpecs = null;
@@ -240,6 +267,9 @@ class SessionStore {
 		await apiClient.discardGuestConnections().catch(() => {});
 		this.steamId = null;
 		this.epicAccountId = null;
+		this.epicDisplayName = null;
+		this.epicLastSyncedAt = null;
+		this.epicNeedsResync = false;
 		saveLocalState({ steamId: null, epicAccountId: null });
 		void queryClient.invalidateQueries({ queryKey: ['steam'] });
 		void queryClient.invalidateQueries({ queryKey: ['epic'] });

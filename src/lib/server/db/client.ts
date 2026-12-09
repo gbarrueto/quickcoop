@@ -77,6 +77,7 @@ const BOOTSTRAP_STATEMENTS = [
 		provider_account_id TEXT NOT NULL,
 		display_name TEXT,
 		avatar_url TEXT,
+		friends_json TEXT,
 		encrypted_access_token TEXT,
 		encrypted_refresh_token TEXT,
 		token_expires_at INTEGER,
@@ -144,6 +145,28 @@ export function ensureDbSchema(): Promise<void> {
 		schemaReadyPromise = (async () => {
 			const client = getLibsqlClient();
 			await client.batch(BOOTSTRAP_STATEMENTS, 'write');
+			// Idempotent additive column for pre-existing local SQLite databases
+			try {
+				await client.execute('ALTER TABLE external_accounts ADD COLUMN friends_json TEXT');
+			} catch (err) {
+				const msg = err instanceof Error ? err.message : String(err);
+				if (!/duplicate column/i.test(msg)) throw err;
+			}
+			// Enforce zero-token policy on any pre-existing local SQLite database
+			await client.batch(
+				[
+					`UPDATE external_accounts
+						SET encrypted_access_token = NULL,
+							encrypted_refresh_token = NULL,
+							token_expires_at = NULL
+						WHERE provider = 'epic'
+						  AND (encrypted_access_token IS NOT NULL
+						    OR encrypted_refresh_token IS NOT NULL
+						    OR token_expires_at IS NOT NULL)`,
+					`DELETE FROM kv_cache WHERE key LIKE 'epic:ephemeral:%'`
+				],
+				'write'
+			);
 		})().catch((err) => {
 			schemaReadyPromise = null;
 			throw err;

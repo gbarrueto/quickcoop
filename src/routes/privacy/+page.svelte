@@ -57,14 +57,16 @@
 			<section class="rounded-2xl border border-border bg-card/80 p-6 backdrop-blur-xs">
 				<div class="mb-3 flex items-center gap-2.5">
 					<KeyRound class="h-5 w-5 text-primary" />
-					<h2 class="text-lg font-semibold">Epic Games Account & Token Security</h2>
+					<h2 class="text-lg font-semibold">Epic Games Sync</h2>
 				</div>
 				<p class="text-sm leading-relaxed text-muted-foreground">
-					Connecting Epic Games lets QCoop read your Epic library and friends list. Your connection
-					tokens are encrypted on our servers (linked to your QCoop account, or tied to a temporary
-					session if you browse without an account). Tokens are used exclusively to read your Epic
-					library and friends list. Because Epic keeps friend libraries private, an Epic friend's
-					library is only visible to you if that friend has also linked their Epic account on QCoop.
+					Syncing Epic Games lets QCoop read your Epic library and friends list once. We exchange
+					your authorization code solely in memory, save a snapshot of your games, friends, and last
+					sync date, and immediately revoke the temporary session with Epic. QCoop never stores Epic
+					access or refresh tokens. To update your Epic games or friends later, simply re-sync.
+					Because Epic keeps friend libraries private, an Epic friend's library is only shared when
+					both of you are mutual Epic friends in your latest syncs on QCoop. If you remove someone
+					as a friend on Epic, re-sync Epic (or remove your Epic data) so the change takes effect.
 				</p>
 			</section>
 
@@ -100,9 +102,10 @@
 				</div>
 				<ul class="list-inside list-disc space-y-1.5 text-sm leading-relaxed text-muted-foreground">
 					<li>
-						<strong class="text-foreground">Instant platform disconnect:</strong> Clicking
-						"Disconnect" in the Steam or Epic dialog immediately removes your linked store tokens
-						and synced library from our servers and clears them from your browser.
+						<strong class="text-foreground">Instant platform removal:</strong> Clicking
+						"Disconnect" or "Remove Epic data" immediately deletes your linked account metadata,
+						synced Epic library, and synced friends snapshot from our servers and clears them from
+						your browser.
 					</li>
 					<li>
 						<strong class="text-foreground">Clear browser data:</strong> You can clear your
