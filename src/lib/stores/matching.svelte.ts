@@ -91,6 +91,7 @@ class MatchingStore {
 	loadError = $state<string | null>(null);
 	ownSteamPrivate = $state(false);
 	ownSteamFriendsPrivate = $state(false);
+	epicFriendsNeedResync = $state(false);
 	mergeNotice = $state<string | null>(null);
 
 	selectedCategories = $state<string[]>([]);
@@ -160,6 +161,7 @@ class MatchingStore {
 		this.loadError = null;
 		this.ownSteamPrivate = false;
 		this.ownSteamFriendsPrivate = false;
+		this.epicFriendsNeedResync = false;
 		this.mergeNotice = null;
 		this.selectedCategories = [];
 		this.categoryFilterMode = 'or';
@@ -482,23 +484,6 @@ class MatchingStore {
 		this.providerErrors.epicFriends = null;
 		this.syncLoadError();
 
-		const handleUnauthorized = () => {
-			this.epicSeq += 1;
-			this.loadedEpicKey = null;
-			this.epicGames = [];
-			this.loadedEpicFriends = [];
-			this.loadingEpic = false;
-			this.loadingEpicFriends = false;
-			this.epicIndexingProgress = null;
-			this.providerErrors.epic =
-				'Your Epic Games session expired. Reconnect Epic Games to load your library and friends.';
-			this.providerErrors.epicFriends = null;
-			this.syncLoadError();
-			this.rebuildFriends();
-			sessionStore.setEpicAccountId(null);
-			this.maybeTriggerRecommendations();
-		};
-
 		const epicLibTask = queryClient
 			.fetchQuery({
 				queryKey: queryKeys.epicLibrary(epicAccountId),
@@ -513,14 +498,10 @@ class MatchingStore {
 			})
 			.then((res) => {
 				if (seq !== this.epicSeq) return;
-				this.epicGames = res.games;
+				this.epicGames = res.synced ? res.games : [];
 			})
 			.catch((err: unknown) => {
 				if (seq !== this.epicSeq) return;
-				if (err instanceof ApiError && err.status === 401) {
-					handleUnauthorized();
-					return;
-				}
 				this.epicGames = [];
 				this.providerErrors.epic =
 					err instanceof Error ? err.message : 'Failed to load Epic library';
@@ -541,7 +522,8 @@ class MatchingStore {
 			})
 			.then((res) => {
 				if (seq !== this.epicSeq) return;
-				this.loadedEpicFriends = res.friends.map((friend) => {
+				this.epicFriendsNeedResync = Boolean(res.synced && !res.friendsSynced);
+				this.loadedEpicFriends = (res.synced ? res.friends : []).map((friend) => {
 					const identity: IdentityRef = {
 						platform: 'epic',
 						accountId: friend.accountId,
@@ -562,10 +544,6 @@ class MatchingStore {
 			})
 			.catch((err: unknown) => {
 				if (seq !== this.epicSeq) return;
-				if (err instanceof ApiError && err.status === 401) {
-					handleUnauthorized();
-					return;
-				}
 				this.loadedEpicFriends = [];
 				this.rebuildFriends();
 				this.providerErrors.epicFriends =
@@ -615,7 +593,9 @@ class MatchingStore {
 		const resetSeq = this.resetSeq;
 		const steamId = sessionStore.steamId;
 		const epicAccountId = sessionStore.hydrated ? sessionStore.epicAccountId : null;
-		const epicKey = epicAccountId ? `${sessionStore.user?.id ?? 'guest'}:${epicAccountId}` : null;
+		const epicKey = epicAccountId
+			? `${sessionStore.user?.id ?? 'guest'}:${epicAccountId}:${sessionStore.epicLastSyncedAt ?? 0}`
+			: null;
 		const hasGamePass = sessionStore.hasGamePass;
 
 		if (force) {
@@ -714,6 +694,7 @@ class MatchingStore {
 					this.loadedEpicKey = null;
 					this.epicGames = [];
 					this.loadedEpicFriends = [];
+					this.epicFriendsNeedResync = false;
 					this.loadingEpic = false;
 					this.loadingEpicFriends = false;
 					this.epicIndexingProgress = null;
@@ -728,6 +709,13 @@ class MatchingStore {
 				(!this.loadingEpic && this.providerErrors.epic !== null) ||
 				(!this.loadingEpicFriends && this.providerErrors.epicFriends !== null)
 			) {
+				if (epicKey !== this.loadedEpicKey) {
+					const nextIdentityLibs: Record<string, FriendLibrarySnapshot> = {};
+					for (const [k, v] of Object.entries(this.identityLibraries)) {
+						if (!k.startsWith('epic:')) nextIdentityLibs[k] = v;
+					}
+					this.identityLibraries = nextIdentityLibs;
+				}
 				this.loadedEpicKey = epicKey;
 				const seq = ++this.epicSeq;
 				tasks.push(this.loadEpic(epicAccountId, seq));
@@ -859,10 +847,9 @@ class MatchingStore {
 				this.identityLibraries = { ...this.identityLibraries, [key]: snapshot };
 			} catch (err: unknown) {
 				if (err instanceof ApiError && err.status === 401) {
-					sessionStore.setEpicAccountId(null);
 					this.friendNotices = {
 						...this.friendNotices,
-						[key]: 'Your Epic Games session expired. Reconnect Epic Games to load friend libraries.'
+						[key]: 'Sync your Epic Games account first to compare Epic friend libraries.'
 					};
 				} else {
 					this.friendNotices = {

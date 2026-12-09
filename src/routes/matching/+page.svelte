@@ -30,6 +30,7 @@
 		void sessionStore.user?.id;
 		void sessionStore.steamId;
 		void sessionStore.epicAccountId;
+		void sessionStore.epicLastSyncedAt;
 		void sessionStore.hasGamePass;
 		void sessionStore.importedGames.length;
 

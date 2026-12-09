@@ -38,4 +38,4 @@ Every visual element, animation, badge, and string must orient the user, communi
 ## 4. Safety & Secrets
 
 - Never commit `.env*` files, OAuth tokens, or API keys.
-- Provider OAuth tokens (Epic) must always be encrypted at the application layer via `src/lib/server/crypto.ts` before hitting the database or `kv_cache`.
+- Follow the zero-token policy for store providers: never persist Epic (or Steam) user OAuth/session tokens in the database, `kv_cache`, cookies, or `localStorage`; always use transient Epic tokens strictly in memory and actively revoke them via `revokeEpicAccessToken` before persistence.

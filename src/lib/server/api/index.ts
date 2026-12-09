@@ -5,15 +5,14 @@ import { and, eq, inArray } from 'drizzle-orm';
 import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import type { GameCard } from '$lib/types';
 import { getAuth } from '../auth';
-import { decryptToken, encryptToken } from '../crypto';
 import { ensureDbSchema, getDb } from '../db/client';
 import {
 	getCachedListings,
 	getCatalogCurationReport,
 	getCatalogRecommendations,
 	getUserLibraryByProvider,
-	linkUserGames,
 	patchListingCuration,
+	replaceUserGamesByProvider,
 	type CurationMissingFilter
 } from '../db/catalog';
 import { deleteCache, getCache, setCache } from '../db/kv-cache';
@@ -30,16 +29,21 @@ import {
 	type SteamOwnedGame
 } from '../providers/steam';
 import {
-	buildEpicGameDetails,
+	assertEpicAccountAvailable,
+	countPendingEpicPublicEnrichment,
 	deleteEpicAccount,
 	DuplicateAccountLinkError,
-	EpicUnauthorizedError,
+	EpicAuthCodeError,
 	exchangeEpicAuthCode,
+	fetchEpicCatalogBulkForSync,
 	fetchEpicFriends,
 	fetchEpicLibraryRecords,
-	refreshEpicAccessToken,
-	resolveValidEpicAccount,
-	saveEpicAccount,
+	getEpicAccountSnapshot,
+	loadEpicGamesFromSnapshot,
+	persistEpicBasicListings,
+	revokeEpicAccessToken,
+	saveEpicSnapshot,
+	type EpicFriend,
 	type EpicTokenResponse
 } from '../providers/epic';
 import { fetchGamePassCatalog } from '../providers/gamepass';
@@ -48,19 +52,40 @@ import { mapWithConcurrency } from '../providers/utils';
 import { hashIdFromString } from '$lib/domain/matching';
 
 const EPIC_SESSION_COOKIE = 'qcoop_epic_session';
-const EPIC_EPHEMERAL_TTL = 30 * 24 * 60 * 60; // 30 days
+const EPIC_GUEST_SNAPSHOT_TTL = 7 * 24 * 60 * 60; // 7 days
+const EPIC_GUEST_MIGRATE_MAX_AGE_MS = 60 * 60 * 1000; // 60 minutes (limits shared-PC link window)
 const STEAM_PROOF_COOKIE = 'qcoop_steam_proof';
 const STEAM_PROOF_TTL_SECONDS = 24 * 60 * 60; // 24 hours
-const EPIC_FRIENDS_CACHE_TTL = 5 * 60; // 5 minutes
-const TOKEN_REFRESH_BUFFER_MS = 5 * 60 * 1000;
 
-type EphemeralEpicPayload = {
+type EpicGuestSnapshot = {
 	accountId: string;
 	displayName: string | null;
-	encryptedAccessToken: string;
-	encryptedRefreshToken: string;
-	tokenExpiresAt: number;
+	storeGameIds: string[];
+	friends: EpicFriend[];
+	friendsSynced: boolean;
+	syncedAt: number;
 };
+
+type ResolvedEpicCaller =
+	| {
+			kind: 'user';
+			userId: string;
+			accountId: string;
+			displayName: string | null;
+			friends: EpicFriend[];
+			friendsSynced: boolean;
+			lastSyncedAt: number | null;
+	  }
+	| {
+			kind: 'guest';
+			sessionId: string;
+			accountId: string;
+			displayName: string | null;
+			storeGameIds: string[];
+			friends: EpicFriend[];
+			friendsSynced: boolean;
+			lastSyncedAt: number;
+	  };
 
 type ApiEnv = {
 	Variables: {
@@ -68,14 +93,6 @@ type ApiEnv = {
 		user: { id: string; email: string; name: string; isAnonymous?: boolean } | null;
 	};
 };
-
-const inFlightEphemeralRefresh = new Map<
-	string,
-	{
-		promise: Promise<{ accountId: string; displayName: string | null; accessToken: string } | null>;
-		forceRefresh: boolean;
-	}
->();
 
 const STEAM_LIBRARY_MAX_NEW = 30;
 const EPIC_LIBRARY_MAX_NEW = 35;
@@ -237,84 +254,53 @@ function getPublicOrigin(c: Context<ApiEnv>): string {
 	return new URL(c.req.url).origin;
 }
 
-async function resolveEpicCredentials(
-	c: Context<ApiEnv>,
-	forceRefresh = false
-): Promise<{ accountId: string; displayName: string | null; accessToken: string } | null> {
+async function readGuestEpicSnapshot(
+	sessionId: string | undefined
+): Promise<EpicGuestSnapshot | null> {
+	if (!sessionId) return null;
+	return getCache<EpicGuestSnapshot>(`epic:snapshot:${sessionId}`, { skipL1: true });
+}
+
+async function clearGuestEpicSnapshot(c: Context<ApiEnv>): Promise<void> {
+	const sessionId = getCookie(c, EPIC_SESSION_COOKIE);
+	if (!sessionId) return;
+	await Promise.all([
+		deleteCache(`epic:snapshot:${sessionId}`),
+		deleteCache(`epic:ephemeral:${sessionId}`)
+	]);
+	deleteCookie(c, EPIC_SESSION_COOKIE, { path: '/' });
+}
+
+async function resolveCallerEpicSnapshot(c: Context<ApiEnv>): Promise<ResolvedEpicCaller | null> {
 	const userId = c.get('userId');
 	if (userId) {
-		const account = await resolveValidEpicAccount(userId, forceRefresh);
-		if (account) {
-			return {
-				accountId: account.accountId,
-				displayName: account.displayName,
-				accessToken: account.accessToken
-			};
-		}
+		const snapshot = await getEpicAccountSnapshot(userId);
+		if (!snapshot) return null;
+		return {
+			kind: 'user',
+			userId,
+			accountId: snapshot.accountId,
+			displayName: snapshot.displayName,
+			friends: snapshot.friends ?? [],
+			friendsSynced: snapshot.friends !== null,
+			lastSyncedAt: snapshot.lastSyncedAt
+		};
 	}
 
 	const sessionId = getCookie(c, EPIC_SESSION_COOKIE);
 	if (!sessionId) return null;
-
-	const existing = inFlightEphemeralRefresh.get(sessionId);
-	if (existing && (!forceRefresh || existing.forceRefresh)) {
-		return existing.promise;
-	}
-
-	const run = (async () => {
-		const key = `epic:ephemeral:${sessionId}`;
-		const stored = await getCache<EphemeralEpicPayload>(key, { skipL1: true });
-		if (!stored) return null;
-
-		let accountId = stored.accountId;
-		let displayName = stored.displayName;
-		let accessToken = decryptToken(stored.encryptedAccessToken);
-		const refreshToken = decryptToken(stored.encryptedRefreshToken);
-
-		if (
-			(forceRefresh || Date.now() + TOKEN_REFRESH_BUFFER_MS >= stored.tokenExpiresAt) &&
-			refreshToken
-		) {
-			let refreshed: EpicTokenResponse;
-			try {
-				refreshed = await refreshEpicAccessToken(refreshToken);
-			} catch (err) {
-				if (err instanceof EpicUnauthorizedError) {
-					await deleteCache(key).catch(() => {});
-					deleteCookie(c, EPIC_SESSION_COOKIE, { path: '/' });
-				}
-				throw err;
-			}
-
-			accountId = refreshed.account_id || accountId;
-			displayName = refreshed.displayName ?? displayName;
-			accessToken = refreshed.access_token;
-			const nextExpires = Date.now() + (refreshed.expires_in || 7200) * 1000;
-			await setCache<EphemeralEpicPayload>(
-				key,
-				{
-					accountId,
-					displayName,
-					encryptedAccessToken: encryptToken(refreshed.access_token),
-					encryptedRefreshToken: encryptToken(refreshed.refresh_token || refreshToken),
-					tokenExpiresAt: nextExpires
-				},
-				EPIC_EPHEMERAL_TTL,
-				{ skipL1: true }
-			);
-		}
-
-		return { accountId, displayName, accessToken };
-	})();
-
-	inFlightEphemeralRefresh.set(sessionId, { promise: run, forceRefresh });
-	try {
-		return await run;
-	} finally {
-		if (inFlightEphemeralRefresh.get(sessionId)?.promise === run) {
-			inFlightEphemeralRefresh.delete(sessionId);
-		}
-	}
+	const guest = await readGuestEpicSnapshot(sessionId);
+	if (!guest) return null;
+	return {
+		kind: 'guest',
+		sessionId,
+		accountId: guest.accountId,
+		displayName: guest.displayName,
+		storeGameIds: guest.storeGameIds,
+		friends: guest.friends,
+		friendsSynced: guest.friendsSynced,
+		lastSyncedAt: guest.syncedAt
+	};
 }
 
 function escapeJsString(value: string): string {
@@ -388,11 +374,7 @@ api.use('*', async (c, next) => {
 // ---------------------------------------------------------------------------
 api.post('/auth/discard-guest', async (c) => {
 	deleteCookie(c, STEAM_PROOF_COOKIE, { path: '/' });
-	const sessionId = getCookie(c, EPIC_SESSION_COOKIE);
-	if (sessionId) {
-		await deleteCache(`epic:ephemeral:${sessionId}`);
-		deleteCookie(c, EPIC_SESSION_COOKIE, { path: '/' });
-	}
+	await clearGuestEpicSnapshot(c);
 	return c.json({ discarded: true });
 });
 
@@ -406,9 +388,18 @@ api.all('/auth/*', async (c) => {
 // ---------------------------------------------------------------------------
 api.get('/me', async (c) => {
 	const currentUser = c.get('user');
-	const accounts: { steamId: string | null; epicAccountId: string | null } = {
+	const accounts: {
+		steamId: string | null;
+		epicAccountId: string | null;
+		epicDisplayName: string | null;
+		epicLastSyncedAt: number | null;
+		epicNeedsResync: boolean;
+	} = {
 		steamId: null,
-		epicAccountId: null
+		epicAccountId: null,
+		epicDisplayName: null,
+		epicLastSyncedAt: null,
+		epicNeedsResync: false
 	};
 	let playerSpecs = null;
 
@@ -422,7 +413,12 @@ api.get('/me', async (c) => {
 
 		for (const row of extRows) {
 			if (row.provider === 'steam') accounts.steamId = row.providerAccountId;
-			if (row.provider === 'epic') accounts.epicAccountId = row.providerAccountId;
+			if (row.provider === 'epic') {
+				accounts.epicAccountId = row.providerAccountId;
+				accounts.epicDisplayName = row.displayName ?? null;
+				accounts.epicLastSyncedAt = row.lastSyncedAt ?? null;
+				accounts.epicNeedsResync = row.friendsJson === null;
+			}
 		}
 		if (userRow?.playerSpecsJson) {
 			try {
@@ -437,20 +433,25 @@ api.get('/me', async (c) => {
 	const linkedEpicId = accounts.epicAccountId;
 
 	const proofSteamId = verifySteamProof(getCookie(c, STEAM_PROOF_COOKIE));
-	const epicSessionId = getCookie(c, EPIC_SESSION_COOKIE);
-	const ephEpic = epicSessionId
-		? await getCache<EphemeralEpicPayload>(`epic:ephemeral:${epicSessionId}`, { skipL1: true })
-		: null;
+	const guestEpic = await readGuestEpicSnapshot(getCookie(c, EPIC_SESSION_COOKIE));
 
-	if (!currentUser && ephEpic) {
-		accounts.epicAccountId = ephEpic.accountId;
+	if (!currentUser && guestEpic) {
+		accounts.epicAccountId = guestEpic.accountId;
+		accounts.epicDisplayName = guestEpic.displayName;
+		accounts.epicLastSyncedAt = guestEpic.syncedAt;
+		accounts.epicNeedsResync = !guestEpic.friendsSynced;
 	}
+
+	const guestEpicFresh =
+		guestEpic && Date.now() - guestEpic.syncedAt <= EPIC_GUEST_MIGRATE_MAX_AGE_MS
+			? guestEpic
+			: null;
 
 	const pendingGuest = {
 		steamId: !linkedSteamId ? proofSteamId : null,
 		epic:
-			!linkedEpicId && ephEpic
-				? { accountId: ephEpic.accountId, displayName: ephEpic.displayName }
+			!linkedEpicId && guestEpicFresh
+				? { accountId: guestEpicFresh.accountId, displayName: guestEpicFresh.displayName }
 				: null
 	};
 
@@ -712,42 +713,127 @@ api.get('/steam/search', async (c) => {
 });
 
 // ---------------------------------------------------------------------------
-// Epic Games routes (auto-refresh, Turso cache, no Cloudflare/Python bridge)
+// Epic Games routes (zero-token one-shot sync + immediate session revocation)
 // ---------------------------------------------------------------------------
-const epicExchangeSchema = z.object({
-	authorizationCode: z.string().min(4)
+const epicSyncSchema = z.object({
+	authorizationCode: z
+		.string()
+		.trim()
+		.regex(/^[a-f0-9]{16,64}$/i, 'Invalid Epic authorization code format')
 });
 
-api.post('/epic/auth/token-exchange', async (c) => {
-	const parsed = epicExchangeSchema.safeParse(await c.req.json().catch(() => null));
+async function handleEpicSync(c: Context<ApiEnv>) {
+	const contentType = c.req.header('content-type') ?? '';
+	if (!contentType.toLowerCase().includes('application/json')) {
+		return c.json({ error: 'Content-Type must be application/json' }, 415);
+	}
+
+	const parsed = epicSyncSchema.safeParse(await c.req.json().catch(() => null));
 	if (!parsed.success) return c.json({ error: 'Missing or invalid authorizationCode' }, 400);
 
 	try {
 		const tokens: EpicTokenResponse = await exchangeEpicAuthCode(parsed.data.authorizationCode);
 		const userId = c.get('userId');
 
+		// Phase 1A (authenticated): fetch Epic data and immediately revoke the transient token
+		// BEFORE performing any database writes so the live token window stays minimal.
+		let libraryResult: Awaited<ReturnType<typeof fetchEpicLibraryRecords>>;
+		let friendsResult: { ok: true; friends: EpicFriend[] } | { ok: false; friends: EpicFriend[] };
+		let prefetchedBulk: Awaited<ReturnType<typeof fetchEpicCatalogBulkForSync>>;
+
+		try {
+			if (userId) {
+				await assertEpicAccountAvailable(userId, tokens.account_id);
+			}
+
+			[libraryResult, friendsResult] = await Promise.all([
+				fetchEpicLibraryRecords(tokens.access_token),
+				fetchEpicFriends(tokens.access_token, tokens.account_id)
+					.then((friends) => ({ ok: true as const, friends }))
+					.catch((err) => {
+						console.error(
+							'[api/epic/sync] friends fetch failed (library preserved):',
+							err instanceof Error ? err.message : 'unknown error'
+						);
+						return { ok: false as const, friends: [] as EpicFriend[] };
+					})
+			]);
+
+			prefetchedBulk = await fetchEpicCatalogBulkForSync(
+				tokens.access_token,
+				libraryResult.records
+			);
+		} finally {
+			// Actively kill the transient Epic session token before any DB persistence
+			await revokeEpicAccessToken(tokens.access_token);
+		}
+
+		// Phase 1B (zero live token): persist all basic listings + user/guest snapshot
+		const { storeGameIds, listingIds, gamesCount } = await persistEpicBasicListings(
+			libraryResult.records,
+			prefetchedBulk
+		);
+		const syncedAt = Date.now();
+
 		if (userId) {
-			const saved = await saveEpicAccount(userId, tokens);
+			const saved = await saveEpicSnapshot(userId, {
+				accountId: tokens.account_id,
+				displayName: tokens.displayName ?? null,
+				friends: friendsResult.friends,
+				friendsSynced: friendsResult.ok,
+				syncedAt
+			});
+			await replaceUserGamesByProvider(
+				userId,
+				'epic',
+				listingIds.map((listingId) => ({ listingId })),
+				{ preserveExistingOnTruncated: libraryResult.truncated }
+			);
+			await clearGuestEpicSnapshot(c);
+
 			return c.json({
 				success: true,
 				accountId: saved.accountId,
-				displayName: saved.displayName
+				displayName: saved.displayName,
+				gamesCount,
+				friendsCount: saved.friends?.length ?? 0,
+				friendsSynced: friendsResult.ok,
+				lastSyncedAt: syncedAt
 			});
 		}
 
-		// Anonymous visitor without Better Auth session yet — store encrypted in Turso kv_cache
+		// Guest visitor: preserve existing guest friends if friends fetch failed for same account
+		const prevSessionId = getCookie(c, EPIC_SESSION_COOKIE);
+		const prevGuest = await readGuestEpicSnapshot(prevSessionId);
+		const sameGuestAccount = prevGuest?.accountId === tokens.account_id;
+		const finalFriends = friendsResult.ok
+			? friendsResult.friends
+			: sameGuestAccount
+				? (prevGuest?.friends ?? [])
+				: [];
+		const finalFriendsSynced =
+			friendsResult.ok || Boolean(sameGuestAccount && prevGuest?.friendsSynced);
+
+		if (prevSessionId) {
+			await Promise.all([
+				deleteCache(`epic:snapshot:${prevSessionId}`),
+				deleteCache(`epic:ephemeral:${prevSessionId}`)
+			]);
+		}
+
 		const sessionId = randomUUID();
-		const expiresAt = Date.now() + (tokens.expires_in || 7200) * 1000;
-		await setCache<EphemeralEpicPayload>(
-			`epic:ephemeral:${sessionId}`,
+		await setCache<EpicGuestSnapshot>(
+			`epic:snapshot:${sessionId}`,
 			{
 				accountId: tokens.account_id,
-				displayName: tokens.displayName ?? null,
-				encryptedAccessToken: encryptToken(tokens.access_token),
-				encryptedRefreshToken: encryptToken(tokens.refresh_token),
-				tokenExpiresAt: expiresAt
+				displayName:
+					tokens.displayName ?? (sameGuestAccount ? (prevGuest?.displayName ?? null) : null),
+				storeGameIds,
+				friends: finalFriends,
+				friendsSynced: finalFriendsSynced,
+				syncedAt
 			},
-			EPIC_EPHEMERAL_TTL,
+			EPIC_GUEST_SNAPSHOT_TTL,
 			{ skipL1: true }
 		);
 
@@ -756,46 +842,94 @@ api.post('/epic/auth/token-exchange', async (c) => {
 			secure: process.env.NODE_ENV === 'production',
 			sameSite: 'Lax',
 			path: '/',
-			maxAge: EPIC_EPHEMERAL_TTL
+			maxAge: EPIC_GUEST_SNAPSHOT_TTL
 		});
 
 		return c.json({
 			success: true,
 			accountId: tokens.account_id,
-			displayName: tokens.displayName ?? null
+			displayName: tokens.displayName ?? null,
+			gamesCount,
+			friendsCount: finalFriends.length,
+			friendsSynced: friendsResult.ok,
+			lastSyncedAt: syncedAt
 		});
 	} catch (err) {
+		if (err instanceof EpicAuthCodeError) {
+			return c.json({ error: err.message }, 400);
+		}
 		if (err instanceof DuplicateAccountLinkError) {
 			return c.json({ error: err.message }, 409);
 		}
-		console.error('[api/epic/token-exchange] failed:', err);
-		return c.json({ error: 'Failed to connect Epic Games account' }, 500);
+		console.error(
+			'[api/epic/sync] failed:',
+			err instanceof Error ? `${err.name}: ${err.message}` : 'unknown error'
+		);
+		return c.json({ error: 'Failed to sync Epic Games account' }, 500);
 	}
-});
+}
+
+api.post('/epic/sync', (c) => handleEpicSync(c));
 
 api.post('/epic/auth/migrate', async (c) => {
 	const userId = c.get('userId');
 	const sessionId = getCookie(c, EPIC_SESSION_COOKIE);
 	if (!userId || !sessionId) return c.json({ migrated: false });
 
-	const key = `epic:ephemeral:${sessionId}`;
-	const stored = await getCache<EphemeralEpicPayload>(key, { skipL1: true });
-	if (!stored) return c.json({ migrated: false });
+	const stored = await readGuestEpicSnapshot(sessionId);
+	if (!stored) {
+		await clearGuestEpicSnapshot(c);
+		return c.json({ migrated: false });
+	}
+
+	if (Date.now() - stored.syncedAt > EPIC_GUEST_MIGRATE_MAX_AGE_MS) {
+		await clearGuestEpicSnapshot(c);
+		return c.json(
+			{
+				error:
+					'Guest Epic sync is too old to link automatically. Please re-sync Epic on your account.'
+			},
+			409
+		);
+	}
 
 	try {
-		await saveEpicAccount(userId, {
-			account_id: stored.accountId,
-			displayName: stored.displayName ?? undefined,
-			access_token: decryptToken(stored.encryptedAccessToken),
-			refresh_token: decryptToken(stored.encryptedRefreshToken),
-			expires_in: Math.max(60, Math.floor((stored.tokenExpiresAt - Date.now()) / 1000))
+		await saveEpicSnapshot(userId, {
+			accountId: stored.accountId,
+			displayName: stored.displayName,
+			friends: stored.friends,
+			friendsSynced: stored.friendsSynced,
+			syncedAt: stored.syncedAt
 		});
-		await deleteCache(key);
-		deleteCookie(c, EPIC_SESSION_COOKIE, { path: '/' });
-		return c.json({ migrated: true, accountId: stored.accountId });
+
+		const cached =
+			stored.storeGameIds.length > 0
+				? await getCachedListings('epic', stored.storeGameIds)
+				: new Map();
+		const listingIds = stored.storeGameIds
+			.map((id) => cached.get(id)?.listingId)
+			.filter((id): id is string => Boolean(id));
+		await replaceUserGamesByProvider(
+			userId,
+			'epic',
+			listingIds.map((listingId) => ({ listingId }))
+		);
+
+		await clearGuestEpicSnapshot(c);
+		return c.json({
+			migrated: true,
+			accountId: stored.accountId,
+			lastSyncedAt: stored.syncedAt
+		});
 	} catch (err) {
-		console.error('[api/epic/migrate] failed', err);
-		return c.json({ migrated: false });
+		if (err instanceof DuplicateAccountLinkError) {
+			return c.json({ error: err.message }, 409);
+		}
+		console.error(
+			'[api/epic/migrate] failed:',
+			err instanceof Error ? `${err.name}: ${err.message}` : 'unknown error'
+		);
+		return c.json({ error: 'Failed to migrate Epic Games snapshot' }, 500);
 	}
 });
 
@@ -804,81 +938,53 @@ api.post('/epic/auth/disconnect', async (c) => {
 	if (userId) {
 		await deleteEpicAccount(userId);
 	}
-	const sessionId = getCookie(c, EPIC_SESSION_COOKIE);
-	if (sessionId) {
-		await deleteCache(`epic:ephemeral:${sessionId}`);
-		deleteCookie(c, EPIC_SESSION_COOKIE, { path: '/' });
-	}
+	await clearGuestEpicSnapshot(c);
 	return c.json({ success: true });
 });
-
-async function withEpicRetry<T>(
-	c: Context<ApiEnv>,
-	fn: (account: {
-		accountId: string;
-		displayName: string | null;
-		accessToken: string;
-	}) => Promise<T>
-): Promise<{
-	account: { accountId: string; displayName: string | null; accessToken: string };
-	data: T;
-} | null> {
-	const account = await resolveEpicCredentials(c);
-	if (!account) return null;
-
-	try {
-		return { account, data: await fn(account) };
-	} catch (err) {
-		if (!(err instanceof EpicUnauthorizedError)) throw err;
-		const refreshed = await resolveEpicCredentials(c, true);
-		if (!refreshed) throw err;
-		return { account: refreshed, data: await fn(refreshed) };
-	}
-}
 
 api.get('/epic/library', async (c) => {
 	const wantsStream = c.req.query('stream') === '1';
 
 	try {
-		const resolved = await withEpicRetry(c, (account) =>
-			fetchEpicLibraryRecords(account.accessToken)
-		);
-		if (!resolved) {
-			return c.json({ error: 'Epic Games account not connected' }, 401);
+		const caller = await resolveCallerEpicSnapshot(c);
+		if (!caller) {
+			return c.json({
+				accountId: null,
+				synced: false,
+				lastSyncedAt: null,
+				gamesCount: 0,
+				games: [] as GameCard[]
+			});
 		}
 
-		const { account, data: records } = resolved;
-		const cachedMap = await getCachedListings(
-			'epic',
-			records.map((r) => r.catalogItemId)
-		);
-		const uncachedCount = records.filter((r) => !cachedMap.has(r.catalogItemId)).length;
-		const userId = c.get('userId');
+		const storeGameIds =
+			caller.kind === 'guest'
+				? caller.storeGameIds
+				: (await getUserLibraryByProvider(caller.userId, 'epic')).map((row) => row.storeGameId);
+
+		const cachedMap = await getCachedListings('epic', storeGameIds);
+		const pendingCount = countPendingEpicPublicEnrichment(storeGameIds, cachedMap);
 
 		const buildPayload = async () => {
-			const { games, listingIds } = await buildEpicGameDetails(account.accessToken, records, {
-				maxNew: EPIC_LIBRARY_MAX_NEW,
+			const games = await loadEpicGamesFromSnapshot(storeGameIds, {
+				maxEnrich: EPIC_LIBRARY_MAX_NEW,
 				cachedMap
 			});
-			if (userId && listingIds.length > 0) {
-				await linkUserGames(
-					userId,
-					listingIds.map((listingId) => ({ listingId }))
-				);
-			}
 			const leanGames = games.map(stripRequirementsRawText);
 			return {
-				accountId: account.accountId,
+				accountId: caller.accountId,
+				synced: true,
+				lastSyncedAt: caller.lastSyncedAt,
 				gamesCount: leanGames.length,
 				games: leanGames
 			};
 		};
 
-		if (wantsStream && uncachedCount > 0) {
+		if (wantsStream && pendingCount > 0) {
 			return ndjsonLibraryStream(
 				{
-					newGames: uncachedCount,
-					batchSize: Math.min(uncachedCount, EPIC_LIBRARY_MAX_NEW)
+					newGames: pendingCount,
+					batchSize: Math.min(pendingCount, EPIC_LIBRARY_MAX_NEW)
 				},
 				buildPayload,
 				'Failed to load Epic library'
@@ -887,9 +993,6 @@ api.get('/epic/library', async (c) => {
 
 		return c.json(await buildPayload());
 	} catch (err) {
-		if (err instanceof EpicUnauthorizedError) {
-			return c.json({ error: 'Epic Games session expired. Please reconnect your account.' }, 401);
-		}
 		console.error('[api/epic/library] failed:', err);
 		return c.json({ error: 'Failed to load Epic library' }, 502);
 	}
@@ -897,16 +1000,21 @@ api.get('/epic/library', async (c) => {
 
 api.get('/epic/friends', async (c) => {
 	try {
-		const resolved = await withEpicRetry(c, (account) =>
-			fetchEpicFriends(account.accessToken, account.accountId)
-		);
-		if (!resolved) {
-			return c.json({ error: 'Epic Games account not connected' }, 401);
+		const caller = await resolveCallerEpicSnapshot(c);
+		if (!caller) {
+			return c.json({
+				accountId: null,
+				synced: false,
+				friendsSynced: false,
+				lastSyncedAt: null,
+				friends: [] as Array<
+					EpicFriend & { qcoopUserId: string | null; qcoopUsername: string | null }
+				>
+			});
 		}
 
-		const { account, data: friends } = resolved;
+		const friends = caller.friends;
 		const ids = friends.map((f) => f.accountId);
-		await setCache(`epic:friends:${account.accountId}`, ids, EPIC_FRIENDS_CACHE_TTL);
 
 		// Cross-reference QCoop registered Epic users in chunked queries
 		const qcoopByEpicId = new Map<string, { userId: string; username: string }>();
@@ -937,7 +1045,10 @@ api.get('/epic/friends', async (c) => {
 		}
 
 		return c.json({
-			accountId: account.accountId,
+			accountId: caller.accountId,
+			synced: true,
+			friendsSynced: caller.friendsSynced,
+			lastSyncedAt: caller.lastSyncedAt,
 			friends: friends.map((f) => ({
 				...f,
 				qcoopUserId: qcoopByEpicId.get(f.accountId)?.userId ?? null,
@@ -945,58 +1056,59 @@ api.get('/epic/friends', async (c) => {
 			}))
 		});
 	} catch (err) {
-		if (err instanceof EpicUnauthorizedError) {
-			return c.json({ error: 'Epic Games session expired. Please reconnect your account.' }, 401);
-		}
 		console.error('[api/epic/friends] failed:', err);
 		return c.json({ error: 'Failed to load Epic friends' }, 502);
 	}
 });
 
-// Returns synced Epic library for a friend who also has a QCoop account
+// Returns synced Epic library for a friend who also has a QCoop account (mutual friendship required)
 api.get('/epic/friend-library/:userId', async (c) => {
 	const friendUserId = c.req.param('userId')?.trim();
 	if (!friendUserId) return c.json({ error: 'userId is required' }, 400);
 
 	try {
-		const resolved = await withEpicRetry(c, async (account) => {
-			const cacheKey = `epic:friends:${account.accountId}`;
-			let friendEpicIds = await getCache<string[]>(cacheKey);
-			if (!friendEpicIds) {
-				const friends = await fetchEpicFriends(account.accessToken, account.accountId);
-				friendEpicIds = friends.map((f) => f.accountId);
-				await setCache(cacheKey, friendEpicIds, EPIC_FRIENDS_CACHE_TTL);
-			}
-			return friendEpicIds;
-		});
-
-		if (!resolved) {
-			return c.json({ error: 'Epic Games account not connected' }, 401);
+		const caller = await resolveCallerEpicSnapshot(c);
+		if (!caller) {
+			return c.json(
+				{ error: 'Sync your Epic Games account first to compare Epic libraries.' },
+				401
+			);
 		}
 
-		await ensureDbSchema();
-		const db = getDb();
-		const targetEpic = await db
-			.select({ providerAccountId: externalAccounts.providerAccountId })
-			.from(externalAccounts)
-			.where(and(eq(externalAccounts.userId, friendUserId), eq(externalAccounts.provider, 'epic')))
-			.get();
-
-		if (!targetEpic || !resolved.data.includes(targetEpic.providerAccountId)) {
+		const target = await getEpicAccountSnapshot(friendUserId);
+		if (!target) {
 			return c.json({ error: 'Forbidden' }, 403);
 		}
 
+		const isSelf = caller.kind === 'user' && caller.userId === friendUserId;
+		if (!isSelf) {
+			const callerListsTarget = caller.friends.some((f) => f.accountId === target.accountId);
+			const targetListsCaller = (target.friends ?? []).some(
+				(f) => f.accountId === caller.accountId
+			);
+			if (!callerListsTarget || !targetListsCaller) {
+				return c.json(
+					{
+						error:
+							'Mutual Epic friendship required. Both accounts must be synced on QuickCoop to share Epic libraries.'
+					},
+					403
+				);
+			}
+		}
+
 		const rows = await getUserLibraryByProvider(friendUserId, 'epic');
-		const games = rows.map((row) => ({
-			appId: hashIdFromString(row.storeGameId),
-			name: row.title
-		}));
+		const games = rows
+			.filter(
+				(row) => row.kind !== 'dlc' && !row.parentListingId && row.providerMeta?.kind !== 'dlc'
+			)
+			.map((row) => ({
+				appId: hashIdFromString(row.storeGameId),
+				name: row.title
+			}));
 
 		return c.json({ userId: friendUserId, games });
 	} catch (err) {
-		if (err instanceof EpicUnauthorizedError) {
-			return c.json({ error: 'Epic Games session expired. Please reconnect your account.' }, 401);
-		}
 		console.error('[api/epic/friend-library] failed:', err);
 		return c.json({ error: 'Failed to load friend Epic library' }, 502);
 	}

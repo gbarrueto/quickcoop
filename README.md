@@ -10,7 +10,7 @@ QuickCoop helps friend groups find co-op and multiplayer games they already own 
 - **Authentication:** Better Auth (anonymous-first sessions + email/password upgrade)
 - **Styling:** Tailwind CSS v4 + `@lucide/svelte`
 - **Testing:** Vitest (with isolated in-memory libSQL)
-- **Deployment:** Vercel (`@sveltejs/adapter-vercel`, Node.js 22.x) + Turso
+- **Deployment:** Vercel (`@sveltejs/adapter-vercel`, Node.js 24.x) + Turso
 
 ## Quick Start
 
@@ -26,20 +26,19 @@ By default `TURSO_DATABASE_URL=file:local.db` bootstraps the SQLite schema autom
 
 See [.env.example](.env.example) for the template:
 
-| Variable                                | Required | Description                                                                                                           |
-| --------------------------------------- | -------- | --------------------------------------------------------------------------------------------------------------------- |
-| `PUBLIC_APP_URL`                        | Yes      | Public origin of the app (e.g. `http://localhost:5173` or `https://quickcoop.me`).                                    |
-| `TURSO_DATABASE_URL`                    | Yes      | libSQL URL (`file:local.db` locally, `libsql://...` on Turso).                                                        |
-| `TURSO_AUTH_TOKEN`                      | Prod     | Turso database auth token (leave empty for local `file:` DB).                                                         |
-| `BETTER_AUTH_SECRET`                    | Yes      | 32-byte random secret used by Better Auth to sign sessions.                                                           |
-| `BETTER_AUTH_URL`                       | Yes      | Base URL for Better Auth callbacks.                                                                                   |
-| `TOKEN_ENCRYPTION_KEY`                  | Yes      | 32-byte AES-256-GCM key (64-char hex or base64, e.g. `openssl rand -base64 32`) for encrypting provider OAuth tokens. |
-| `STEAM_API_KEY`                         | Optional | Steam Web API key for library, friends, and profile lookups.                                                          |
-| `EPIC_CLIENT_ID`                        | Optional | Epic Games Launcher OAuth client ID (defaults to public launcher ID).                                                 |
-| `EPIC_CLIENT_SECRET`                    | Optional | Epic Games Launcher OAuth client secret (defaults to public launcher secret).                                         |
-| `IGDB_CLIENT_ID` / `IGDB_CLIENT_SECRET` | Optional | Twitch/IGDB credentials for optional genre, co-op mode, max players, and rating enrichment.                           |
-| `ITAD_API_KEY`                          | Optional | IsThereAnyDeal API key for optional Steam/Epic price & discount enrichment.                                           |
-| `CURATION_SECRET`                       | Optional | Shared secret header (`x-curation-secret`) for last-resort catalog curation via `POST /api/admin/curate`.             |
+| Variable                                | Required | Description                                                                                               |
+| --------------------------------------- | -------- | --------------------------------------------------------------------------------------------------------- |
+| `PUBLIC_APP_URL`                        | Yes      | Public origin of the app (e.g. `http://localhost:5173` or `https://quickcoop.me`).                        |
+| `TURSO_DATABASE_URL`                    | Yes      | libSQL URL (`file:local.db` locally, `libsql://...` on Turso).                                            |
+| `TURSO_AUTH_TOKEN`                      | Prod     | Turso database auth token (leave empty for local `file:` DB).                                             |
+| `BETTER_AUTH_SECRET`                    | Yes      | 32-byte random secret used by Better Auth to sign sessions.                                               |
+| `BETTER_AUTH_URL`                       | Yes      | Base URL for Better Auth callbacks.                                                                       |
+| `STEAM_API_KEY`                         | Optional | Steam Web API key for library, friends, and profile lookups.                                              |
+| `EPIC_CLIENT_ID`                        | Optional | Epic Games Launcher OAuth client ID (defaults to public launcher ID).                                     |
+| `EPIC_CLIENT_SECRET`                    | Optional | Epic Games Launcher OAuth client secret (defaults to public launcher secret).                             |
+| `IGDB_CLIENT_ID` / `IGDB_CLIENT_SECRET` | Optional | Twitch/IGDB credentials for optional genre, co-op mode, max players, and rating enrichment.               |
+| `ITAD_API_KEY`                          | Optional | IsThereAnyDeal API key for optional Steam/Epic price & discount enrichment.                               |
+| `CURATION_SECRET`                       | Optional | Shared secret header (`x-curation-secret`) for last-resort catalog curation via `POST /api/admin/curate`. |
 
 ## Scripts
 
@@ -62,7 +61,7 @@ See [.env.example](.env.example) for the template:
 
 1. Create a Turso database (`turso db create quickcoop`) and generate an auth token (`turso db tokens create quickcoop`).
 2. Push the schema with `pnpm db:push` (or rely on automatic `ensureDbSchema()` bootstrap on first cold start).
-3. Deploy the repository on Vercel (uses `@sveltejs/adapter-vercel` with `nodejs22.x` runtime) and configure `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN`, `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`, `PUBLIC_APP_URL`, `TOKEN_ENCRYPTION_KEY`, and `STEAM_API_KEY` in Vercel Environment Variables.
+3. Deploy the repository on Vercel (uses `@sveltejs/adapter-vercel` with `nodejs24.x` runtime) and configure `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN`, `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`, `PUBLIC_APP_URL`, and `STEAM_API_KEY` in Vercel Environment Variables.
 
 ## Folder Structure
 
@@ -83,13 +82,12 @@ quickcoop/
 │   │   ├── stores/               # Svelte 5 rune session store
 │   │   └── server/
 │   │       ├── api/index.ts      # Unified Hono API router (/api/*)
-│   │       ├── auth.ts           # Better Auth server config + anonymous account migration
-│   │       ├── crypto.ts         # AES-256-GCM provider token encryption
+│   │       ├── auth.ts           # Better Auth server config
 │   │       ├── db/               # Turso client, Drizzle schema, catalog upsert & kv_cache
-│   │       └── providers/        # Steam, Epic, Game Pass, and IGDB/ITAD enrichment adapters
+│   │       └── providers/        # Steam, Epic (zero-token sync), Game Pass, and IGDB/ITAD adapters
 │   └── routes/
 │       └── api/[...paths]/       # SvelteKit catch-all delegating /api/* to Hono
-├── tests/                        # Vitest suite (crypto, matching, specs, recommendations, DB & API)
+├── tests/                        # Vitest suite (matching, specs, recommendations, DB & API)
 ├── drizzle.config.ts
 ├── svelte.config.js
 └── vite.config.ts

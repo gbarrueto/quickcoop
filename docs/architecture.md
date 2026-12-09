@@ -81,14 +81,14 @@ All routes are served under `/api` via [`src/lib/server/api/index.ts`](../src/li
 
 ### Epic Games
 
-| Method | Path                               | Protection       | Description                                                                                                                  |
-| ------ | ---------------------------------- | ---------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| `POST` | `/api/epic/auth/token-exchange`    | Optional session | Exchanges an Epic `authorizationCode` for tokens, encrypting and storing in `external_accounts` (or ephemeral `kv_cache`).   |
-| `POST` | `/api/epic/auth/migrate`           | Session + cookie | Migrates an ephemeral `qcoop_epic_session` into `external_accounts`.                                                         |
-| `POST` | `/api/epic/auth/disconnect`        | Optional session | Deletes stored Epic account and/or ephemeral session cookie.                                                                 |
-| `GET`  | `/api/epic/library`                | Epic credentials | Fetches & enriches Epic library (with automatic token refresh), links `user_games`, and returns base games with nested DLCs. |
-| `GET`  | `/api/epic/friends`                | Epic credentials | Fetches Epic friends and cross-references `qcoopUserId` / `qcoopUsername` for friends on QuickCoop.                          |
-| `GET`  | `/api/epic/friend-library/:userId` | Public           | Returns the synced Epic library of another QuickCoop user for shared-game comparison.                                        |
+| Method | Path                               | Protection       | Description                                                                                                                                             |
+| ------ | ---------------------------------- | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `POST` | `/api/epic/sync`                   | Optional session | Exchanges an Epic `authorizationCode` in memory, fetches library + friends, revokes the token immediately (`sessions/kill`), and persists the snapshot. |
+| `POST` | `/api/epic/auth/migrate`           | Session + cookie | Migrates a recent (`<= 60m`) guest `epic:snapshot:*` into `external_accounts` + `user_games` without storing tokens.                                    |
+| `POST` | `/api/epic/auth/disconnect`        | Optional session | Deletes stored Epic account snapshot, `user_games`, and/or guest snapshot cookie.                                                                       |
+| `GET`  | `/api/epic/library`                | Optional session | Reads the user's or guest's synced Epic snapshot, enriches up to 35 pending games via public endpoints (no user token), and returns base games + DLCs.  |
+| `GET`  | `/api/epic/friends`                | Optional session | Reads synced Epic friends from `friends_json` (or guest snapshot) and cross-references `qcoopUserId` / `qcoopUsername` for friends on QuickCoop.        |
+| `GET`  | `/api/epic/friend-library/:userId` | Mutual Epic sync | Returns the synced Epic base-game library of a friend when both accounts have mutual Epic friendship in their snapshots (`403` otherwise).              |
 
 ### Discovery, Recommendations & Curation
 

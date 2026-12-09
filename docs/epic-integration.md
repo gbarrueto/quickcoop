@@ -23,7 +23,7 @@ Epic Games does not provide a public third-party OAuth app registration program 
    ```
    Epic responds with JSON containing `{ "authorizationCode": "..." }`.
 2. **Code delivery to QuickCoop:** Either automatically via the Chrome MV3 extension in `addon/` (see §2) or via manual paste in the UI.
-3. **Server-side token exchange (`POST /api/epic/auth/token-exchange`):**
+3. **Server-side one-shot sync (`POST /api/epic/sync`):**
    ```text
    POST https://account-public-service-prod03.ol.epicgames.com/account/api/oauth/token
    Authorization: Basic <base64(client_id:client_secret)>
@@ -31,7 +31,7 @@ Epic Games does not provide a public third-party OAuth app registration program 
 
    grant_type=authorization_code&code=<authorizationCode>&token_type=eg1
    ```
-   Returns `access_token`, `refresh_token`, `expires_in`, `expires_at`, `account_id`, and `displayName`.
+   Returns a transient `access_token`, `account_id`, and `displayName` held strictly in memory for the duration of the sync request.
 
 ---
 
@@ -42,18 +42,24 @@ Browser security prevents QuickCoop's web page from reading the cross-origin JSO
 1. **`addon/content-app.js`** runs on `https://quickcoop.me/*` at `document_start`, announcing readiness to the page via `window.postMessage({ type: "epic-ext-ready" })`.
 2. **`addon/content-epic.js`** runs on `https://www.epicgames.com/id/api/redirect*` at `document_end`, parses `document.body.innerText` as JSON, extracts `authorizationCode`, and sends `{ type: "epic-auth-code", code }` to the extension service worker.
 3. **`addon/background.js`** receives `epic-auth-code` and forwards it via `chrome.tabs.sendMessage` to open QuickCoop tabs.
-4. **`addon/content-app.js`** relays `{ type: "epic-auth-code", code }` into the QuickCoop window via `window.postMessage`, where the app posts the code to `POST /api/epic/auth/token-exchange` and closes the Epic popup.
+4. **`addon/content-app.js`** relays `{ type: "epic-auth-code", code }` into the QuickCoop window via `window.postMessage`, where the app posts the code to `POST /api/epic/sync` and closes the Epic popup.
 
-Because the extension only transfers the short-lived `authorizationCode`, OAuth secrets and access/refresh tokens stay strictly server-side.
+Because the extension only transfers the short-lived `authorizationCode`, OAuth secrets and transient access tokens never leave the server.
 
 ---
 
-## 3. Token Encryption & Automatic Refresh
+## 3. Zero-Token Policy & Immediate Session Revocation
 
-- **Encryption at rest:** Both `access_token` and `refresh_token` are encrypted with **AES-256-GCM** (`src/lib/server/crypto.ts`, wire format `base64(12B IV || 16B authTag || ciphertext)`) using `TOKEN_ENCRYPTION_KEY`.
-- **Authenticated users (including Better Auth anonymous sessions):** Encrypted tokens are stored in `external_accounts` (unique per `(provider, provider_account_id)` and `(user_id, provider)`). Attempting to link an Epic account already owned by another QuickCoop user throws `DuplicateAccountLinkError` (`409 Conflict`).
-- **Pre-session visitors:** If a visitor connects Epic before a Better Auth session exists, encrypted tokens are stored in Turso `kv_cache` under `epic:ephemeral:<uuid>` (30-day TTL) referenced by the `httpOnly` cookie `qcoop_epic_session`. Once the user has a Better Auth session, `POST /api/epic/auth/migrate` promotes the ephemeral record into `external_accounts` and clears the cookie.
-- **Proactive refresh:** Both `resolveValidEpicAccount()` and the ephemeral resolver check `tokenExpiresAt <= Date.now() + 5 minutes` (`TOKEN_REFRESH_BUFFER_MS`) and automatically call `POST /account/api/oauth/token` with `grant_type=refresh_token&token_type=eg1`, persisting the rotated encrypted tokens before making downstream Epic calls.
+QuickCoop never stores Epic OAuth `access_token` or `refresh_token` values anywhere (not in `external_accounts`, `kv_cache`, cookies, or `localStorage`):
+
+- **Transient in-memory use + active revocation:** During `POST /api/epic/sync`, the `access_token` is used solely to read the user's owned library records, `catalog/bulk` base metadata/DLC relations, and friends list. In a `finally` block (even on partial errors), QuickCoop actively kills the temporary session via:
+  ```text
+  DELETE https://account-public-service-prod03.ol.epicgames.com/account/api/oauth/sessions/kill/{access_token}
+  Authorization: Bearer {access_token}
+  ```
+- **Authenticated users:** Snapshot metadata (`provider_account_id`, `display_name`, `friends_json`, `last_synced_at`) is saved to `external_accounts` with all legacy token columns explicitly cleared to `NULL`, and every owned Epic listing is linked in `user_games`. Linking an Epic account already owned by another QuickCoop user throws `DuplicateAccountLinkError` (`409 Conflict`).
+- **Guest visitors:** A token-free `EpicGuestSnapshot` (`{ accountId, displayName, storeGameIds, friends, friendsSynced, syncedAt }`) is stored in Turso `kv_cache` under `epic:snapshot:<uuid>` (30-day TTL) referenced by the `httpOnly` cookie `qcoop_epic_session`. When the visitor signs up and confirms linking, `POST /api/epic/auth/migrate` promotes the snapshot into `external_accounts` and `user_games` without ever touching tokens.
+- **Re-syncing:** Users refresh their Epic library and friends anytime by clicking **Re-sync Epic** in `EpicConnectDialog`.
 
 ---
 
@@ -65,23 +71,20 @@ QuickCoop v2 drops `store.epicgames.com/graphql` and all Python bridges complete
 
 ---
 
-## 5. v2 Metadata & Library Pipeline
+## 5. v2 Two-Phase Metadata & Library Pipeline
 
-When `GET /api/epic/library` runs (`buildEpicGameDetails` in `src/lib/server/providers/epic.ts`):
+1. **Phase 1 — Authenticated Sync (`POST /api/epic/sync`, transient token revoked in `finally`):**
+   - `GET library-service.live.use1a.on.epicgames.com/library/api/public/items?includeMetadata=true&platform=Windows` (up to 25 cursor pages, filtering `namespace !== 'ue'`).
+   - `GET catalog-public-service-prod06.ol.epicgames.com/catalog/api/shared/bulk/items` in chunks of 50 for ALL uncached items (extracting authoritative titles, keyImages, and `mainGameItem` DLC parent IDs).
+   - Persists basic `game_listings` for **every** owned item (flagged `publicEnriched: false`) and replaces the user's Epic `user_games` snapshot (or guest `kv_cache` snapshot).
+   - Fetches friends + display names in parallel (partial failure tolerant: library sync still succeeds if friends fail).
+2. **Phase 2 — Public Zero-Token Enrichment (`GET /api/epic/library`, no user token):**
+   - Reads the user's or guest's synced `storeGameIds`, enriches up to 35 pending base games per request via public `store-content.ak.epicgames.com` (`productmapping` + `/products/{slug}`) and optional IGDB/ITAD adapters, marks `publicEnriched: true`, and nests owned DLCs under their parent base game.
 
-| Step                     | Endpoint                                                                                                                                     | Auth   | Purpose                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------- | ------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1. Owned Library         | `GET library-service.live.use1a.on.epicgames.com/library/api/public/items?includeMetadata=true&platform=Windows`                             | Bearer | Cursor-paginated (up to 25 pages) list of `{ namespace, catalogItemId, appName }`. Filters out Unreal Engine (`namespace === 'ue'`) and deduplicates by `catalogItemId`.                                                                                                                                                                                                                                                               |
-| 2. DB Cache Lookup       | Turso `game_listings` + `games`                                                                                                              | —      | Only uncached `catalogItemId`s proceed to network enrichment.                                                                                                                                                                                                                                                                                                                                                                          |
-| 3. Catalog Bulk Items    | `GET catalog-public-service-prod06.ol.epicgames.com/catalog/api/shared/bulk/items?includeDLCDetails=true&includeMainGameDetails=true&id=...` | Bearer | Cross-namespace batches of **50 IDs** per call. Provides authoritative `title`, `description`, `keyImages`, and `mainGameItem` (items with `mainGameItem` are classified as `kind: 'dlc'`).                                                                                                                                                                                                                                            |
-| 4. Namespace → Slug Map  | `GET store-content.ak.epicgames.com/api/content/productmapping`                                                                              | None   | Maps each unique `namespace` to a store `slug`. Cached in Turso `kv_cache` (`epic:product_mapping`, 24h TTL with a 6h refresh guard when unknown namespaces appear).                                                                                                                                                                                                                                                                   |
-| 5. Store-Content Product | `GET store-content.ak.epicgames.com/api/en-US/content/products/{slug}`                                                                       | None   | Fetched per unique slug (concurrency limit: **6**). Extracts from `pages[type="productHome"]`: cover art (`hero.portraitBackgroundImageUrl`, `about.image.src`, `hero.backgroundImageUrl`), descriptions (`about.shortDescription` / `about.description`), `meta.tags`, and structured Windows/PC system requirements (`requirements.systems[].details` parsed into `os`, `processor`, `memoryGb`, `graphics`, `vramGb`, `storageGb`). |
-| 6. Persist & Group DLCs  | Turso `upsertListings('epic', ...)`                                                                                                          | —      | Upserts base games before DLCs, merges canonical `games` rows by normalized title across Steam/Epic, and nests owned DLCs under their parent base game card.                                                                                                                                                                                                                                                                           |
+### Epic Friends & Mutual Library Authorization
 
-### Epic Friends & QCoop Cross-Referencing
-
-- `GET /api/epic/friends` queries `friends-public-service-prod.ol.epicgames.com/friends/api/public/friends/{accountId}` and resolves display names in batches of 100 via `account-public-service-prod03.ol.epicgames.com/account/api/public/account?accountId=...`.
-- Because Epic does not allow reading another user's private library directly, QuickCoop cross-references friend `accountId`s against `external_accounts` in Turso. Friends who also use QuickCoop expose `qcoopUserId`, enabling shared library comparison via `GET /api/epic/friend-library/:userId`.
+- `GET /api/epic/friends` reads the caller's persisted `friends_json` (or guest snapshot) and cross-references `accountId`s against `external_accounts` in Turso to surface `qcoopUserId`.
+- `GET /api/epic/friend-library/:userId` enforces **mutual friendship**: the caller's synced friends list must include the target's Epic `accountId` **and** the target's synced friends list must include the caller's Epic `accountId` (`403 Forbidden` otherwise).
 
 ---
 
