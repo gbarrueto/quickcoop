@@ -21,7 +21,6 @@ supabase/
 .venv/
 .agents/
 .claude/
-.github/
 .DS_Store
 
 .vercel
