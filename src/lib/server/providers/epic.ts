@@ -2,7 +2,6 @@ import { and, eq } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { hashIdFromString } from '$lib/domain/matching';
 import type { GameCard, GameDlc, ParsedRequirements } from '$lib/types';
-import { decryptToken, encryptToken } from '../crypto';
 import {
 	deleteUserGamesByProvider,
 	getCachedListings,
@@ -19,6 +18,8 @@ import { mapWithConcurrency, parseCapacityGb } from './utils';
 
 const EPIC_TOKEN_URL =
 	'https://account-public-service-prod03.ol.epicgames.com/account/api/oauth/token';
+const EPIC_SESSION_KILL_BASE =
+	'https://account-public-service-prod03.ol.epicgames.com/account/api/oauth/sessions/kill';
 const EPIC_ACCOUNT_URL =
 	'https://account-public-service-prod03.ol.epicgames.com/account/api/public/account';
 const EPIC_FRIENDS_BASE =
@@ -38,8 +39,8 @@ const EPIC_USER_AGENT =
 const PRODUCT_MAPPING_CACHE_KEY = 'epic:product_mapping';
 const PRODUCT_MAPPING_TTL_SECONDS = 24 * 60 * 60;
 const PRODUCT_MAPPING_REFRESH_GUARD_MS = 6 * 60 * 60 * 1000;
-const TOKEN_REFRESH_BUFFER_MS = 5 * 60 * 1000;
 const FETCH_TIMEOUT_MS = 10_000;
+const REVOKE_TIMEOUT_MS = 5_000;
 
 export class DuplicateAccountLinkError extends Error {
 	constructor(message = 'This Epic Games account is already linked to another user.') {
@@ -48,40 +49,36 @@ export class DuplicateAccountLinkError extends Error {
 	}
 }
 
-export class EpicUnauthorizedError extends Error {
-	constructor(message = 'Epic API returned 401 Unauthorized') {
+export class EpicAuthCodeError extends Error {
+	constructor(
+		message = 'Authorization code is invalid, expired, or already used. Please try again.'
+	) {
 		super(message);
-		this.name = 'EpicUnauthorizedError';
+		this.name = 'EpicAuthCodeError';
 	}
 }
 
-const inFlightAccountRefresh = new Map<
-	string,
-	{ promise: Promise<ResolvedEpicAccount | null>; forceRefresh: boolean }
->();
-
 export type EpicTokenResponse = {
 	access_token: string;
-	refresh_token: string;
-	expires_in: number;
+	refresh_token?: string;
+	expires_in?: number;
 	expires_at?: string;
 	account_id: string;
 	displayName?: string;
 };
 
-export type ResolvedEpicAccount = {
+export type EpicFriend = {
+	accountId: string;
+	displayName: string;
+};
+
+export type EpicAccountSnapshot = {
 	id: string;
 	userId: string;
 	accountId: string;
 	displayName: string | null;
-	accessToken: string;
-	refreshToken: string;
-	tokenExpiresAt: number;
-};
-
-export type EpicFriend = {
-	accountId: string;
-	displayName: string;
+	friends: EpicFriend[] | null;
+	lastSyncedAt: number | null;
 };
 
 export type EpicLibraryRecord = {
@@ -167,8 +164,33 @@ function isUniqueConstraintError(err: unknown): boolean {
 	return /unique constraint|ext_accounts_provider_id_uidx/i.test(msg);
 }
 
+export function parseEpicFriendsJson(raw: string | null | undefined): EpicFriend[] | null {
+	if (!raw) return null;
+	try {
+		const parsed = JSON.parse(raw) as unknown;
+		if (!Array.isArray(parsed)) return null;
+		return parsed
+			.filter((entry): entry is { accountId: string; displayName?: string } =>
+				Boolean(
+					entry &&
+					typeof entry === 'object' &&
+					typeof (entry as { accountId?: unknown }).accountId === 'string'
+				)
+			)
+			.map((entry) => ({
+				accountId: entry.accountId,
+				displayName:
+					typeof entry.displayName === 'string' && entry.displayName.trim()
+						? entry.displayName.trim()
+						: entry.accountId
+			}));
+	} catch {
+		return null;
+	}
+}
+
 // ---------------------------------------------------------------------------
-// OAuth Token Exchange, Refresh & Account Persistence
+// Transient OAuth Exchange, Active Revocation & Zero-Token Snapshot Persistence
 // ---------------------------------------------------------------------------
 
 export async function exchangeEpicAuthCode(code: string): Promise<EpicTokenResponse> {
@@ -192,71 +214,106 @@ export async function exchangeEpicAuthCode(code: string): Promise<EpicTokenRespo
 	if (!res.ok) {
 		const text = await res.text().catch(() => '');
 		console.error(`[epic] auth code exchange failed (${res.status}):`, text.slice(0, 500));
+		if (res.status === 400 || res.status === 401) {
+			throw new EpicAuthCodeError();
+		}
 		throw new Error(`Epic auth code exchange failed (${res.status})`);
 	}
 
 	return (await res.json()) as EpicTokenResponse;
 }
 
-export async function refreshEpicAccessToken(refreshToken: string): Promise<EpicTokenResponse> {
-	const body = new URLSearchParams({
-		grant_type: 'refresh_token',
-		refresh_token: refreshToken,
-		token_type: 'eg1'
-	});
-
-	const res = await fetch(EPIC_TOKEN_URL, {
-		method: 'POST',
-		headers: {
-			Authorization: getEpicBasicAuth(),
-			'Content-Type': 'application/x-www-form-urlencoded',
-			'User-Agent': EPIC_USER_AGENT
-		},
-		body: body.toString(),
-		signal: AbortSignal.timeout(FETCH_TIMEOUT_MS)
-	});
-
-	if (!res.ok) {
-		const text = await res.text().catch(() => '');
-		console.error(`[epic] token refresh failed (${res.status}):`, text.slice(0, 500));
-		if (res.status === 400 || res.status === 401) {
-			throw new EpicUnauthorizedError('Epic refresh token is invalid or expired');
+/**
+ * Actively kills the single transient Epic OAuth session token after sync
+ * completes (without touching the user's own Epic Games Launcher sessions).
+ * Never throws so revocation errors cannot mask sync results.
+ */
+export async function revokeEpicAccessToken(accessToken: string): Promise<void> {
+	if (!accessToken) return;
+	try {
+		const res = await fetch(`${EPIC_SESSION_KILL_BASE}/${encodeURIComponent(accessToken)}`, {
+			method: 'DELETE',
+			headers: {
+				Authorization: `Bearer ${accessToken}`,
+				'User-Agent': EPIC_USER_AGENT
+			},
+			signal: AbortSignal.timeout(REVOKE_TIMEOUT_MS)
+		});
+		if (!res.ok && res.status !== 204) {
+			console.warn(`[epic] session kill returned status ${res.status}`);
 		}
-		throw new Error(`Epic token refresh failed (${res.status})`);
+	} catch (err) {
+		console.warn(
+			'[epic] session kill failed:',
+			err instanceof Error ? err.message : 'unknown error'
+		);
 	}
-
-	return (await res.json()) as EpicTokenResponse;
 }
 
-export async function saveEpicAccount(
-	userId: string,
-	tokens: EpicTokenResponse
-): Promise<ResolvedEpicAccount> {
+export async function assertEpicAccountAvailable(userId: string, accountId: string): Promise<void> {
 	await ensureDbSchema();
 	const db = getDb();
-	const now = Date.now();
-	const expiresAt = tokens.expires_at
-		? Date.parse(tokens.expires_at) || now + (tokens.expires_in || 7200) * 1000
-		: now + (tokens.expires_in || 7200) * 1000;
-
-	const existingByProvider = await db
-		.select()
+	const existing = await db
+		.select({ userId: externalAccounts.userId })
 		.from(externalAccounts)
 		.where(
-			and(
-				eq(externalAccounts.provider, 'epic'),
-				eq(externalAccounts.providerAccountId, tokens.account_id)
-			)
+			and(eq(externalAccounts.provider, 'epic'), eq(externalAccounts.providerAccountId, accountId))
 		)
 		.get();
+
+	if (existing && existing.userId !== userId) {
+		throw new DuplicateAccountLinkError();
+	}
+}
+
+/**
+ * Persists a zero-token Epic account snapshot (metadata + synced friends list).
+ * Token columns are explicitly cleared to NULL on every write.
+ */
+export async function saveEpicSnapshot(
+	userId: string,
+	input: {
+		accountId: string;
+		displayName: string | null;
+		friends: EpicFriend[];
+		friendsSynced: boolean;
+		syncedAt?: number;
+	}
+): Promise<EpicAccountSnapshot> {
+	await ensureDbSchema();
+	const db = getDb();
+	const now = input.syncedAt ?? Date.now();
+
+	const [existingByProvider, existingForUser] = await Promise.all([
+		db
+			.select()
+			.from(externalAccounts)
+			.where(
+				and(
+					eq(externalAccounts.provider, 'epic'),
+					eq(externalAccounts.providerAccountId, input.accountId)
+				)
+			)
+			.get(),
+		db
+			.select()
+			.from(externalAccounts)
+			.where(and(eq(externalAccounts.userId, userId), eq(externalAccounts.provider, 'epic')))
+			.get()
+	]);
 
 	if (existingByProvider && existingByProvider.userId !== userId) {
 		throw new DuplicateAccountLinkError();
 	}
 
-	const encryptedAccessToken = encryptToken(tokens.access_token);
-	const encryptedRefreshToken = encryptToken(tokens.refresh_token);
-	const id = existingByProvider?.id ?? randomUUID();
+	const sameEpicAccount = existingForUser?.providerAccountId === input.accountId;
+	const nextFriendsJson = input.friendsSynced
+		? JSON.stringify(input.friends)
+		: sameEpicAccount
+			? (existingForUser?.friendsJson ?? null)
+			: null;
+
+	const id = existingByProvider?.id ?? existingForUser?.id ?? randomUUID();
 
 	try {
 		await db
@@ -265,22 +322,26 @@ export async function saveEpicAccount(
 				id,
 				userId,
 				provider: 'epic',
-				providerAccountId: tokens.account_id,
-				displayName: tokens.displayName ?? null,
-				encryptedAccessToken,
-				encryptedRefreshToken,
-				tokenExpiresAt: expiresAt,
+				providerAccountId: input.accountId,
+				displayName:
+					input.displayName ?? (sameEpicAccount ? (existingForUser?.displayName ?? null) : null),
+				friendsJson: nextFriendsJson,
+				encryptedAccessToken: null,
+				encryptedRefreshToken: null,
+				tokenExpiresAt: null,
 				lastSyncedAt: now,
 				createdAt: now
 			})
 			.onConflictDoUpdate({
 				target: [externalAccounts.userId, externalAccounts.provider],
 				set: {
-					providerAccountId: tokens.account_id,
-					displayName: tokens.displayName ?? null,
-					encryptedAccessToken,
-					encryptedRefreshToken,
-					tokenExpiresAt: expiresAt,
+					providerAccountId: input.accountId,
+					displayName:
+						input.displayName ?? (sameEpicAccount ? (existingForUser?.displayName ?? null) : null),
+					friendsJson: nextFriendsJson,
+					encryptedAccessToken: null,
+					encryptedRefreshToken: null,
+					tokenExpiresAt: null,
 					lastSyncedAt: now
 				}
 			});
@@ -294,95 +355,34 @@ export async function saveEpicAccount(
 	return {
 		id,
 		userId,
-		accountId: tokens.account_id,
-		displayName: tokens.displayName ?? null,
-		accessToken: tokens.access_token,
-		refreshToken: tokens.refresh_token,
-		tokenExpiresAt: expiresAt
+		accountId: input.accountId,
+		displayName:
+			input.displayName ?? (sameEpicAccount ? (existingForUser?.displayName ?? null) : null),
+		friends: parseEpicFriendsJson(nextFriendsJson),
+		lastSyncedAt: now
 	};
 }
 
-export async function resolveValidEpicAccount(
-	userId: string,
-	forceRefresh = false
-): Promise<ResolvedEpicAccount | null> {
-	const existingFlight = inFlightAccountRefresh.get(userId);
-	if (existingFlight && (!forceRefresh || existingFlight.forceRefresh)) {
-		return existingFlight.promise;
-	}
+export async function getEpicAccountSnapshot(userId: string): Promise<EpicAccountSnapshot | null> {
+	await ensureDbSchema();
+	const db = getDb();
 
-	const run = (async (): Promise<ResolvedEpicAccount | null> => {
-		await ensureDbSchema();
-		const db = getDb();
+	const row = await db
+		.select()
+		.from(externalAccounts)
+		.where(and(eq(externalAccounts.userId, userId), eq(externalAccounts.provider, 'epic')))
+		.get();
 
-		const row = await db
-			.select()
-			.from(externalAccounts)
-			.where(and(eq(externalAccounts.userId, userId), eq(externalAccounts.provider, 'epic')))
-			.get();
+	if (!row) return null;
 
-		if (!row?.encryptedAccessToken || !row.encryptedRefreshToken) {
-			return null;
-		}
-
-		let accessToken = decryptToken(row.encryptedAccessToken);
-		let refreshToken = decryptToken(row.encryptedRefreshToken);
-		let tokenExpiresAt = row.tokenExpiresAt ?? 0;
-		let displayName = row.displayName;
-
-		if (forceRefresh || tokenExpiresAt <= Date.now() + TOKEN_REFRESH_BUFFER_MS) {
-			let refreshed: EpicTokenResponse;
-			try {
-				refreshed = await refreshEpicAccessToken(refreshToken);
-			} catch (err) {
-				if (err instanceof EpicUnauthorizedError) {
-					await db
-						.delete(externalAccounts)
-						.where(and(eq(externalAccounts.userId, userId), eq(externalAccounts.provider, 'epic')))
-						.catch((delErr) => console.error('[epic] failed to delete stale account row:', delErr));
-				}
-				throw err;
-			}
-
-			const now = Date.now();
-			accessToken = refreshed.access_token;
-			refreshToken = refreshed.refresh_token || refreshToken;
-			tokenExpiresAt = refreshed.expires_at
-				? Date.parse(refreshed.expires_at) || now + (refreshed.expires_in || 7200) * 1000
-				: now + (refreshed.expires_in || 7200) * 1000;
-			displayName = refreshed.displayName ?? displayName;
-
-			await db
-				.update(externalAccounts)
-				.set({
-					displayName,
-					encryptedAccessToken: encryptToken(accessToken),
-					encryptedRefreshToken: encryptToken(refreshToken),
-					tokenExpiresAt,
-					lastSyncedAt: now
-				})
-				.where(eq(externalAccounts.id, row.id));
-		}
-
-		return {
-			id: row.id,
-			userId: row.userId,
-			accountId: row.providerAccountId,
-			displayName,
-			accessToken,
-			refreshToken,
-			tokenExpiresAt
-		};
-	})();
-
-	inFlightAccountRefresh.set(userId, { promise: run, forceRefresh });
-	try {
-		return await run;
-	} finally {
-		if (inFlightAccountRefresh.get(userId)?.promise === run) {
-			inFlightAccountRefresh.delete(userId);
-		}
-	}
+	return {
+		id: row.id,
+		userId: row.userId,
+		accountId: row.providerAccountId,
+		displayName: row.displayName ?? null,
+		friends: parseEpicFriendsJson(row.friendsJson),
+		lastSyncedAt: row.lastSyncedAt ?? null
+	};
 }
 
 export async function deleteEpicAccount(userId: string): Promise<void> {
@@ -395,7 +395,7 @@ export async function deleteEpicAccount(userId: string): Promise<void> {
 }
 
 // ---------------------------------------------------------------------------
-// Friends & Library Fetching
+// Phase 1 (Authenticated, Transient): Friends, Library & Catalog Bulk Items
 // ---------------------------------------------------------------------------
 
 export async function fetchEpicFriends(
@@ -410,9 +410,6 @@ export async function fetchEpicFriends(
 		},
 		signal: AbortSignal.timeout(FETCH_TIMEOUT_MS)
 	});
-	if (res.status === 401) {
-		throw new EpicUnauthorizedError();
-	}
 	if (!res.ok) {
 		throw new Error(`Epic friends request failed (${res.status})`);
 	}
@@ -456,12 +453,16 @@ export async function fetchEpicFriends(
 		.toSorted((a, b) => a.displayName.localeCompare(b.displayName));
 }
 
-export async function fetchEpicLibraryRecords(accessToken: string): Promise<EpicLibraryRecord[]> {
+export async function fetchEpicLibraryRecords(
+	accessToken: string
+): Promise<{ records: EpicLibraryRecord[]; truncated: boolean }> {
 	const records: EpicLibraryRecord[] = [];
 	const seenIds = new Set<string>();
 	let cursor: string | undefined;
+	let truncated = false;
+	const maxPages = 50;
 
-	for (let page = 0; page < 25; page += 1) {
+	for (let page = 0; page < maxPages; page += 1) {
 		const url = new URL(EPIC_LIBRARY_URL);
 		url.searchParams.set('includeMetadata', 'true');
 		url.searchParams.set('platform', 'Windows');
@@ -474,9 +475,6 @@ export async function fetchEpicLibraryRecords(accessToken: string): Promise<Epic
 			},
 			signal: AbortSignal.timeout(FETCH_TIMEOUT_MS)
 		});
-		if (res.status === 401) {
-			throw new EpicUnauthorizedError();
-		}
 		if (!res.ok) {
 			throw new Error(`Epic library fetch failed (${res.status})`);
 		}
@@ -495,59 +493,45 @@ export async function fetchEpicLibraryRecords(accessToken: string): Promise<Epic
 
 		const next = data.responseMetadata?.nextCursor;
 		if (!next || next === cursor) break;
+		if (page === maxPages - 1) {
+			truncated = true;
+			break;
+		}
 		cursor = next;
 	}
 
-	return records;
+	return { records, truncated };
 }
 
-// ---------------------------------------------------------------------------
-// Catalog Bulk Metadata, Product Mapping & Store-Content Enrichment
-// ---------------------------------------------------------------------------
-
-async function getProductMapping(missingNamespaces: string[]): Promise<Record<string, string>> {
-	const cached = await getCache<{ mapping: Record<string, string>; fetchedAt: number }>(
-		PRODUCT_MAPPING_CACHE_KEY
-	);
-
-	const hasUnknownNs = cached && missingNamespaces.some((ns) => Boolean(ns) && !cached.mapping[ns]);
-	const refreshAllowed =
-		!cached || Date.now() - cached.fetchedAt > PRODUCT_MAPPING_REFRESH_GUARD_MS;
-
-	if (cached && (!hasUnknownNs || !refreshAllowed)) {
-		return cached.mapping;
-	}
-
-	try {
-		const res = await fetch(EPIC_PRODUCT_MAPPING_URL, {
-			headers: { 'User-Agent': EPIC_USER_AGENT },
-			signal: AbortSignal.timeout(FETCH_TIMEOUT_MS)
-		});
-		if (!res.ok) return cached?.mapping ?? {};
-
-		const mapping = (await res.json()) as Record<string, string>;
-		await setCache(
-			PRODUCT_MAPPING_CACHE_KEY,
-			{ mapping, fetchedAt: Date.now() },
-			PRODUCT_MAPPING_TTL_SECONDS
-		);
-		return mapping;
-	} catch {
-		return cached?.mapping ?? {};
-	}
-}
-
-async function fetchCatalogBulkItems(
+export async function fetchEpicCatalogBulkForSync(
 	accessToken: string,
-	catalogItemIds: string[]
-): Promise<Map<string, EpicCatalogBulkItem>> {
-	const result = new Map<string, EpicCatalogBulkItem>();
-	const chunks: string[][] = [];
-	for (let i = 0; i < catalogItemIds.length; i += 50) {
-		chunks.push(catalogItemIds.slice(i, i + 50));
+	records: EpicLibraryRecord[]
+): Promise<{
+	cachedMap: Map<string, CachedListing>;
+	bulkItems: Map<string, EpicCatalogBulkItem>;
+	failedBulkIds: Set<string>;
+}> {
+	const allStoreIds = records.map((r) => r.catalogItemId);
+	const cachedMap = await getCachedListings('epic', allStoreIds);
+	const idsToResolve = records
+		.filter((r) => {
+			const cached = cachedMap.get(r.catalogItemId);
+			return !cached || cached.providerMeta?.bulkResolved === false;
+		})
+		.map((r) => r.catalogItemId);
+
+	const bulkItems = new Map<string, EpicCatalogBulkItem>();
+	const failedBulkIds = new Set<string>();
+	if (idsToResolve.length === 0) {
+		return { cachedMap, bulkItems, failedBulkIds };
 	}
 
-	const chunkEntries = await mapWithConcurrency(chunks, 3, async (chunk) => {
+	const chunks: string[][] = [];
+	for (let i = 0; i < idsToResolve.length; i += 50) {
+		chunks.push(idsToResolve.slice(i, i + 50));
+	}
+
+	const chunkResults = await mapWithConcurrency(chunks, 3, async (chunk) => {
 		const params = new URLSearchParams({
 			includeDLCDetails: 'true',
 			includeMainGameDetails: 'true'
@@ -562,7 +546,9 @@ async function fetchCatalogBulkItems(
 				},
 				signal: AbortSignal.timeout(FETCH_TIMEOUT_MS)
 			});
-			if (!res.ok) return [] as Array<[string, EpicCatalogBulkItem]>;
+			if (!res.ok) {
+				return { ok: false as const, chunk, entries: [] as Array<[string, EpicCatalogBulkItem]> };
+			}
 
 			const data = (await res.json()) as
 				| Record<string, EpicCatalogBulkItem>
@@ -577,17 +563,191 @@ async function fetchCatalogBulkItems(
 					if (item) entries.push([item.id ?? key, item]);
 				}
 			}
-			return entries;
+			return { ok: true as const, chunk, entries };
 		} catch {
-			// Non-fatal: continue with remaining chunks
-			return [] as Array<[string, EpicCatalogBulkItem]>;
+			return { ok: false as const, chunk, entries: [] as Array<[string, EpicCatalogBulkItem]> };
 		}
 	});
 
-	for (const [id, item] of chunkEntries.flat()) {
-		result.set(id, item);
+	for (const result of chunkResults) {
+		if (!result.ok) {
+			for (const id of result.chunk) failedBulkIds.add(id);
+			continue;
+		}
+		for (const [id, item] of result.entries) {
+			bulkItems.set(id, item);
+		}
 	}
-	return result;
+
+	return { cachedMap, bulkItems, failedBulkIds };
+}
+
+function extractBasicImages(
+	catalogItem: EpicCatalogBulkItem | undefined,
+	record: EpicLibraryRecord
+): { type: string; url: string }[] {
+	const images: { type: string; url: string }[] = [];
+	const seen = new Set<string>();
+	const add = (type: string, url: string | undefined) => {
+		if (!url || seen.has(url)) return;
+		seen.add(url);
+		images.push({ type, url });
+	};
+
+	for (const img of catalogItem?.keyImages ?? []) {
+		add(img.type || 'keyImage', img.url);
+	}
+	for (const img of record.metadata?.keyImages ?? []) {
+		add(img.type || 'keyImage', img.url);
+	}
+	return images;
+}
+
+/**
+ * Post-revocation persistence step: writes ALL owned catalogItemIds into
+ * `game_listings` (using already-fetched `bulkItems` so no live user token is
+ * needed during DB writes). Items whose bulk chunk failed are marked
+ * `bulkResolved: false` so a subsequent re-sync retries them.
+ */
+export async function persistEpicBasicListings(
+	records: EpicLibraryRecord[],
+	prefetched: {
+		cachedMap: Map<string, CachedListing>;
+		bulkItems: Map<string, EpicCatalogBulkItem>;
+		failedBulkIds: Set<string>;
+	}
+): Promise<{ storeGameIds: string[]; listingIds: string[]; gamesCount: number }> {
+	if (records.length === 0) {
+		return { storeGameIds: [], listingIds: [], gamesCount: 0 };
+	}
+
+	const { cachedMap, bulkItems, failedBulkIds } = prefetched;
+	const allStoreIds = records.map((r) => r.catalogItemId);
+	const recordsToUpsert = records.filter((r) => {
+		const cached = cachedMap.get(r.catalogItemId);
+		return (
+			!cached ||
+			(cached.providerMeta?.bulkResolved === false && !failedBulkIds.has(r.catalogItemId))
+		);
+	});
+
+	let upsertedListingIds = new Map<string, string>();
+	const resolvedKind = new Map<string, 'game' | 'dlc'>();
+
+	if (recordsToUpsert.length > 0) {
+		const inputs: UpsertListingInput[] = recordsToUpsert.map((rec) => {
+			const cached = cachedMap.get(rec.catalogItemId);
+			const catalogItem = bulkItems.get(rec.catalogItemId);
+			const bulkFailed = failedBulkIds.has(rec.catalogItemId);
+			const parentId = catalogItem?.mainGameItem?.id ?? null;
+			const kind: 'game' | 'dlc' = parentId ? 'dlc' : 'game';
+			resolvedKind.set(rec.catalogItemId, kind);
+
+			const title =
+				catalogItem?.title?.trim() || rec.metadata?.title?.trim() || cached?.title || rec.appName;
+			const description =
+				catalogItem?.description?.trim() ||
+				rec.metadata?.description?.trim() ||
+				cached?.description ||
+				null;
+			const images = extractBasicImages(catalogItem, rec);
+			const rawTags = (rec.metadata?.tags ?? []).map((t) =>
+				typeof t === 'string' ? t : (t.name ?? '')
+			);
+			const tags = [...new Set(rawTags.map(toTitleCaseTag).filter(Boolean))];
+			const coopModes = tags.filter((t) => /co-?op|multiplayer|cross-?platform|pvp|split/i.test(t));
+
+			return {
+				storeGameId: rec.catalogItemId,
+				title,
+				description,
+				images,
+				requirements: null,
+				tags,
+				coopModes,
+				rating: null,
+				maxPlayers: null,
+				price: null,
+				providerMeta: {
+					namespace: rec.namespace,
+					epicNamespace: rec.namespace,
+					appName: rec.appName,
+					kind,
+					parentStoreGameId: parentId,
+					bulkResolved: !bulkFailed,
+					publicEnriched: cached?.providerMeta?.publicEnriched ?? false
+				},
+				kind,
+				parentStoreGameId: parentId
+			};
+		});
+
+		upsertedListingIds = await upsertListings('epic', inputs, cachedMap);
+	}
+
+	const listingIds: string[] = [];
+	let gamesCount = 0;
+
+	for (const rec of records) {
+		const cached = cachedMap.get(rec.catalogItemId);
+		const lid = upsertedListingIds.get(rec.catalogItemId) ?? cached?.listingId;
+		if (lid) listingIds.push(lid);
+
+		const nextKind = resolvedKind.get(rec.catalogItemId);
+		const isDlc = nextKind
+			? nextKind === 'dlc'
+			: cached
+				? cached.providerMeta?.kind === 'dlc' || Boolean(cached.parentListingId)
+				: false;
+		if (!isDlc) gamesCount += 1;
+	}
+
+	return { storeGameIds: allStoreIds, listingIds, gamesCount };
+}
+
+// ---------------------------------------------------------------------------
+// Phase 2 (Zero-Token Public Enrichment): Store-Content + IGDB/ITAD
+// ---------------------------------------------------------------------------
+
+async function getProductMapping(
+	missingNamespaces: string[]
+): Promise<{ mapping: Record<string, string>; ok: boolean }> {
+	const cached = await getCache<{ mapping: Record<string, string>; fetchedAt: number }>(
+		PRODUCT_MAPPING_CACHE_KEY
+	);
+
+	const hasUnknownNs = cached && missingNamespaces.some((ns) => Boolean(ns) && !cached.mapping[ns]);
+	const refreshAllowed =
+		!cached || Date.now() - cached.fetchedAt > PRODUCT_MAPPING_REFRESH_GUARD_MS;
+
+	if (cached && (!hasUnknownNs || !refreshAllowed)) {
+		return { mapping: cached.mapping, ok: Object.keys(cached.mapping).length > 0 };
+	}
+
+	try {
+		const res = await fetch(EPIC_PRODUCT_MAPPING_URL, {
+			headers: { 'User-Agent': EPIC_USER_AGENT },
+			signal: AbortSignal.timeout(FETCH_TIMEOUT_MS)
+		});
+		if (!res.ok) {
+			const fallback = cached?.mapping ?? {};
+			return { mapping: fallback, ok: Object.keys(fallback).length > 0 };
+		}
+
+		const mapping = (await res.json()) as Record<string, string>;
+		const ok = Object.keys(mapping).length > 0;
+		if (ok) {
+			await setCache(
+				PRODUCT_MAPPING_CACHE_KEY,
+				{ mapping, fetchedAt: Date.now() },
+				PRODUCT_MAPPING_TTL_SECONDS
+			);
+		}
+		return { mapping, ok };
+	} catch {
+		const fallback = cached?.mapping ?? {};
+		return { mapping: fallback, ok: Object.keys(fallback).length > 0 };
+	}
 }
 
 async function fetchStoreContentProduct(slug: string): Promise<EpicStoreContentProduct | null> {
@@ -643,10 +803,9 @@ function parseEpicRequirements(product: EpicStoreContentProduct | null): ParsedR
 	return Object.keys(req).length > 0 ? req : null;
 }
 
-function extractProductImages(
+function mergeProductImages(
 	product: EpicStoreContentProduct | null,
-	catalogItem: EpicCatalogBulkItem | undefined,
-	record: EpicLibraryRecord
+	existingImages: { type: string; url: string }[]
 ): { type: string; url: string }[] {
 	const images: { type: string; url: string }[] = [];
 	const seen = new Set<string>();
@@ -661,14 +820,31 @@ function extractProductImages(
 	add('header', mainPage?.data?.about?.image?.src);
 	add('hero', mainPage?.data?.hero?.backgroundImageUrl);
 
-	for (const img of catalogItem?.keyImages ?? []) {
-		add(img.type || 'keyImage', img.url);
-	}
-	for (const img of record.metadata?.keyImages ?? []) {
+	for (const img of existingImages) {
 		add(img.type || 'keyImage', img.url);
 	}
 
 	return images;
+}
+
+function isEpicDlc(cached: CachedListing): boolean {
+	return cached.providerMeta?.kind === 'dlc' || Boolean(cached.parentListingId);
+}
+
+function needsPublicEnrichment(cached: CachedListing): boolean {
+	return !isEpicDlc(cached) && cached.providerMeta?.publicEnriched === false;
+}
+
+export function countPendingEpicPublicEnrichment(
+	storeGameIds: string[],
+	cachedMap: Map<string, CachedListing>
+): number {
+	let count = 0;
+	for (const id of storeGameIds) {
+		const cached = cachedMap.get(id);
+		if (cached && needsPublicEnrichment(cached)) count += 1;
+	}
+	return count;
 }
 
 function cachedEpicToGameCard(cached: CachedListing, dlcs: GameDlc[]): GameCard {
@@ -689,32 +865,43 @@ function cachedEpicToGameCard(cached: CachedListing, dlcs: GameDlc[]): GameCard 
 	};
 }
 
-export async function buildEpicGameDetails(
-	accessToken: string,
-	records: EpicLibraryRecord[],
-	options?: { maxNew?: number; cachedMap?: Map<string, CachedListing> }
-): Promise<{ games: GameCard[]; listingIds: string[] }> {
-	if (records.length === 0) return { games: [], listingIds: [] };
+/**
+ * Phase 2 (zero user token): loads Epic GameCards from the synced storeGameIds,
+ * enriching up to `maxEnrich` unenriched base games using public Epic
+ * `store-content` + optional IGDB/ITAD adapters.
+ */
+export async function loadEpicGamesFromSnapshot(
+	storeGameIds: string[],
+	options?: { maxEnrich?: number; cachedMap?: Map<string, CachedListing> }
+): Promise<GameCard[]> {
+	if (storeGameIds.length === 0) return [];
 
-	const maxNew = options?.maxNew ?? 35;
-	const allStoreIds = records.map((r) => r.catalogItemId);
-	const cachedMap = options?.cachedMap ?? (await getCachedListings('epic', allStoreIds));
-	const uncachedRecords = records
-		.filter((r) => !cachedMap.has(r.catalogItemId))
-		.slice(0, Math.max(0, maxNew));
+	const maxEnrich = options?.maxEnrich ?? 35;
+	const cachedMap = options?.cachedMap ?? (await getCachedListings('epic', storeGameIds));
 
-	const newlyUpserted = new Map<string, UpsertListingInput>();
-	let upsertedListingIds = new Map<string, string>();
+	const pendingListings = storeGameIds
+		.map((id) => cachedMap.get(id))
+		.filter((entry): entry is CachedListing => Boolean(entry && needsPublicEnrichment(entry)))
+		.slice(0, Math.max(0, maxEnrich));
 
-	if (uncachedRecords.length > 0) {
-		const bulkItems = await fetchCatalogBulkItems(
-			accessToken,
-			uncachedRecords.map((r) => r.catalogItemId)
-		);
+	const enrichedOverrides = new Map<string, UpsertListingInput>();
 
-		const uniqueNamespaces = [...new Set(uncachedRecords.map((r) => r.namespace).filter(Boolean))];
-		const productMapping = await getProductMapping(uniqueNamespaces);
+	if (pendingListings.length > 0) {
+		const uniqueNamespaces = [
+			...new Set(
+				pendingListings
+					.map((entry) =>
+						typeof entry.providerMeta?.epicNamespace === 'string'
+							? entry.providerMeta.epicNamespace
+							: typeof entry.providerMeta?.namespace === 'string'
+								? entry.providerMeta.namespace
+								: ''
+					)
+					.filter(Boolean)
+			)
+		];
 
+		const { mapping: productMapping, ok: mappingOk } = await getProductMapping(uniqueNamespaces);
 		const slugEntries = [
 			...new Set(uniqueNamespaces.map((ns) => productMapping[ns]).filter(Boolean))
 		];
@@ -724,69 +911,77 @@ export async function buildEpicGameDetails(
 		}));
 		const productBySlug = new Map(productResults.map((r) => [r.slug, r.product]));
 
-		const inputs: UpsertListingInput[] = uncachedRecords.map((rec) => {
-			const catalogItem = bulkItems.get(rec.catalogItemId);
-			const slug = productMapping[rec.namespace];
+		const inputs: UpsertListingInput[] = pendingListings.map((cached) => {
+			const ns =
+				typeof cached.providerMeta?.epicNamespace === 'string'
+					? cached.providerMeta.epicNamespace
+					: typeof cached.providerMeta?.namespace === 'string'
+						? cached.providerMeta.namespace
+						: '';
+			const slug = ns ? productMapping[ns] : undefined;
 			const product = slug ? (productBySlug.get(slug) ?? null) : null;
 			const mainPage = product?.pages?.find((p) => p.type === 'productHome') ?? product?.pages?.[0];
+			const prevAttempts =
+				typeof cached.providerMeta?.publicEnrichAttempts === 'number'
+					? cached.providerMeta.publicEnrichAttempts
+					: 0;
+			const nextAttempts = prevAttempts + 1;
+			// Mark enriched only when store-content succeeded, when a healthy mapping confirms no
+			// store slug exists, or after 2 attempts so transiently unreachable endpoints retry once.
+			const markEnriched = product !== null || (mappingOk && !slug) || nextAttempts >= 2;
 
-			const parentId = catalogItem?.mainGameItem?.id ?? null;
-			const kind: 'game' | 'dlc' = parentId ? 'dlc' : 'game';
-
+			const appName =
+				typeof cached.providerMeta?.appName === 'string' ? cached.providerMeta.appName : '';
+			const isCodenameTitle = Boolean(appName && cached.title === appName);
 			const title =
-				catalogItem?.title?.trim() ||
+				(isCodenameTitle ? product?.productName?.trim() : null) ||
+				cached.title ||
 				product?.productName?.trim() ||
-				rec.metadata?.title?.trim() ||
-				rec.appName;
-
+				cached.storeGameId;
 			const description =
 				mainPage?.data?.about?.shortDescription?.trim() ||
 				mainPage?.data?.about?.description?.trim() ||
-				catalogItem?.description?.trim() ||
-				rec.metadata?.description?.trim() ||
-				null;
-
-			const images = extractProductImages(product, catalogItem, rec);
-			const requirements = parseEpicRequirements(product);
-
-			const rawTags: string[] = [
-				...(mainPage?.data?.meta?.tags ?? []),
-				...(rec.metadata?.tags ?? []).map((t) => (typeof t === 'string' ? t : (t.name ?? '')))
+				cached.description;
+			const images = mergeProductImages(product, cached.images);
+			const requirements = parseEpicRequirements(product) ?? cached.requirements;
+			const storeTags = (mainPage?.data?.meta?.tags ?? []).map(toTitleCaseTag).filter(Boolean);
+			const tags = [...new Set([...cached.tags, ...storeTags])];
+			const coopModes = [
+				...new Set([
+					...cached.coopModes,
+					...tags.filter((t) => /co-?op|multiplayer|cross-?platform|pvp|split/i.test(t))
+				])
 			];
-			const tags = [...new Set(rawTags.map(toTitleCaseTag).filter(Boolean))];
-			const coopModes = tags.filter((t) => /co-?op|multiplayer|cross-?platform|pvp|split/i.test(t));
 
 			const input: UpsertListingInput = {
-				storeGameId: rec.catalogItemId,
+				storeGameId: cached.storeGameId,
 				title,
 				description,
 				images,
 				requirements,
 				tags,
 				coopModes,
-				rating: null,
-				maxPlayers: null,
-				price: null,
+				rating: cached.rating,
+				maxPlayers: cached.maxPlayers,
+				price: cached.price,
 				providerMeta: {
-					namespace: rec.namespace,
-					epicNamespace: rec.namespace,
-					offerId: mainPage?.offer?.id ?? null,
-					appName: rec.appName,
-					slug: slug ?? null,
-					kind,
-					parentStoreGameId: parentId
+					...cached.providerMeta,
+					offerId: mainPage?.offer?.id ?? cached.providerMeta?.offerId ?? null,
+					slug: slug ?? cached.providerMeta?.slug ?? null,
+					publicEnrichAttempts: nextAttempts,
+					publicEnriched: markEnriched
 				},
-				kind,
-				parentStoreGameId: parentId
+				kind: 'game',
+				parentStoreGameId: null
 			};
 
-			newlyUpserted.set(rec.catalogItemId, input);
+			enrichedOverrides.set(cached.storeGameId, input);
 			return input;
 		});
 
 		if (hasEnrichmentConfig()) {
-			const baseGameInputs = inputs.filter((i) => i.kind === 'game').slice(0, 15);
-			await mapWithConcurrency(baseGameInputs, 4, async (input) => {
+			const adapterBatch = inputs.slice(0, 15);
+			await mapWithConcurrency(adapterBatch, 4, async (input) => {
 				const enriched = await enrichGameMetadata(input.title, 'epic');
 				if (!enriched) return;
 				if (enriched.tags.length > 0) {
@@ -807,93 +1002,53 @@ export async function buildEpicGameDetails(
 			});
 		}
 
-		upsertedListingIds = await upsertListings('epic', inputs, cachedMap);
+		await upsertListings('epic', inputs, cachedMap);
 	}
 
 	// Group owned DLCs under their parent base game
 	const dlcsByParent = new Map<string, GameDlc[]>();
-	const listingIds: string[] = [];
+	for (const id of storeGameIds) {
+		const cached = cachedMap.get(id);
+		if (!cached || !isEpicDlc(cached)) continue;
+		const parentStoreId =
+			typeof cached.providerMeta?.parentStoreGameId === 'string'
+				? cached.providerMeta.parentStoreGameId
+				: null;
+		if (!parentStoreId) continue;
 
-	for (const rec of records) {
-		const cached = cachedMap.get(rec.catalogItemId);
-		const fresh = newlyUpserted.get(rec.catalogItemId);
-		const lid = cached?.listingId ?? upsertedListingIds.get(rec.catalogItemId);
-		if (lid) listingIds.push(lid);
-
-		const isDlc = cached
-			? cached.providerMeta?.kind === 'dlc' || Boolean(cached.parentListingId)
-			: fresh?.kind === 'dlc';
-		const parentStoreId = cached
-			? ((cached.providerMeta?.parentStoreGameId as string | null) ?? null)
-			: (fresh?.parentStoreGameId ?? null);
-
-		if (isDlc && parentStoreId) {
-			const list = dlcsByParent.get(parentStoreId) ?? [];
-			list.push({
-				storeGameId: rec.catalogItemId,
-				title: cached?.title ?? fresh?.title ?? rec.appName
-			});
-			dlcsByParent.set(parentStoreId, list);
-		}
+		const list = dlcsByParent.get(parentStoreId) ?? [];
+		list.push({ storeGameId: cached.storeGameId, title: cached.title });
+		dlcsByParent.set(parentStoreId, list);
 	}
 
 	const games: GameCard[] = [];
-	for (const rec of records) {
-		const cached = cachedMap.get(rec.catalogItemId);
-		if (cached) {
-			if (cached.providerMeta?.kind === 'dlc' || cached.parentListingId) continue;
-			games.push(cachedEpicToGameCard(cached, dlcsByParent.get(cached.storeGameId) ?? []));
-			continue;
-		}
+	for (const id of storeGameIds) {
+		const cached = cachedMap.get(id);
+		if (!cached || isEpicDlc(cached)) continue;
 
-		const fresh = newlyUpserted.get(rec.catalogItemId);
-		if (fresh) {
-			if (fresh.kind === 'dlc') continue;
-			const dlcs = dlcsByParent.get(fresh.storeGameId) ?? [];
+		const updated = enrichedOverrides.get(id);
+		const dlcs = dlcsByParent.get(id) ?? [];
+
+		if (updated) {
 			games.push({
-				appId: hashIdFromString(fresh.storeGameId),
-				storeGameId: fresh.storeGameId,
-				name: fresh.title,
-				imageUrl: primaryImageUrl(fresh.images) ?? '',
+				appId: hashIdFromString(updated.storeGameId),
+				storeGameId: updated.storeGameId,
+				name: updated.title,
+				imageUrl: primaryImageUrl(updated.images) ?? '',
 				platform: 'epic',
-				tags: fresh.tags,
-				coopModes: fresh.coopModes ?? [],
-				rating: fresh.rating ?? null,
-				players: fresh.maxPlayers ?? null,
-				description: fresh.description,
-				price: fresh.price ?? null,
-				requirements: fresh.requirements,
+				tags: updated.tags,
+				coopModes: updated.coopModes ?? [],
+				rating: updated.rating ?? null,
+				players: updated.maxPlayers ?? null,
+				description: updated.description,
+				price: updated.price ?? null,
+				requirements: updated.requirements,
 				...(dlcs.length > 0 ? { dlcs } : {})
 			});
-			continue;
+		} else {
+			games.push(cachedEpicToGameCard(cached, dlcs));
 		}
-
-		// Remainder beyond maxNew: return a basic card from the library record without blocking
-		const fallbackImages = (rec.metadata?.keyImages ?? [])
-			.filter((img) => Boolean(img?.url))
-			.map((img) => ({ type: img.type || 'keyImage', url: img.url }));
-		const rawTags = (rec.metadata?.tags ?? []).map((t) =>
-			typeof t === 'string' ? t : (t.name ?? '')
-		);
-		const tags = [...new Set(rawTags.map(toTitleCaseTag).filter(Boolean))];
-		const dlcs = dlcsByParent.get(rec.catalogItemId) ?? [];
-
-		games.push({
-			appId: hashIdFromString(rec.catalogItemId),
-			storeGameId: rec.catalogItemId,
-			name: rec.metadata?.title?.trim() || rec.appName,
-			imageUrl: primaryImageUrl(fallbackImages) ?? '',
-			platform: 'epic',
-			tags,
-			coopModes: [],
-			rating: null,
-			players: null,
-			description: rec.metadata?.description?.trim() || null,
-			price: null,
-			requirements: null,
-			...(dlcs.length > 0 ? { dlcs } : {})
-		});
 	}
 
-	return { games, listingIds };
+	return games;
 }

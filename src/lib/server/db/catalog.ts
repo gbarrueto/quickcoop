@@ -368,6 +368,57 @@ export async function linkUserGames(
 	}
 }
 
+export async function replaceUserGamesByProvider(
+	userId: string,
+	provider: string,
+	entries: Array<{ listingId: string; playtimeMinutes?: number }>,
+	options?: { preserveExistingOnTruncated?: boolean }
+): Promise<void> {
+	await ensureDbSchema();
+	const client = getLibsqlClient();
+	const now = Date.now();
+
+	const statements: Array<{ sql: string; args: (string | number | null)[] }> = entries.map(
+		(entry) => ({
+			sql: `INSERT INTO user_games (user_id, listing_id, playtime_minutes, last_synced_at)
+				VALUES (?, ?, ?, ?)
+				ON CONFLICT(user_id, listing_id) DO UPDATE SET
+					playtime_minutes = excluded.playtime_minutes,
+					last_synced_at = excluded.last_synced_at`,
+			args: [userId, entry.listingId, entry.playtimeMinutes ?? 0, now]
+		})
+	);
+
+	if (!options?.preserveExistingOnTruncated) {
+		const existingRes = await client.execute({
+			sql: `SELECT ug.listing_id
+				FROM user_games ug
+				INNER JOIN game_listings gl ON gl.id = ug.listing_id
+				WHERE ug.user_id = ? AND gl.provider = ?`,
+			args: [userId, provider]
+		});
+
+		const nextIds = new Set(entries.map((e) => e.listingId));
+		const staleIds = existingRes.rows
+			.map((r) => String(r.listing_id ?? ''))
+			.filter((id) => Boolean(id) && !nextIds.has(id));
+
+		for (let i = 0; i < staleIds.length; i += 100) {
+			const chunk = staleIds.slice(i, i + 100);
+			const placeholders = chunk.map(() => '?').join(', ');
+			statements.push({
+				sql: `DELETE FROM user_games WHERE user_id = ? AND listing_id IN (${placeholders})`,
+				args: [userId, ...chunk]
+			});
+		}
+	}
+
+	if (statements.length > 0) {
+		// Single write batch runs all upserts + stale deletes atomically in one transaction
+		await client.batch(statements, 'write');
+	}
+}
+
 export async function deleteUserGamesByProvider(userId: string, provider: string): Promise<void> {
 	await ensureDbSchema();
 	const client = getLibsqlClient();
@@ -403,6 +454,8 @@ export async function getUserLibraryByProvider(userId: string, provider?: string
 		gameId: game.id,
 		provider: listing.provider,
 		storeGameId: listing.storeGameId,
+		parentListingId: listing.parentListingId,
+		kind: game.kind,
 		title: listing.title,
 		description: listing.description ?? game.description,
 		images: safeParse<{ type: string; url: string }[]>(listing.imagesJson, []),
@@ -412,6 +465,7 @@ export async function getUserLibraryByProvider(userId: string, provider?: string
 		maxPlayers: game.maxPlayers,
 		price: safeParse<GamePrice | null>(listing.priceJson, null),
 		requirements: safeParse<ParsedRequirements | null>(listing.requirementsJson, null),
+		providerMeta: safeParse<Record<string, unknown>>(listing.providerMetaJson, {}),
 		playtimeMinutes
 	}));
 }

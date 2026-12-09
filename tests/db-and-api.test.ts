@@ -1,11 +1,37 @@
 import { createClient, type Client } from '@libsql/client';
-import { count } from 'drizzle-orm';
+import { count, eq } from 'drizzle-orm';
 import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { api } from '../src/lib/server/api';
 import { getCachedListings, upsertListings } from '../src/lib/server/db/catalog';
 import { __setTestDbClient, ensureDbSchema, getDb } from '../src/lib/server/db/client';
 import { deleteCache, getCache, setCache } from '../src/lib/server/db/kv-cache';
-import { gameListings, games } from '../src/lib/server/db/schema';
+import { externalAccounts, gameListings, games, kvCache } from '../src/lib/server/db/schema';
+
+function extractCookies(res: Response): string {
+	const raw = res.headers.get('set-cookie') ?? '';
+	return raw
+		.split(/,(?=\s*[^;]+=)/)
+		.map((part) => part.split(';')[0].trim())
+		.filter(Boolean)
+		.join('; ');
+}
+
+async function signUpAndGetCookie(
+	name: string,
+	email: string
+): Promise<{
+	cookie: string;
+	userId: string;
+}> {
+	const res = await api.request('http://localhost:5173/api/auth/sign-up/email', {
+		method: 'POST',
+		headers: { 'content-type': 'application/json', origin: 'http://localhost:5173' },
+		body: JSON.stringify({ name, email, password: 'Password123!' })
+	});
+	expect(res.status).toBe(200);
+	const body = (await res.json()) as { user: { id: string } };
+	return { cookie: extractCookies(res), userId: body.user.id };
+}
 
 describe('Turso/libSQL persistence & Hono API', () => {
 	let client: Client;
@@ -456,6 +482,432 @@ describe('Turso/libSQL persistence & Hono API', () => {
 			} else {
 				process.env.STEAM_API_KEY = originalSteamKey;
 			}
+		}
+	});
+
+	it('Epic zero-token sync persists all games (>35), revokes session token, enforces mutual friend auth, and migrates guest snapshots without storing tokens', async () => {
+		const originalFetch = globalThis.fetch;
+
+		const userA = await signUpAndGetCookie('Alice', 'alice@example.com');
+		const userB = await signUpAndGetCookie('Bob', 'bob@example.com');
+
+		const CODE_ALICE = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+		const CODE_BOB = 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
+		const CODE_GUEST = 'cccccccccccccccccccccccccccccccc';
+		const CODE_EXPIRED = 'dddddddddddddddddddddddddddddddd';
+		const CODE_FAIL_LIB = 'eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee';
+
+		const killedTokens: string[] = [];
+		let failFriendsForAlice = true;
+		let bobListsAlice = false;
+		let aliceDropGame39 = false;
+
+		const fortyBaseRecords = Array.from({ length: 40 }, (_, i) => ({
+			namespace: `ns-${i}`,
+			catalogItemId: `cat-game-${i}`,
+			appName: `AppGame${i}`,
+			metadata: { title: `Epic Game ${i}` }
+		}));
+		const aliceRecords = [
+			...fortyBaseRecords,
+			{
+				namespace: 'ns-0',
+				catalogItemId: 'cat-dlc-0',
+				appName: 'AppGame0Dlc',
+				metadata: { title: 'Epic Game 0 DLC' }
+			}
+		];
+
+		globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+			const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+			const method = init?.method ?? 'GET';
+
+			if (url.includes('/account/api/oauth/token') && method === 'POST') {
+				const body = String(init?.body ?? '');
+				const code = new URLSearchParams(body).get('code');
+				if (code === CODE_ALICE) {
+					return new Response(
+						JSON.stringify({
+							access_token: 'secret-token-alice',
+							refresh_token: 'secret-refresh-alice',
+							expires_in: 7200,
+							account_id: 'epic-alice',
+							displayName: 'AliceEpic'
+						}),
+						{ status: 200, headers: { 'content-type': 'application/json' } }
+					);
+				}
+				if (code === CODE_BOB) {
+					return new Response(
+						JSON.stringify({
+							access_token: 'secret-token-bob',
+							refresh_token: 'secret-refresh-bob',
+							expires_in: 7200,
+							account_id: 'epic-bob',
+							displayName: 'BobEpic'
+						}),
+						{ status: 200, headers: { 'content-type': 'application/json' } }
+					);
+				}
+				if (code === CODE_GUEST) {
+					return new Response(
+						JSON.stringify({
+							access_token: 'secret-token-guest',
+							refresh_token: 'secret-refresh-guest',
+							expires_in: 7200,
+							account_id: 'epic-guest',
+							displayName: 'GuestEpic'
+						}),
+						{ status: 200, headers: { 'content-type': 'application/json' } }
+					);
+				}
+				if (code === CODE_FAIL_LIB) {
+					return new Response(
+						JSON.stringify({
+							access_token: 'secret-token-fail-lib',
+							refresh_token: 'secret-refresh-fail-lib',
+							expires_in: 7200,
+							account_id: 'epic-fail-lib',
+							displayName: 'FailLibEpic'
+						}),
+						{ status: 200, headers: { 'content-type': 'application/json' } }
+					);
+				}
+				if (code === CODE_EXPIRED) {
+					return new Response(
+						JSON.stringify({
+							errorCode: 'errors.com.epicgames.account.oauth.authorization_code_not_found'
+						}),
+						{ status: 400, headers: { 'content-type': 'application/json' } }
+					);
+				}
+			}
+
+			if (url.includes('/account/api/oauth/sessions/kill/') && method === 'DELETE') {
+				const killed = decodeURIComponent(url.split('/sessions/kill/')[1] ?? '');
+				killedTokens.push(killed);
+				return new Response(null, { status: 204 });
+			}
+
+			const authHeader = (init?.headers as Record<string, string> | undefined)?.Authorization ?? '';
+
+			if (url.includes('/library/api/public/items')) {
+				if (authHeader.includes('secret-token-fail-lib')) {
+					return new Response('Epic library outage', { status: 503 });
+				}
+				if (authHeader.includes('secret-token-alice')) {
+					const recs = aliceDropGame39
+						? aliceRecords.filter((r) => r.catalogItemId !== 'cat-game-39')
+						: aliceRecords;
+					return new Response(JSON.stringify({ records: recs }), {
+						status: 200,
+						headers: { 'content-type': 'application/json' }
+					});
+				}
+				if (authHeader.includes('secret-token-bob')) {
+					return new Response(
+						JSON.stringify({
+							records: [
+								{
+									namespace: 'ns-bob',
+									catalogItemId: 'cat-bob-1',
+									appName: 'BobGame',
+									metadata: { title: 'Bob Base Game' }
+								},
+								{
+									namespace: 'ns-bob',
+									catalogItemId: 'cat-bob-dlc',
+									appName: 'BobGameDlc',
+									metadata: { title: 'Bob DLC' }
+								}
+							]
+						}),
+						{ status: 200, headers: { 'content-type': 'application/json' } }
+					);
+				}
+				if (authHeader.includes('secret-token-guest')) {
+					return new Response(
+						JSON.stringify({
+							records: [
+								{
+									namespace: 'ns-guest',
+									catalogItemId: 'cat-guest-1',
+									appName: 'GuestGame',
+									metadata: { title: 'Guest Co-op Game' }
+								}
+							]
+						}),
+						{ status: 200, headers: { 'content-type': 'application/json' } }
+					);
+				}
+			}
+
+			if (url.includes('/catalog/api/shared/bulk/items')) {
+				const parsedUrl = new URL(url);
+				const ids = parsedUrl.searchParams.getAll('id');
+				const map: Record<string, unknown> = {};
+				for (const id of ids) {
+					if (id === 'cat-dlc-0') {
+						map[id] = {
+							id,
+							title: 'Epic Game 0 DLC',
+							mainGameItem: { id: 'cat-game-0', title: 'Epic Game 0' }
+						};
+					} else if (id === 'cat-bob-dlc') {
+						map[id] = {
+							id,
+							title: 'Bob DLC',
+							mainGameItem: { id: 'cat-bob-1', title: 'Bob Base Game' }
+						};
+					} else {
+						map[id] = { id, title: `Title ${id}` };
+					}
+				}
+				return new Response(JSON.stringify(map), {
+					status: 200,
+					headers: { 'content-type': 'application/json' }
+				});
+			}
+
+			if (url.includes('/friends/api/public/friends/')) {
+				if (url.endsWith('/epic-alice')) {
+					if (failFriendsForAlice) {
+						return new Response('Upstream error', { status: 503 });
+					}
+					return new Response(JSON.stringify([{ accountId: 'epic-bob' }]), {
+						status: 200,
+						headers: { 'content-type': 'application/json' }
+					});
+				}
+				if (url.endsWith('/epic-bob')) {
+					const list = bobListsAlice ? [{ accountId: 'epic-alice' }] : [];
+					return new Response(JSON.stringify(list), {
+						status: 200,
+						headers: { 'content-type': 'application/json' }
+					});
+				}
+				return new Response(JSON.stringify([]), {
+					status: 200,
+					headers: { 'content-type': 'application/json' }
+				});
+			}
+
+			if (url.includes('/account/api/public/account?')) {
+				const parsedUrl = new URL(url);
+				const ids = parsedUrl.searchParams.getAll('accountId');
+				return new Response(JSON.stringify(ids.map((id) => ({ id, displayName: `Name-${id}` }))), {
+					status: 200,
+					headers: { 'content-type': 'application/json' }
+				});
+			}
+
+			if (url.includes('store-content.ak.epicgames.com')) {
+				return new Response(JSON.stringify({}), {
+					status: 200,
+					headers: { 'content-type': 'application/json' }
+				});
+			}
+
+			throw new Error(`Unexpected fetch in Epic zero-token test: ${method} ${url}`);
+		}) as typeof fetch;
+
+		try {
+			// 0. Invalid/expired code -> 400; non-JSON content-type -> 415
+			const badCt = await api.request('http://localhost:5173/api/epic/sync', {
+				method: 'POST',
+				headers: { 'content-type': 'text/plain', cookie: userA.cookie },
+				body: JSON.stringify({ authorizationCode: CODE_ALICE })
+			});
+			expect(badCt.status).toBe(415);
+
+			const expiredRes = await api.request('http://localhost:5173/api/epic/sync', {
+				method: 'POST',
+				headers: { 'content-type': 'application/json', cookie: userA.cookie },
+				body: JSON.stringify({ authorizationCode: CODE_EXPIRED })
+			});
+			expect(expiredRes.status).toBe(400);
+
+			// Library failure during sync STILL actively revokes the transient token
+			const failLibRes = await api.request('http://localhost:5173/api/epic/sync', {
+				method: 'POST',
+				headers: { 'content-type': 'application/json', cookie: userA.cookie },
+				body: JSON.stringify({ authorizationCode: CODE_FAIL_LIB })
+			});
+			expect(failLibRes.status).toBe(500);
+			expect(killedTokens).toContain('secret-token-fail-lib');
+
+			// 1. Alice syncs while friends endpoint fails: library (all 40 games) still persists & token is revoked
+			const syncA1 = await api.request('http://localhost:5173/api/epic/sync', {
+				method: 'POST',
+				headers: { 'content-type': 'application/json', cookie: userA.cookie },
+				body: JSON.stringify({ authorizationCode: CODE_ALICE })
+			});
+			expect(syncA1.status).toBe(200);
+			const syncA1Body = (await syncA1.json()) as {
+				gamesCount: number;
+				friendsSynced: boolean;
+				lastSyncedAt: number;
+			};
+			expect(syncA1Body.gamesCount).toBe(40);
+			expect(syncA1Body.friendsSynced).toBe(false);
+			expect(syncA1Body.lastSyncedAt).toBeGreaterThan(0);
+			expect(killedTokens).toContain('secret-token-alice');
+
+			// Duplicate Epic account link by Bob -> 409 AND still revokes the transient token
+			const killedBeforeDup = killedTokens.filter((t) => t === 'secret-token-alice').length;
+			const dupRes = await api.request('http://localhost:5173/api/epic/sync', {
+				method: 'POST',
+				headers: { 'content-type': 'application/json', cookie: userB.cookie },
+				body: JSON.stringify({ authorizationCode: CODE_ALICE })
+			});
+			expect(dupRes.status).toBe(409);
+			expect(killedTokens.filter((t) => t === 'secret-token-alice').length).toBe(
+				killedBeforeDup + 1
+			);
+
+			// Verify ZERO tokens stored in external_accounts
+			const db = getDb();
+			const aliceRow = await db
+				.select()
+				.from(externalAccounts)
+				.where(eq(externalAccounts.userId, userA.userId))
+				.get();
+			expect(aliceRow?.encryptedAccessToken).toBeNull();
+			expect(aliceRow?.encryptedRefreshToken).toBeNull();
+			expect(aliceRow?.tokenExpiresAt).toBeNull();
+			expect(aliceRow?.lastSyncedAt).toBe(syncA1Body.lastSyncedAt);
+
+			// GET /api/epic/library serves all 40 base games (none dropped past 35) without using any user token
+			const libA = await api.request('http://localhost:5173/api/epic/library', {
+				headers: { cookie: userA.cookie }
+			});
+			expect(libA.status).toBe(200);
+			const libABody = (await libA.json()) as {
+				synced: boolean;
+				gamesCount: number;
+				games: Array<{ storeGameId: string; dlcs?: Array<{ storeGameId: string }> }>;
+			};
+			expect(libABody.synced).toBe(true);
+			expect(libABody.gamesCount).toBe(40);
+			const game0 = libABody.games.find((g) => g.storeGameId === 'cat-game-0');
+			expect(game0?.dlcs?.map((d) => d.storeGameId)).toEqual(['cat-dlc-0']);
+
+			// 2. Re-sync removes stale games (game 39 dropped -> 39 games) & mutual friendship enforcement
+			failFriendsForAlice = false;
+			aliceDropGame39 = true;
+			const syncA2 = await api.request('http://localhost:5173/api/epic/sync', {
+				method: 'POST',
+				headers: { 'content-type': 'application/json', cookie: userA.cookie },
+				body: JSON.stringify({ authorizationCode: CODE_ALICE })
+			});
+			expect(syncA2.status).toBe(200);
+			const libAAfterDrop = await api.request('http://localhost:5173/api/epic/library', {
+				headers: { cookie: userA.cookie }
+			});
+			expect(((await libAAfterDrop.json()) as { gamesCount: number }).gamesCount).toBe(39);
+
+			const syncB1 = await api.request('http://localhost:5173/api/epic/sync', {
+				method: 'POST',
+				headers: { 'content-type': 'application/json', cookie: userB.cookie },
+				body: JSON.stringify({ authorizationCode: CODE_BOB })
+			});
+			expect(syncB1.status).toBe(200);
+
+			const oneSided = await api.request(
+				`http://localhost:5173/api/epic/friend-library/${userB.userId}`,
+				{ headers: { cookie: userA.cookie } }
+			);
+			expect(oneSided.status).toBe(403);
+
+			// Once Bob re-syncs with Alice in Bob's friends list -> 200 (base games only, DLC excluded)
+			bobListsAlice = true;
+			const syncB2 = await api.request('http://localhost:5173/api/epic/sync', {
+				method: 'POST',
+				headers: { 'content-type': 'application/json', cookie: userB.cookie },
+				body: JSON.stringify({ authorizationCode: CODE_BOB })
+			});
+			expect(syncB2.status).toBe(200);
+
+			const mutual = await api.request(
+				`http://localhost:5173/api/epic/friend-library/${userB.userId}`,
+				{ headers: { cookie: userA.cookie } }
+			);
+			expect(mutual.status).toBe(200);
+			const mutualBody = (await mutual.json()) as { games: Array<{ name: string }> };
+			expect(mutualBody.games.map((g) => g.name)).toEqual(['Title cat-bob-1']);
+
+			// 3. Guest zero-token snapshot in kv_cache + stale (>60m) rejection + fresh migration
+			const guestSync = await api.request('http://localhost:5173/api/epic/sync', {
+				method: 'POST',
+				headers: { 'content-type': 'application/json' },
+				body: JSON.stringify({ authorizationCode: CODE_GUEST })
+			});
+			expect(guestSync.status).toBe(200);
+			expect(killedTokens).toContain('secret-token-guest');
+			const guestCookie = extractCookies(guestSync);
+			expect(guestCookie).toContain('qcoop_epic_session=');
+
+			// Confirm zero tokens appear anywhere in kv_cache rows
+			const allKv = await db.select().from(kvCache);
+			for (const entry of allKv) {
+				expect(entry.valueJson).not.toContain('secret-token-guest');
+				expect(entry.valueJson).not.toContain('secret-refresh-guest');
+			}
+
+			// Stale guest snapshot (> 60 minutes) must be rejected on migrate (shared-PC safeguard)
+			const userC = await signUpAndGetCookie('Carol', 'carol@example.com');
+			const staleSessionId = 'stale-guest-sid';
+			await setCache(
+				`epic:snapshot:${staleSessionId}`,
+				{
+					accountId: 'epic-stale',
+					displayName: 'StaleGuest',
+					storeGameIds: ['cat-guest-1'],
+					friends: [],
+					friendsSynced: true,
+					syncedAt: Date.now() - 2 * 60 * 60 * 1000
+				},
+				3600,
+				{ skipL1: true }
+			);
+			const staleMigrate = await api.request('http://localhost:5173/api/epic/auth/migrate', {
+				method: 'POST',
+				headers: { cookie: `${userC.cookie}; qcoop_epic_session=${staleSessionId}` }
+			});
+			expect(staleMigrate.status).toBe(409);
+
+			// Guest can read their library from snapshot
+			const guestLib = await api.request('http://localhost:5173/api/epic/library', {
+				headers: { cookie: guestCookie }
+			});
+			expect(guestLib.status).toBe(200);
+			const guestLibBody = (await guestLib.json()) as { gamesCount: number };
+			expect(guestLibBody.gamesCount).toBe(1);
+
+			// Migrate fresh guest snapshot into Carol
+			const migrateRes = await api.request('http://localhost:5173/api/epic/auth/migrate', {
+				method: 'POST',
+				headers: { cookie: `${userC.cookie}; ${guestCookie}` }
+			});
+			expect(migrateRes.status).toBe(200);
+			expect(await migrateRes.json()).toMatchObject({ migrated: true, accountId: 'epic-guest' });
+
+			const carolRow = await db
+				.select()
+				.from(externalAccounts)
+				.where(eq(externalAccounts.userId, userC.userId))
+				.get();
+			expect(carolRow?.providerAccountId).toBe('epic-guest');
+			expect(carolRow?.encryptedAccessToken).toBeNull();
+			expect(carolRow?.encryptedRefreshToken).toBeNull();
+
+			const carolLib = await api.request('http://localhost:5173/api/epic/library', {
+				headers: { cookie: userC.cookie }
+			});
+			expect(carolLib.status).toBe(200);
+			expect(((await carolLib.json()) as { gamesCount: number }).gamesCount).toBe(1);
+		} finally {
+			globalThis.fetch = originalFetch;
 		}
 	});
 });

@@ -4,6 +4,7 @@ import { getDb } from './db/client';
 import * as schema from './db/schema';
 
 let authInstance: ReturnType<typeof createAuth> | null = null;
+let authDbRef: ReturnType<typeof getDb> | null = null;
 
 function buildTrustedOrigins(): string[] {
 	const origins = new Set<string>(['http://localhost:5173', 'http://127.0.0.1:5173']);
@@ -49,7 +50,9 @@ function createAuth() {
 }
 
 export function getAuth() {
-	if (!authInstance) {
+	const db = getDb();
+	if (!authInstance || authDbRef !== db) {
+		authDbRef = db;
 		authInstance = createAuth();
 	}
 	return authInstance;
