@@ -86,6 +86,10 @@ quickcoop/
 │   │       ├── db/               # Turso client, Drizzle schema, catalog upsert & kv_cache
 │   │       └── providers/        # Steam, Epic (zero-token sync), Game Pass, and IGDB/ITAD adapters
 │   └── routes/
+│       ├── +page.svelte          # Onboarding: connect stores or import a list (returning players go to /lobby)
+│       ├── lobby/                # Pick who's playing and see how many games the party shares
+│       ├── matching/             # Browse, filter and inspect the shared games
+│       ├── account/              # Profile, connected stores, PC specs and sign out
 │       └── api/[...paths]/       # SvelteKit catch-all delegating /api/* to Hono
 ├── tests/                        # Vitest suite (matching, specs, recommendations, DB & API)
 ├── drizzle.config.ts

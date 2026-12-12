@@ -24,3 +24,6 @@ supabase/
 .DS_Store
 
 .vercel
+
+# Hallmark audit output
+.hallmark/

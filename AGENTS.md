@@ -34,6 +34,7 @@ Every visual element, animation, badge, and string must orient the user, communi
 5. **No decorative emojis:** Never use emojis in headings, buttons, or labels. Use consistent monochrome/single-palette icons from `@lucide/svelte` only when they add functional clarity.
 6. **Literal, humble copy:** Ban performative startup verbs (_Elevate, Supercharge, Unleash, Streamline, Empower, Unlock, Seamless, Effortless_). Never add helper text next to a button that merely repeats the button label.
 7. **No invented data:** Never fabricate ratings, player counts, or fake demo friends presented as real user data. Show honest empty states or omit unavailable fields.
+8. **No comma-pivot taglines or sloganized states:** Ban two-beat "keynote cadence" fragments (`[Phrase], [1–3 word tail]`) in headings, subcopy, and labels (avoid _"Your games, together"_, _"GOG, coming later"_, _"Match your games, with ease"_). Never append empty adverbial tails (_", with ease"_, _", in seconds"_, _", at a glance"_, _", all in one place"_), and never turn plain UI states into teasers (use literal labels like `GOG (planned)` or `Unavailable`, or omit unsupported options). Write a single direct clause without dramatic comma pauses.
 
 ## 4. Safety & Secrets
 
