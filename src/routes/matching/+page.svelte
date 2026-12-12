@@ -171,7 +171,7 @@
 			{/if}
 
 			<a
-				href="/"
+				href="/lobby"
 				class="inline-flex items-center gap-1.5 rounded-lg border border-border/80 bg-card/70 px-3 py-1.5 text-xs font-medium text-foreground backdrop-blur-md transition-colors hover:border-primary/60 hover:bg-card sm:text-sm"
 			>
 				<ArrowLeft class="h-3.5 w-3.5" />

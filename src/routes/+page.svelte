@@ -28,9 +28,18 @@
 	let trendingGames = $derived(trendingQuery.data?.games ?? []);
 	let isTrendingLoading = $derived(trendingQuery.isPending && !trendingQuery.data);
 
+	// Returning players with connected libraries skip onboarding; checked once so connecting
+	// an account from this page doesn't yank the user away mid-dialog.
+	let entryChecked = false;
+	$effect(() => {
+		if (entryChecked || !sessionStore.localReady) return;
+		entryChecked = true;
+		if (sessionStore.canBeginMatching) void goto('/lobby', { replaceState: true });
+	});
+
 	function beginMatching() {
 		if (!sessionStore.canBeginMatching) return;
-		void goto('/matching');
+		void goto('/lobby');
 	}
 </script>
 
