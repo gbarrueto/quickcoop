@@ -363,6 +363,17 @@ export function buildSelectedLibrarySets(
 	});
 }
 
+function libraryHasGame(
+	library: FriendLibrarySnapshot,
+	game: GameCard,
+	nameKey = gameMatchKey(game)
+): boolean {
+	return (
+		(game.appId > 0 && library.appIds.has(game.appId)) ||
+		(nameKey.length > 0 && library.nameKeys.has(nameKey))
+	);
+}
+
 export function filterSharedGames(
 	allUserGames: GameCard[],
 	selectedLibrarySets: FriendLibrarySnapshot[]
@@ -374,12 +385,29 @@ export function filterSharedGames(
 
 	return allUserGames.filter((game) => {
 		const nameKey = gameMatchKey(game);
-		return visibleSets.every(
-			(library) =>
-				(game.appId > 0 && library.appIds.has(game.appId)) ||
-				(nameKey.length > 0 && library.nameKeys.has(nameKey))
-		);
+		return visibleSets.every((library) => libraryHasGame(library, game, nameKey));
 	});
+}
+
+export type LibrarySource = 'steam' | 'epic' | 'gamepass' | 'import';
+
+export type SourceLibrary = { source: LibrarySource; library: FriendLibrarySnapshot };
+
+/**
+ * Counts how a player owns each game: every game is credited to the first source
+ * (in the given priority order) whose library contains it.
+ */
+export function countGamesBySource(
+	games: GameCard[],
+	sources: SourceLibrary[]
+): Partial<Record<LibrarySource, number>> {
+	const counts: Partial<Record<LibrarySource, number>> = {};
+	for (const game of games) {
+		const nameKey = gameMatchKey(game);
+		const hit = sources.find((entry) => libraryHasGame(entry.library, game, nameKey));
+		if (hit) counts[hit.source] = (counts[hit.source] ?? 0) + 1;
+	}
+	return counts;
 }
 
 export function isCoopOrMultiplayerGame(game: Pick<GameCard, 'tags' | 'coopModes'>): boolean {

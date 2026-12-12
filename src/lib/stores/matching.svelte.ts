@@ -4,6 +4,7 @@ import { queryClient, queryKeys } from '$lib/query-client';
 import {
 	buildSelectedLibrarySets,
 	canMergeProfiles,
+	countGamesBySource,
 	dedupeGameCards,
 	filterGamesByCategories,
 	filterSharedGames,
@@ -12,7 +13,9 @@ import {
 	identityKey,
 	mergeFriendProfiles,
 	mergeProfileIdentities,
-	toLibrarySnapshot
+	toLibrarySnapshot,
+	type LibrarySource,
+	type SourceLibrary
 } from '$lib/domain/matching';
 import { buildUserRecommendations, getTopPlayedTags } from '$lib/domain/recommendations';
 import { DEFAULT_PLAYER_SPECS, HARDWARE_TIER_PRESETS } from '$lib/domain/specs';
@@ -33,9 +36,6 @@ export function getProfileDisplayName(profile: FriendProfile): string {
 	return profile.identities[0]?.displayName || 'Unknown player';
 }
 
-export function getProfileAvatar(profile: FriendProfile): string | null {
-	for (const id of profile.identities) {
-		if (id.avatar) return id.avatar;
 export function getInitials(name: string): string {
 	const parts = name.trim().split(/\s+/).filter(Boolean);
 	if (parts.length === 0) return '?';
@@ -43,6 +43,9 @@ export function getInitials(name: string): string {
 	return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
 }
 
+export function getProfileAvatar(profile: FriendProfile): string | null {
+	for (const id of profile.identities) {
+		if (id.avatar) return id.avatar;
 	}
 	return null;
 }
@@ -255,6 +258,44 @@ class MatchingStore {
 	);
 
 	sharedGames = $derived(filterSharedGames(this.allUserGames, this.selectedLibrarySets));
+
+	/** Selected friends whose libraries can't be read, so they don't narrow the shared games. */
+	hiddenProfileIds = $derived(
+		new Set(
+			this.selectedProfiles
+				.filter((_, index) => this.selectedLibrarySets[index]?.isPrivate)
+				.map((profile) => profile.profileId)
+		)
+	);
+
+	private gamePassSnapshot = $derived(toLibrarySnapshot(this.gamePassGames));
+
+	/** How each party member owns the shared games, keyed by profileId ('self' for the user). */
+	partySourceCounts = $derived.by<Record<string, Partial<Record<LibrarySource, number>>>>(() => {
+		const own: SourceLibrary[] = [
+			{ source: 'steam', library: toLibrarySnapshot(this.steamGames) },
+			{ source: 'epic', library: toLibrarySnapshot(this.epicGames) },
+			{ source: 'import', library: toLibrarySnapshot(this.importedGameCards) },
+			{ source: 'gamepass', library: this.gamePassSnapshot }
+		];
+		const counts: Record<string, Partial<Record<LibrarySource, number>>> = {
+			self: countGamesBySource(this.sharedGames, own)
+		};
+		for (const profile of this.selectedProfiles) {
+			const sources: SourceLibrary[] = [];
+			for (const identity of profile.identities) {
+				const library = this.identityLibraries[identityKey(identity)];
+				if (library && (identity.platform === 'steam' || identity.platform === 'epic')) {
+					sources.push({ source: identity.platform, library });
+				}
+			}
+			if (profile.connections.hasGamePass) {
+				sources.push({ source: 'gamepass', library: this.gamePassSnapshot });
+			}
+			counts[profile.profileId] = countGamesBySource(this.sharedGames, sources);
+		}
+		return counts;
+	});
 
 	availableCategories = $derived(getAvailableCategories(this.sharedGames));
 
