@@ -26,7 +26,6 @@ import {
 import { buildUserRecommendations, getTopPlayedTags } from '$lib/domain/recommendations';
 import {
 	DEFAULT_PLAYER_SPECS,
-	HARDWARE_TIER_PRESETS,
 	hasRequirementDetails,
 	sanitizePlayerSpecs
 } from '$lib/domain/specs';
@@ -1009,10 +1008,6 @@ class MatchingStore {
 			...this.playerSpecsById,
 			[participantId]: cleanSpecs
 		};
-	}
-
-	applyHardwarePreset(tier: 'low' | 'mid' | 'high', participantId = 'self'): void {
-		this.updateParticipantSpecs(participantId, { ...HARDWARE_TIER_PRESETS[tier] });
 	}
 
 	getCachedRequirements(game: GameCard): ParsedRequirements | null {

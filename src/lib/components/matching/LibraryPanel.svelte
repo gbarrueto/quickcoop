@@ -7,14 +7,13 @@
 		Loader2,
 		RefreshCw,
 		Sparkles,
-		Star,
 		Users
 	} from '@lucide/svelte';
 	import { tick, untrack } from 'svelte';
 	import { SvelteSet } from 'svelte/reactivity';
 	import { createVirtualizer } from '@tanstack/svelte-virtual';
 	import PlatformBadge from '$lib/components/PlatformBadge.svelte';
-	import { coverImageUrl, coverSrcset } from '$lib/domain/covers';
+	import GameCover from '$lib/components/GameCover.svelte';
 	import { formatGamePrice } from '$lib/domain/matching';
 	import { matchingStore } from '$lib/stores/matching.svelte';
 	import type { GameCard } from '$lib/types';
@@ -38,7 +37,6 @@
 	} = $props();
 
 	/** Cards whose cover failed to load, by `platform:storeGameId`. */
-	const brokenImages = new SvelteSet<string>();
 
 	/** Cover width for one card; `sizes` follows the grid's 2 / 3 / 4 / 5 columns. */
 	const COVER_WIDTH = 480;
@@ -394,58 +392,26 @@
 				{#each rows[row.index] ?? [] as game (`${game.platform}-${game.storeGameId}-${game.appId}`)}
 					{@const formattedPrice = formatGamePrice(game.price)}
 					{@const displayTags = getDisplayTags(game)}
-					{@const imageKey = `${game.platform}:${game.storeGameId}`}
 					<button
 						type="button"
 						onclick={() => onSelectGame(game)}
 						class="group flex flex-col overflow-hidden rounded-xl border border-border/70 bg-background/55 text-left transition-colors [contain:layout_paint_style] hover:border-primary/70 hover:bg-background/80 focus-visible:outline-2 focus-visible:outline-ring"
 					>
 						<div class="relative aspect-[16/9] w-full overflow-hidden bg-muted/40">
-							{#if game.imageUrl && !showCover}
-								<div
-									aria-hidden="true"
-									class="h-full w-full animate-pulse bg-muted/60 motion-reduce:animate-none"
-								></div>
-							{:else if game.imageUrl && !brokenImages.has(imageKey)}
-								<img
-									src={coverImageUrl(game.imageUrl, COVER_WIDTH)}
-									srcset={coverSrcset(game.imageUrl, COVER_WIDTH)}
-									sizes={COVER_SIZES}
-									alt={game.name}
-									loading="lazy"
-									decoding="async"
-									onerror={() => brokenImages.add(imageKey)}
-									class="h-full w-full object-cover"
-								/>
-							{:else}
-								<div class="flex h-full w-full items-center justify-center bg-muted/50 text-muted-foreground">
-									<Gamepad2 class="h-8 w-8 opacity-60" />
-								</div>
-							{/if}
-
-							<div class="pointer-events-none absolute inset-x-0 bottom-0 h-12 bg-gradient-to-t from-black/75 to-transparent"></div>
-
-							<div class="absolute top-2 left-2">
-								<PlatformBadge platform={game.platform} />
-							</div>
-
-							{#if game.rating !== null}
-								<div
-									class="absolute top-2 right-2 inline-flex items-center gap-1 rounded-full border border-secondary/40 bg-black/80 px-1.5 py-0.5 text-[10px] font-semibold text-secondary"
-									title="Review score"
-								>
-									<Star class="h-2.5 w-2.5 fill-secondary text-secondary" />
-									<span>{Math.round(game.rating)}%</span>
-								</div>
-							{/if}
-
-							{#if formattedPrice}
-								<span
-									class="absolute right-2 bottom-1.5 rounded-md bg-black/80 px-1.5 py-0.5 text-[10px] font-medium text-foreground"
-								>
-									{formattedPrice}
-								</span>
-							{/if}
+							<GameCover
+								url={game.imageUrl}
+								alt={game.name}
+								width={COVER_WIDTH}
+								sizes={COVER_SIZES}
+								deferred={!showCover}
+								rating={game.rating}
+								price={formattedPrice}
+								chipSize="sm"
+							>
+								{#snippet badge()}
+									<PlatformBadge platform={game.platform} />
+								{/snippet}
+							</GameCover>
 						</div>
 
 						<div class="flex flex-1 flex-col justify-between gap-2 p-2.5">

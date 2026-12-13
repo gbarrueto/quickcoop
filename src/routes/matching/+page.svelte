@@ -1,8 +1,8 @@
 <script lang="ts">
-	import { untrack } from 'svelte';
 	import { ArrowLeft, Gamepad2, Loader2, Sparkles } from '@lucide/svelte';
 	import AppHeader from '$lib/components/AppHeader.svelte';
 	import BackgroundGames from '$lib/components/BackgroundGames.svelte';
+	import GameCover from '$lib/components/GameCover.svelte';
 	import CategoryPanel from '$lib/components/matching/CategoryPanel.svelte';
 	import FriendsPanel from '$lib/components/matching/FriendsPanel.svelte';
 	import LibraryPanel from '$lib/components/matching/LibraryPanel.svelte';
@@ -10,6 +10,7 @@
 	import RequirementsDialog from '$lib/components/matching/RequirementsDialog.svelte';
 	import SpecsDialog from '$lib/components/matching/SpecsDialog.svelte';
 	import { matchingStore } from '$lib/stores/matching.svelte';
+	import { Rotation } from '$lib/rotation.svelte';
 	import { sessionStore } from '$lib/stores/session.svelte';
 	import type { GameCard } from '$lib/types';
 
@@ -18,30 +19,14 @@
 	let specsOpen = $state(false);
 	let recommendationsOpen = $state(false);
 	let selectedGame = $state<GameCard | null>(null);
-	let activeRecommendationIndex = $state(0);
 
 	let anyDrawerOpen = $derived(categoriesOpen || friendsOpen);
 	let anyModalOpen = $derived(specsOpen || recommendationsOpen || Boolean(selectedGame));
 
 	let carouselGames = $derived(matchingStore.recommendedGames.slice(0, 8));
+	const carousel = new Rotation(() => carouselGames.length, 8000);
 
 	$effect(() => matchingStore.followSession());
-
-	$effect(() => {
-		const count = carouselGames.length;
-		if (count <= 1) {
-			activeRecommendationIndex = 0;
-			return;
-		}
-		if (untrack(() => activeRecommendationIndex) >= count) {
-			activeRecommendationIndex = 0;
-		}
-		const interval = setInterval(() => {
-			activeRecommendationIndex = (untrack(() => activeRecommendationIndex) + 1) % count;
-		}, 8000);
-
-		return () => clearInterval(interval);
-	});
 
 	function closeDrawers() {
 		categoriesOpen = false;
@@ -76,7 +61,7 @@
 <div
 	class="relative flex h-screen w-full flex-col overflow-hidden bg-background text-foreground lg:grid lg:grid-cols-[7%_86%_7%] lg:grid-rows-[10%_90%]"
 >
-	<BackgroundGames games={carouselGames} activeIndex={activeRecommendationIndex} />
+	<BackgroundGames games={carouselGames} activeIndex={carousel.index} />
 
 	<!-- Left column: vertical recommendations carousel dots/thumbnails (desktop) -->
 	<aside
@@ -86,11 +71,11 @@
 		{#if carouselGames.length > 0}
 			<div class="flex flex-col items-center gap-2.5">
 				{#each carouselGames as rec, index (`${rec.appId}-${index}`)}
-					{@const active = index === activeRecommendationIndex}
+					{@const active = index === carousel.index}
 					<button
 						type="button"
 						onclick={() => {
-							activeRecommendationIndex = index;
+							carousel.index = index;
 						}}
 						title={rec.name}
 						aria-label={`Spotlight ${rec.name}`}
@@ -98,13 +83,13 @@
 						class="group relative flex items-center justify-center transition-all"
 					>
 						{#if rec.imageUrl}
-							<img
-								src={rec.imageUrl}
-								alt={rec.name}
-								class="rounded-lg border object-cover transition-all duration-300 {active
+							<span
+								class="block overflow-hidden rounded-lg border transition-all duration-300 {active
 									? 'h-10 w-10 scale-110 border-secondary shadow-md shadow-secondary/30'
 									: 'h-7 w-7 border-border/70 opacity-60 hover:opacity-100'}"
-							/>
+							>
+								<GameCover url={rec.imageUrl} alt={rec.name} width={40} iconClass="h-4 w-4" />
+							</span>
 						{:else}
 							<span
 								class="block rounded-full transition-all {active

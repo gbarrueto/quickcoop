@@ -30,6 +30,7 @@ import {
 	type SteamOwnedGame
 } from '../providers/steam';
 import {
+	buildEpicLoginUrl,
 	assertEpicAccountAvailable,
 	countPendingEpicPublicEnrichment,
 	deleteEpicAccount,
@@ -490,6 +491,8 @@ api.patch('/me/specs', async (c) => {
 // ---------------------------------------------------------------------------
 // Steam routes (unified, backed by Turso catalog cache)
 // ---------------------------------------------------------------------------
+api.get('/epic/auth/login', (c) => c.redirect(buildEpicLoginUrl()));
+
 api.get('/steam/login', (c) => {
 	const origin = getPublicOrigin(c);
 	return c.redirect(buildSteamOpenIdUrl(origin));

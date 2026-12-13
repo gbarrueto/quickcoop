@@ -135,8 +135,18 @@ type EpicStoreContentProduct = {
 	}>;
 };
 
+function getEpicClientId(): string {
+	return process.env.EPIC_CLIENT_ID?.trim() || DEFAULT_EPIC_CLIENT_ID;
+}
+
+/** Epic's sign-in page, which ends on a JSON page with the authorization code for our client. */
+export function buildEpicLoginUrl(): string {
+	const redirect = `https://www.epicgames.com/id/api/redirect?clientId=${getEpicClientId()}&responseType=code`;
+	return `https://www.epicgames.com/id/login?redirect_uri=${encodeURIComponent(redirect)}`;
+}
+
 function getEpicBasicAuth(): string {
-	const clientId = process.env.EPIC_CLIENT_ID?.trim() || DEFAULT_EPIC_CLIENT_ID;
+	const clientId = getEpicClientId();
 	const clientSecret = process.env.EPIC_CLIENT_SECRET?.trim() || DEFAULT_EPIC_CLIENT_SECRET;
 	return `Basic ${Buffer.from(`${clientId}:${clientSecret}`).toString('base64')}`;
 }

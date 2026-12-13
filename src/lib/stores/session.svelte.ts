@@ -13,6 +13,14 @@ class SessionStore {
 	epicAccountId = $state<string | null>(null);
 	epicDisplayName = $state<string | null>(null);
 	epicLastSyncedAt = $state<number | null>(null);
+	/** When the Epic library was last read, as the player's locale writes a date and time. */
+	epicLastSyncedLabel = $derived(
+		this.epicLastSyncedAt === null
+			? null
+			: new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(
+					new Date(this.epicLastSyncedAt)
+				)
+	);
 	epicNeedsResync = $state(false);
 	hasGamePass = $state(false);
 	importedGames = $state<ImportedGame[]>([]);

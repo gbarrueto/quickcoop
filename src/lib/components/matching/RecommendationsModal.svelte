@@ -1,5 +1,6 @@
 <script lang="ts">
-	import { Gamepad2, Loader2, Sparkles, Star } from '@lucide/svelte';
+	import { Gamepad2, Loader2, Sparkles } from '@lucide/svelte';
+	import GameCover from '$lib/components/GameCover.svelte';
 	import Modal from '$lib/components/Modal.svelte';
 	import { matchingStore } from '$lib/stores/matching.svelte';
 
@@ -8,8 +9,6 @@
 	}: {
 		open: boolean;
 	} = $props();
-
-	let brokenImages = $state<Record<string, boolean>>({});
 </script>
 
 <Modal bind:open maxWidthClass="max-w-3xl">
@@ -40,48 +39,20 @@
 		{:else}
 			<div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
 				{#each matchingStore.recommendedGames as game (`${game.appId}-${game.name}`)}
-					{@const imageKey = `${game.appId}-${game.name}`}
 					<article
 						class="flex flex-col overflow-hidden rounded-xl border border-border/70 bg-background/55 transition-colors hover:border-quaternary/60"
 					>
 						<div class="relative aspect-[16/9] w-full overflow-hidden bg-muted/40">
-							{#if game.imageUrl && !brokenImages[imageKey]}
-								<img
-									src={game.imageUrl}
-									alt={game.name}
-									loading="lazy"
-									onerror={() => {
-										brokenImages = { ...brokenImages, [imageKey]: true };
-									}}
-									class="h-full w-full object-cover"
-								/>
-							{:else}
-								<div class="flex h-full w-full items-center justify-center text-muted-foreground">
-									<Gamepad2 class="h-7 w-7 opacity-60" />
-								</div>
-							{/if}
-
-							<div class="pointer-events-none absolute inset-x-0 bottom-0 h-10 bg-gradient-to-t from-black/75 to-transparent"></div>
-
-							{#if game.rating !== null}
-								<span
-									class="absolute top-2 right-2 inline-flex items-center gap-1 rounded-full border border-secondary/40 bg-black/75 px-2 py-0.5 text-[11px] font-semibold text-secondary"
-								>
-									<Star class="h-3 w-3 fill-secondary text-secondary" />
-									{Math.round(game.rating)}%
-								</span>
-							{/if}
-
-							{#if game.price && game.price !== '—'}
-								<span
-									class="absolute right-2 bottom-2 rounded-md px-2 py-0.5 text-[11px] font-semibold backdrop-blur-xs {game.price ===
-									'Owned'
-										? 'bg-primary/85 text-foreground'
-										: 'bg-black/75 text-foreground'}"
-								>
-									{game.price}
-								</span>
-							{/if}
+							<GameCover
+								url={game.imageUrl}
+								alt={game.name}
+								width={480}
+								sizes="(min-width: 640px) 360px, 100vw"
+								iconClass="h-7 w-7"
+								rating={game.rating}
+								price={game.price && game.price !== '—' ? game.price : null}
+								priceHighlight={game.price === 'Owned'}
+							/>
 						</div>
 
 						<div class="flex flex-1 flex-col gap-2 p-3.5">
