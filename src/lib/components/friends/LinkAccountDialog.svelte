@@ -3,7 +3,7 @@
 	import Modal from '$lib/components/Modal.svelte';
 	import FriendAvatar from '$lib/components/friends/FriendAvatar.svelte';
 	import { PLATFORM_ICONS } from '$lib/components/lobby/PartyCarousel.svelte';
-	import { normalizeGameName } from '$lib/domain/matching';
+	import { isSimilarName } from '$lib/domain/matching';
 	import { getProfileDisplayName, matchingStore } from '$lib/stores/matching.svelte';
 	import type { FriendProfile } from '$lib/types';
 
@@ -16,6 +16,12 @@
 
 	let open = $state(false);
 	let query = $state('');
+	let searchInput = $state<HTMLInputElement | null>(null);
+
+	// The dialog mounts after page load, where `autofocus` is ignored.
+	$effect(() => {
+		if (open) searchInput?.focus();
+	});
 
 	$effect(() => {
 		open = profile !== null;
@@ -30,12 +36,9 @@
 	/** Friends with only an account on the other store; similar names come first. */
 	let candidates = $derived.by(() => {
 		if (!profile) return [];
-		const own = normalizeGameName(name);
 		const q = query.trim().toLowerCase();
-		const similar = (candidate: FriendProfile) => {
-			const other = normalizeGameName(getProfileDisplayName(candidate));
-			return own.length >= 3 && other.length >= 3 && (own.includes(other) || other.includes(own));
-		};
+		const similar = (candidate: FriendProfile) =>
+			isSimilarName(name, getProfileDisplayName(candidate));
 		return matchingStore.friends
 			.filter(
 				(candidate) =>
@@ -67,11 +70,10 @@
 			<Search
 				class="pointer-events-none absolute top-1/2 left-4 h-4 w-4 -translate-y-1/2 text-muted-foreground"
 			/>
-			<!-- svelte-ignore a11y_autofocus -->
 			<input
 				type="search"
+				bind:this={searchInput}
 				bind:value={query}
-				autofocus
 				placeholder="Search by name"
 				class="h-11 flex-1 rounded-full bg-background/70 pr-4 pl-10 text-sm text-foreground shadow-inset-well placeholder:text-muted-foreground focus:ring-2 focus:ring-ring/50 focus:outline-none"
 			/>

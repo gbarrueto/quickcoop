@@ -317,6 +317,36 @@ export function combineFriendProfiles(
 	return mergeFriendProfiles(manual, ordered);
 }
 
+function editDistance(a: string, b: string): number {
+	let previous = Array.from({ length: b.length + 1 }, (_, i) => i);
+	for (let i = 1; i <= a.length; i++) {
+		const current = [i];
+		for (let j = 1; j <= b.length; j++) {
+			current[j] = Math.min(
+				previous[j] + 1,
+				current[j - 1] + 1,
+				previous[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)
+			);
+		}
+		previous = current;
+	}
+	return previous[b.length];
+}
+
+/**
+ * Whether two store names probably belong to the same person: equal once case, spacing and
+ * punctuation are ignored, one contains the other, or they differ by a couple of characters
+ * (`MysTeRiousKoi` / `MysTeRious_Koi`, `Tallar1n` / `TaIIar1n`).
+ */
+export function isSimilarName(a: string, b: string): boolean {
+	const compact = (value: string) => normalizeGameName(value).replace(/ /g, '');
+	const x = compact(a);
+	const y = compact(b);
+	if (x.length < 3 || y.length < 3) return false;
+	if (x.includes(y) || y.includes(x)) return true;
+	return Math.min(x.length, y.length) >= 5 && editDistance(x, y) <= 2;
+}
+
 export function canMergeProfiles(
 	source: FriendProfile,
 	target: FriendProfile,

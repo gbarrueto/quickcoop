@@ -6,6 +6,7 @@ import {
 	filterGamesByCategories,
 	filterSharedGames,
 	isAccountLinked,
+	isSimilarName,
 	mergeProfileIdentities,
 	toLibrarySnapshot
 } from '../src/lib/domain/matching';
@@ -211,6 +212,12 @@ describe('matching domain logic', () => {
 				qcoopUserId: 'user-42',
 				qcoopUsername: 'alice_q'
 			});
+		});
+
+		it('suggests store names that differ only in punctuation or a lookalike letter', () => {
+			expect(isSimilarName('MysTeRiousKoi', 'MysTeRious_Koi')).toBe(true);
+			expect(isSimilarName('Tallar1n', 'TaIIar1n')).toBe(true);
+			expect(isSimilarName('Tallar1n', 'Tomater1n')).toBe(false);
 		});
 
 		describe('combineFriendProfiles', () => {
