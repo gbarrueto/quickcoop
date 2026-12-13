@@ -6,11 +6,6 @@
 	import { sessionStore } from '$lib/stores/session.svelte';
 	import { openAuthPopup, type AuthPopup } from '$lib/auth-popup';
 
-	const EPIC_CLIENT_ID = '34a02cf8f4414e29b15921876da36f9a';
-	const EPIC_LOGIN_URL = `https://www.epicgames.com/id/login?redirect_uri=${encodeURIComponent(
-		`https://www.epicgames.com/id/api/redirect?clientId=${EPIC_CLIENT_ID}&responseType=code`
-	)}`;
-
 	let { open = $bindable(false) }: { open: boolean } = $props();
 
 	let extensionAvailable = $state(false);
@@ -114,7 +109,7 @@
 		codeReceived = false;
 
 		popup?.stop();
-		popup = openAuthPopup(EPIC_LOGIN_URL, 'epic-oauth-popup', () => {
+		popup = openAuthPopup('/api/epic/auth/login', 'epic-oauth-popup', () => {
 			if (codeReceived) return;
 			isWaiting = false;
 			if (extensionAvailable) {

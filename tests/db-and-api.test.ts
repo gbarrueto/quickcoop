@@ -210,6 +210,21 @@ describe('Turso/libSQL persistence & Hono API', () => {
 		expect(body.candidates.map((c) => c.name)).toEqual(['Deep Rock Galactic', 'Stardew Valley']);
 	});
 
+	it('sends the Epic sign-in to the client ID the server exchanges codes with', async () => {
+		const original = process.env.EPIC_CLIENT_ID;
+		process.env.EPIC_CLIENT_ID = 'custom-client-id';
+		try {
+			const res = await api.request('/api/epic/auth/login');
+			expect(res.status).toBe(302);
+			const login = new URL(res.headers.get('location') ?? '');
+			const redirect = new URL(login.searchParams.get('redirect_uri') ?? '');
+			expect(redirect.searchParams.get('clientId')).toBe('custom-client-id');
+		} finally {
+			if (original === undefined) delete process.env.EPIC_CLIENT_ID;
+			else process.env.EPIC_CLIENT_ID = original;
+		}
+	});
+
 	it('GET & POST /api/admin/curate enforce CURATION_SECRET and backfill incomplete Epic listings', async () => {
 		process.env.CURATION_SECRET = 'test-curation-secret';
 
