@@ -25,21 +25,7 @@
 
 	let carouselGames = $derived(matchingStore.recommendedGames.slice(0, 8));
 
-	$effect(() => {
-		const localReady = sessionStore.localReady;
-		void sessionStore.hydrated;
-		void sessionStore.user?.id;
-		void sessionStore.steamId;
-		void sessionStore.epicAccountId;
-		void sessionStore.epicLastSyncedAt;
-		void sessionStore.hasGamePass;
-		void sessionStore.importedGames.length;
-
-		if (!localReady) return;
-		untrack(() => {
-			void matchingStore.loadAll();
-		});
-	});
+	$effect(() => matchingStore.followSession());
 
 	$effect(() => {
 		const count = carouselGames.length;

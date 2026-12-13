@@ -1,6 +1,5 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
-	import { untrack } from 'svelte';
 	import { ArrowRight, Loader2 } from '@lucide/svelte';
 	import AppHeader from '$lib/components/AppHeader.svelte';
 	import EpicConnectDialog from '$lib/components/landing/EpicConnectDialog.svelte';
@@ -23,21 +22,7 @@
 	let steamModalOpen = $state(false);
 	let epicModalOpen = $state(false);
 
-	$effect(() => {
-		const localReady = sessionStore.localReady;
-		void sessionStore.hydrated;
-		void sessionStore.user?.id;
-		void sessionStore.steamId;
-		void sessionStore.epicAccountId;
-		void sessionStore.epicLastSyncedAt;
-		void sessionStore.hasGamePass;
-		void sessionStore.importedGames.length;
-
-		if (!localReady) return;
-		untrack(() => {
-			void matchingStore.loadAll();
-		});
-	});
+	$effect(() => matchingStore.followSession());
 
 	// Nothing to compare yet: the onboarding page is where accounts get connected.
 	$effect(() => {
