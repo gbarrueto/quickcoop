@@ -50,7 +50,7 @@ import {
 	type EpicTokenResponse
 } from '../providers/epic';
 import { fetchGamePassCatalog } from '../providers/gamepass';
-import { enrichGameMetadata } from '../providers/enrichment';
+import { enrichGameMetadata, mergeEnrichedMetadata } from '../providers/enrichment';
 import { mapWithConcurrency } from '../providers/utils';
 import { hashIdFromString } from '$lib/domain/matching';
 import { sanitizePlayerSpecs } from '$lib/domain/specs';
@@ -1211,37 +1211,30 @@ api.post('/admin/curate', async (c) => {
 	}
 
 	const prepared = await mapWithConcurrency(parsed.data.items, 4, async (item) => {
-		let tags = item.tags;
-		let coopModes = item.coopModes;
-		let rating = item.rating;
-		let maxPlayers = item.maxPlayers;
-		let price = item.price;
+		const metadata = {
+			tags: item.tags,
+			coopModes: item.coopModes,
+			rating: item.rating,
+			maxPlayers: item.maxPlayers,
+			price: item.price
+		};
 
-		if (
+		const enriched =
 			item.enrichFromAdapters &&
 			item.title &&
 			(item.provider === 'steam' || item.provider === 'epic')
-		) {
-			const enriched = await enrichGameMetadata(item.title, item.provider);
-			if (enriched) {
-				tags = [...new Set([...(tags ?? []), ...enriched.tags])];
-				coopModes = [...new Set([...(coopModes ?? []), ...enriched.coopModes])];
-				rating = rating ?? enriched.rating;
-				maxPlayers = maxPlayers ?? enriched.maxPlayers;
-				price = price ?? enriched.price;
-			}
+				? await enrichGameMetadata(item.title, item.provider)
+				: null;
+		if (enriched) {
+			mergeEnrichedMetadata(Object.assign(metadata, { tags: metadata.tags ?? [] }), enriched);
 		}
 
 		return {
 			provider: item.provider,
 			storeGameId: item.storeGameId,
-			tags,
-			coopModes,
 			description: item.description,
-			rating,
-			maxPlayers,
 			images: item.images,
-			price
+			...metadata
 		};
 	});
 
