@@ -85,8 +85,6 @@ export type EpicLibraryRecord = {
 	namespace: string;
 	catalogItemId: string;
 	appName: string;
-	productId?: string;
-	sandboxName?: string;
 	metadata?: {
 		title?: string;
 		description?: string;

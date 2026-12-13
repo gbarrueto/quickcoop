@@ -75,11 +75,7 @@ class SessionStore {
 			this.epicDisplayName = me.accounts.epicDisplayName ?? null;
 			this.epicLastSyncedAt = me.accounts.epicLastSyncedAt ?? null;
 			this.epicNeedsResync = Boolean(me.accounts.epicNeedsResync);
-			if (me.user) {
-				this.steamId = me.accounts.steamId;
-			} else if (me.accounts.steamId) {
-				this.steamId = me.accounts.steamId;
-			}
+			if (me.user) this.steamId = me.accounts.steamId;
 			if (me.playerSpecs) this.playerSpecs = me.playerSpecs;
 
 			saveLocalState({
