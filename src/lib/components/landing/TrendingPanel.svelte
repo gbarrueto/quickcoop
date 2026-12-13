@@ -1,8 +1,8 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
-	import { Gamepad2 } from '@lucide/svelte';
 	import type { TrendingGame } from '$lib/types';
 	import BackgroundGames from '$lib/components/BackgroundGames.svelte';
+	import GameCover from '$lib/components/GameCover.svelte';
 
 	let { games }: { games: TrendingGame[] } = $props();
 
@@ -64,18 +64,7 @@
 										<div
 											class="h-12 w-20 shrink-0 overflow-hidden rounded-md border border-border bg-background/60"
 										>
-											{#if game.imageUrl}
-												<img
-													src={game.imageUrl}
-													alt=""
-													class="h-full w-full object-cover"
-													loading="lazy"
-												/>
-											{:else}
-												<div class="flex h-full w-full items-center justify-center text-primary/70">
-													<Gamepad2 class="h-5 w-5" />
-												</div>
-											{/if}
+											<GameCover url={game.imageUrl} alt="" width={80} iconClass="h-5 w-5" />
 										</div>
 										<p class="max-w-44 truncate text-sm font-medium">{game.name}</p>
 									</article>

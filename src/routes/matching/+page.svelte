@@ -3,6 +3,7 @@
 	import { ArrowLeft, Gamepad2, Loader2, Sparkles } from '@lucide/svelte';
 	import AppHeader from '$lib/components/AppHeader.svelte';
 	import BackgroundGames from '$lib/components/BackgroundGames.svelte';
+	import GameCover from '$lib/components/GameCover.svelte';
 	import CategoryPanel from '$lib/components/matching/CategoryPanel.svelte';
 	import FriendsPanel from '$lib/components/matching/FriendsPanel.svelte';
 	import LibraryPanel from '$lib/components/matching/LibraryPanel.svelte';
@@ -98,13 +99,13 @@
 						class="group relative flex items-center justify-center transition-all"
 					>
 						{#if rec.imageUrl}
-							<img
-								src={rec.imageUrl}
-								alt={rec.name}
-								class="rounded-lg border object-cover transition-all duration-300 {active
+							<span
+								class="block overflow-hidden rounded-lg border transition-all duration-300 {active
 									? 'h-10 w-10 scale-110 border-secondary shadow-md shadow-secondary/30'
 									: 'h-7 w-7 border-border/70 opacity-60 hover:opacity-100'}"
-							/>
+							>
+								<GameCover url={rec.imageUrl} alt={rec.name} width={40} iconClass="h-4 w-4" />
+							</span>
 						{:else}
 							<span
 								class="block rounded-full transition-all {active

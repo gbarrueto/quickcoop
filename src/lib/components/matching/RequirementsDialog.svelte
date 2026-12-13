@@ -4,14 +4,15 @@
 		AlertTriangle,
 		CheckCircle2,
 		Cpu,
-		Gamepad2,
 		Layers,
 		Loader2,
 		SlidersHorizontal,
 		Star,
 		XCircle
 	} from '@lucide/svelte';
+	import GameCover from '$lib/components/GameCover.svelte';
 	import Modal from '$lib/components/Modal.svelte';
+	import { coverImageUrl } from '$lib/domain/covers';
 	import PlatformBadge from '$lib/components/PlatformBadge.svelte';
 	import SpecsFields from '$lib/components/matching/SpecsFields.svelte';
 	import { formatGamePrice } from '$lib/domain/matching';
@@ -88,7 +89,7 @@
 			<div class="relative overflow-hidden rounded-t-2xl border-b border-border/60">
 				{#if game.imageUrl && !bannerBroken}
 					<img
-						src={game.imageUrl}
+						src={coverImageUrl(game.imageUrl, 480)}
 						alt=""
 						aria-hidden="true"
 						onerror={() => {
@@ -103,13 +104,7 @@
 					<div
 						class="h-20 w-36 shrink-0 overflow-hidden rounded-xl border border-border/70 bg-muted/40 shadow-lg"
 					>
-						{#if game.imageUrl && !bannerBroken}
-							<img src={game.imageUrl} alt={game.name} class="h-full w-full object-cover" />
-						{:else}
-							<div class="flex h-full w-full items-center justify-center text-muted-foreground">
-								<Gamepad2 class="h-7 w-7 opacity-60" />
-							</div>
-						{/if}
+						<GameCover url={game.imageUrl} alt={game.name} width={144} lazy={false} iconClass="h-7 w-7" />
 					</div>
 
 					<div class="min-w-0 flex-1 space-y-2">
