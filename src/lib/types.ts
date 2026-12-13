@@ -86,7 +86,6 @@ export type FriendProfile = {
 	identities: IdentityRef[];
 	connections: ConnectedAccounts;
 	selected: boolean;
-	expanded: boolean;
 };
 
 export type FriendLibrarySnapshot = {

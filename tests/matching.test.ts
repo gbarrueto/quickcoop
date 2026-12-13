@@ -41,7 +41,6 @@ function makeProfile(overrides: Partial<FriendProfile> = {}): FriendProfile {
 			hasGamePass: false
 		},
 		selected: false,
-		expanded: false,
 		...overrides
 	};
 }

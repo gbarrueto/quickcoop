@@ -389,14 +389,12 @@ class MatchingStore {
 				profileId: group.profileId,
 				identities: group.identities,
 				connections: deriveConnectionsFromIdentities(group.identities),
-				selected: false,
-				expanded: false
+				selected: false
 			}));
 
-		// Preserve selection and expansion state across progressive provider arrivals and reloads
+		// Preserve selection state across progressive provider arrivals and reloads
 		const previouslySelectedProfiles = new Set<string>();
 		const previouslySelectedIdentities = new Set<string>();
-		const previouslyExpandedProfiles = new Set<string>();
 		for (const friend of this.friends) {
 			if (friend.selected) {
 				previouslySelectedProfiles.add(friend.profileId);
@@ -404,17 +402,13 @@ class MatchingStore {
 					previouslySelectedIdentities.add(identityKey(id));
 				}
 			}
-			if (friend.expanded) {
-				previouslyExpandedProfiles.add(friend.profileId);
-			}
 		}
 
 		this.friends = combineFriendProfiles(restoredGroups, incomingFriends).map((profile) => ({
 			...profile,
 			selected:
 				previouslySelectedProfiles.has(profile.profileId) ||
-				profile.identities.some((id) => previouslySelectedIdentities.has(identityKey(id))),
-			expanded: previouslyExpandedProfiles.has(profile.profileId)
+				profile.identities.some((id) => previouslySelectedIdentities.has(identityKey(id)))
 		}));
 
 		for (const profile of this.friends) {
@@ -504,8 +498,7 @@ class MatchingStore {
 						profileId: `steam:${friend.steamId}`,
 						identities: [identity],
 						connections: deriveConnectionsFromIdentities([identity]),
-						selected: false,
-						expanded: false
+						selected: false
 					};
 				});
 				this.rebuildFriends();
@@ -587,8 +580,7 @@ class MatchingStore {
 						profileId: `epic:${friend.accountId}`,
 						identities: [identity],
 						connections: deriveConnectionsFromIdentities([identity]),
-						selected: false,
-						expanded: false
+						selected: false
 					};
 				});
 				this.rebuildFriends();
@@ -812,12 +804,6 @@ class MatchingStore {
 		}
 	}
 
-	toggleFriendExpanded(profileId: string): void {
-		this.friends = this.friends.map((profile) =>
-			profile.profileId === profileId ? { ...profile, expanded: !profile.expanded } : profile
-		);
-	}
-
 	clearSelectedFriends(): void {
 		this.friends = this.friends.map((profile) =>
 			profile.selected ? { ...profile, selected: false } : profile
@@ -952,8 +938,7 @@ class MatchingStore {
 				mergedIdentities,
 				source.connections.hasGamePass || target.connections.hasGamePass
 			),
-			selected: source.selected || target.selected,
-			expanded: true
+			selected: source.selected || target.selected
 		};
 
 		this.friends = this.friends
@@ -977,8 +962,7 @@ class MatchingStore {
 			profileId: `${id.platform}:${id.accountId}`,
 			identities: [{ ...id }],
 			connections: deriveConnectionsFromIdentities([id]),
-			selected: false,
-			expanded: false
+			selected: false
 		}));
 
 		const next: FriendProfile[] = [];
