@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
 	canMergeProfiles,
+	combineFriendProfiles,
 	dedupeGameCards,
 	filterGamesByCategories,
 	filterSharedGames,
+	isAccountLinked,
 	mergeProfileIdentities,
 	toLibrarySnapshot
 } from '../src/lib/domain/matching';
@@ -209,6 +211,61 @@ describe('matching domain logic', () => {
 				accountId: 'epic-acc-1',
 				qcoopUserId: 'user-42',
 				qcoopUsername: 'alice_q'
+			});
+		});
+
+		describe('combineFriendProfiles', () => {
+			const onQcoop = (profile: FriendProfile, qcoopUserId: string): FriendProfile => ({
+				...profile,
+				identities: profile.identities.map((id) => ({ ...id, qcoopUserId }))
+			});
+
+			it('shows the Steam and Epic accounts of one QuickCoop user as one friend that cannot be split', () => {
+				const friends = combineFriendProfiles(
+					[],
+					[onQcoop(steamFriend, 'user-42'), onQcoop(epicFriend, 'user-42')]
+				);
+
+				expect(friends).toHaveLength(1);
+				expect(friends[0].identities.map((id) => id.platform).sort()).toEqual(['epic', 'steam']);
+				expect(isAccountLinked(friends[0])).toBe(true);
+			});
+
+			it('drops a manual link that conflicts with a QuickCoop account link', () => {
+				const otherEpic = makeProfile({
+					profileId: 'epic-bob',
+					identities: [{ platform: 'epic', accountId: 'epic-bob', displayName: 'Bob' }],
+					connections: { steamId: null, epicAccountId: 'epic-bob', hasGamePass: false }
+				});
+				const staleManualLink = makeProfile({
+					profileId: 'steam-alice',
+					identities: [...steamFriend.identities, ...otherEpic.identities]
+				});
+
+				const friends = combineFriendProfiles(
+					[staleManualLink],
+					[onQcoop(steamFriend, 'user-42'), onQcoop(epicFriend, 'user-42'), otherEpic]
+				);
+
+				expect(friends).toHaveLength(2);
+				const bob = friends.find((f) => f.identities.some((id) => id.accountId === 'epic-bob'));
+				expect(bob?.identities).toHaveLength(1);
+			});
+
+			it('keeps a manual link between friends who are not on QuickCoop', () => {
+				const manualLink = makeProfile({
+					profileId: 'steam-alice',
+					identities: [...steamFriend.identities, ...epicFriend.identities].map((id) => ({
+						...id,
+						qcoopUserId: null
+					}))
+				});
+				const plainEpic = { ...epicFriend, identities: manualLink.identities.slice(1) };
+
+				const friends = combineFriendProfiles([manualLink], [steamFriend, plainEpic]);
+
+				expect(friends).toHaveLength(1);
+				expect(isAccountLinked(friends[0])).toBe(false);
 			});
 		});
 	});

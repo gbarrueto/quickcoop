@@ -4,6 +4,7 @@ import { queryClient, queryKeys } from '$lib/query-client';
 import {
 	buildSelectedLibrarySets,
 	canMergeProfiles,
+	combineFriendProfiles,
 	countGamesBySource,
 	dedupeGameCards,
 	filterGamesByCategories,
@@ -11,7 +12,7 @@ import {
 	getAvailableCategories,
 	hashIdFromString,
 	identityKey,
-	mergeFriendProfiles,
+	isAccountLinked,
 	mergeProfileIdentities,
 	toLibrarySnapshot,
 	type LibrarySource,
@@ -408,7 +409,7 @@ class MatchingStore {
 			}
 		}
 
-		this.friends = mergeFriendProfiles(restoredGroups, incomingFriends).map((profile) => ({
+		this.friends = combineFriendProfiles(restoredGroups, incomingFriends).map((profile) => ({
 			...profile,
 			selected:
 				previouslySelectedProfiles.has(profile.profileId) ||
@@ -970,7 +971,7 @@ class MatchingStore {
 
 	unmergeFriend(profileId: string): void {
 		const target = this.friends.find((f) => f.profileId === profileId);
-		if (!target || target.identities.length <= 1) return;
+		if (!target || target.identities.length <= 1 || isAccountLinked(target)) return;
 
 		const splitProfiles: FriendProfile[] = target.identities.map((id) => ({
 			profileId: `${id.platform}:${id.accountId}`,
@@ -999,8 +1000,9 @@ class MatchingStore {
 	}
 
 	private persistMergedGroups(): void {
+		// Account links are rebuilt from QuickCoop accounts on every load; only manual links are kept.
 		const mergedFriendGroups: MergedFriendGroup[] = this.friends
-			.filter((profile) => profile.identities.length > 1)
+			.filter((profile) => profile.identities.length > 1 && !isAccountLinked(profile))
 			.map((profile) => ({
 				profileId: profile.profileId,
 				identities: profile.identities

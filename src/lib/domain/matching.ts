@@ -246,6 +246,68 @@ export function mergeFriendProfiles(
 	return merged;
 }
 
+/**
+ * True when the profile's store accounts are known to belong to one QuickCoop user. Such a link
+ * comes from the accounts that user connected, so it is never split by hand.
+ */
+export function isAccountLinked(profile: Pick<FriendProfile, 'identities'>): boolean {
+	const owners = new Set(profile.identities.map((id) => id.qcoopUserId ?? null));
+	return profile.identities.length > 1 && owners.size === 1 && !owners.has(null);
+}
+
+/**
+ * Builds the friend list from freshly loaded friends and the links the player made by hand.
+ * Accounts that belong to the same QuickCoop user are always combined into one friend; a manual
+ * link that touches one of those accounts is dropped, since the QuickCoop account is the truth.
+ */
+export function combineFriendProfiles(
+	manualGroups: FriendProfile[],
+	incoming: FriendProfile[]
+): FriendProfile[] {
+	const byOwner = new Map<string, FriendProfile[]>();
+	const unowned: FriendProfile[] = [];
+	for (const profile of incoming) {
+		const owner = profile.identities.find((id) => id.qcoopUserId)?.qcoopUserId;
+		if (!owner) {
+			unowned.push(profile);
+			continue;
+		}
+		byOwner.set(owner, [...(byOwner.get(owner) ?? []), profile]);
+	}
+
+	const linked: FriendProfile[] = [];
+	const linkedKeys = new Set<string>();
+	for (const [owner, group] of byOwner) {
+		if (group.length === 1) {
+			linked.push(group[0]);
+			continue;
+		}
+		const combined = mergeFriendProfiles([], group).reduce<FriendProfile | null>((acc, profile) => {
+			if (!acc) return { ...profile, profileId: `qcoop:${owner}` };
+			const identities = mergeProfileIdentities(profile, acc);
+			return {
+				...acc,
+				identities,
+				connections: deriveConnections(identities, acc.connections, profile.connections)
+			};
+		}, null);
+		if (!combined) continue;
+		linked.push(combined);
+		if (isAccountLinked(combined)) {
+			for (const id of combined.identities) linkedKeys.add(identityKey(id));
+		}
+	}
+
+	const manual = manualGroups
+		.map((group) => ({
+			...group,
+			identities: group.identities.filter((id) => !linkedKeys.has(identityKey(id)))
+		}))
+		.filter((group) => group.identities.length > 1);
+
+	return mergeFriendProfiles(manual, [...linked, ...unowned]);
+}
+
 export function canMergeProfiles(
 	source: FriendProfile,
 	target: FriendProfile,
