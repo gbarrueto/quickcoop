@@ -22,7 +22,7 @@ All backend endpoints live inside a single Hono app (`api = new Hono().basePath(
 
 ## 2. Database Schema (Turso / Drizzle)
 
-Defined in [`src/lib/server/db/schema.ts`](../src/lib/server/db/schema.ts) and bootstrapped automatically by `ensureDbSchema()` in [`src/lib/server/db/client.ts`](../src/lib/server/db/client.ts).
+Defined in [`src/lib/server/db/schema.ts`](../src/lib/server/db/schema.ts) Changes ship as versioned SQL migrations in [`drizzle/`](../drizzle), generated with `pnpm db:generate`. Local and test databases apply them on startup through `ensureDbSchema()` in [`src/lib/server/db/client.ts`](../src/lib/server/db/client.ts); Turso is migrated with `pnpm db:migrate`.
 
 QuickCoop centers on **6 core tables** (plus Better Auth's 3 standard auth support tables: `session`, `account`, and `verification`):
 

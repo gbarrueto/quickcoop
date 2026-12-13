@@ -1,9 +1,11 @@
+import { readFileSync } from 'node:fs';
 import { createClient, type Client } from '@libsql/client';
 import { count, eq } from 'drizzle-orm';
 import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { api } from '../src/lib/server/api';
 import { getCachedListings, upsertListings } from '../src/lib/server/db/catalog';
 import { __setTestDbClient, ensureDbSchema, getDb } from '../src/lib/server/db/client';
+import { runMigrations } from '../src/lib/server/db/migrate';
 import {
 	DuplicateAccountLinkError,
 	saveExternalAccount
@@ -1042,5 +1044,28 @@ describe('Turso/libSQL persistence & Hono API', () => {
 			if (originalSteamKey === undefined) delete process.env.STEAM_API_KEY;
 			else process.env.STEAM_API_KEY = originalSteamKey;
 		}
+	});
+});
+
+describe('database migrations', () => {
+	it('upgrades a database created before migrations without recreating its tables', async () => {
+		const legacy = createClient({ url: ':memory:' });
+		const baselineSql = readFileSync('drizzle/0000_baseline.sql', 'utf8');
+		await legacy.executeMultiple(baselineSql.replaceAll('--> statement-breakpoint', ''));
+		await legacy.execute(
+			"INSERT INTO user (id, name, email, created_at, updated_at) VALUES ('u1', 'Ana', 'ana@example.com', 0, 0)"
+		);
+
+		await runMigrations(legacy);
+		await runMigrations(legacy);
+
+		const users = await legacy.execute('SELECT name FROM user');
+		expect(users.rows.map((row) => row.name)).toEqual(['Ana']);
+		const journal = JSON.parse(readFileSync('drizzle/meta/_journal.json', 'utf8')) as {
+			entries: unknown[];
+		};
+		const history = await legacy.execute('SELECT COUNT(*) AS n FROM "__drizzle_migrations"');
+		expect(Number(history.rows[0].n)).toBe(journal.entries.length);
+		legacy.close();
 	});
 });

@@ -20,7 +20,7 @@ cp .env.example .env.local
 pnpm dev
 ```
 
-By default `TURSO_DATABASE_URL=file:local.db` bootstraps the SQLite schema automatically on first request (`ensureDbSchema()`), so local development works without an external database.
+By default `TURSO_DATABASE_URL=file:local.db`, and the local database applies pending migrations from `drizzle/` on the first request (`ensureDbSchema()`), so local development works without an external database.
 
 ## Environment Variables
 
@@ -50,17 +50,15 @@ See [.env.example](.env.example) for the template:
 | `pnpm check`       | Run `svelte-kit sync` and `svelte-check` typechecking  |
 | `pnpm test`        | Run Vitest unit & integration test suite               |
 | `pnpm db:generate` | Generate Drizzle SQL migrations from `schema.ts`       |
-| `pnpm db:push`     | Push Drizzle schema directly to Turso/libSQL           |
+| `pnpm db:migrate`  | Apply pending migrations to `TURSO_DATABASE_URL`       |
 | `pnpm db:studio`   | Launch Drizzle Studio to inspect tables                |
-| `pnpm lint`        | Lint codebase with Oxlint (`pnpm lint:fix` to autofix) |
-| `pnpm format`      | Format codebase with Oxfmt (`pnpm format:check` in CI) |
 | `pnpm lint`        | Lint codebase with Oxlint (`pnpm lint:fix` to autofix) |
 | `pnpm format`      | Format codebase with Oxfmt (`pnpm format:check` in CI) |
 
 ## Deployment (Vercel + Turso)
 
 1. Create a Turso database (`turso db create quickcoop`) and generate an auth token (`turso db tokens create quickcoop`).
-2. Push the schema with `pnpm db:push` (or rely on automatic `ensureDbSchema()` bootstrap on first cold start).
+2. Apply the migrations with `pnpm db:migrate`, with `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN` pointing at Turso. Run it again before each deploy that adds a migration; production never migrates itself. A database created before migrations existed is recorded at the baseline the first time.
 3. Deploy the repository on Vercel (uses `@sveltejs/adapter-vercel` with `nodejs24.x` runtime) and configure `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN`, `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`, `PUBLIC_APP_URL`, and `STEAM_API_KEY` in Vercel Environment Variables.
 
 ## Folder Structure
