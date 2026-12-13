@@ -10,7 +10,9 @@
 		Star,
 		Users
 	} from '@lucide/svelte';
+	import { tick, untrack } from 'svelte';
 	import { SvelteSet } from 'svelte/reactivity';
+	import { createVirtualizer } from '@tanstack/svelte-virtual';
 	import PlatformBadge from '$lib/components/PlatformBadge.svelte';
 	import { formatGamePrice } from '$lib/domain/matching';
 	import { matchingStore } from '$lib/stores/matching.svelte';
@@ -36,6 +38,55 @@
 
 	/** Cards whose cover failed to load, by `platform:storeGameId`. */
 	const brokenImages = new SvelteSet<string>();
+
+	let innerWidth = $state(0);
+	let scrollEl = $state<HTMLDivElement | null>(null);
+	let listEl = $state<HTMLDivElement | null>(null);
+
+	/** Same breakpoints as the grid classes: 2 / sm 3 / xl 4 / 2xl 5 columns. */
+	let columns = $derived(innerWidth >= 1536 ? 5 : innerWidth >= 1280 ? 4 : innerWidth >= 640 ? 3 : 2);
+
+	/** Only the visible rows of cards are mounted; large libraries stay light to scroll. */
+	let rows = $derived.by(() => {
+		const games = matchingStore.visibleGames;
+		const result: GameCard[][] = [];
+		for (let i = 0; i < games.length; i += columns) result.push(games.slice(i, i + columns));
+		return result;
+	});
+
+	// Every card has the same height (two-line title, one-line tags), so every row does too:
+	// one row is measured whenever the width changes, instead of each row as it mounts, which
+	// would force a layout on every scroll step.
+	let listWidth = $state(0);
+	let rowHeight = $state(280);
+
+	const virtualizer = createVirtualizer<HTMLDivElement, HTMLDivElement>({
+		count: 0,
+		getScrollElement: () => scrollEl,
+		estimateSize: () => rowHeight,
+		overscan: 3
+	});
+
+	$effect(() => {
+		const options = {
+			count: rows.length,
+			estimateSize: () => rowHeight,
+			scrollMargin: listEl?.offsetTop ?? 0
+		};
+		// Read the store untracked: setOptions republishes it, which would rerun this effect.
+		const instance = untrack(() => $virtualizer);
+		instance.setOptions(options);
+		instance.measure();
+	});
+
+	$effect(() => {
+		if (!listWidth || rows.length === 0) return;
+		void columns;
+		void tick().then(() => {
+			const height = listEl?.querySelector<HTMLElement>('[data-index]')?.offsetHeight;
+			if (height && height !== rowHeight) rowHeight = height;
+		});
+	});
 
 	let selectedFriendsCount = $derived(matchingStore.selectedProfiles.length);
 	let activeCategoriesCount = $derived(matchingStore.selectedCategories.length);
@@ -221,7 +272,7 @@
 		{/if}
 	</div>
 
-	<div class="min-h-0 flex-1 overflow-y-auto p-4 sm:p-5">
+	<div bind:this={scrollEl} class="min-h-0 flex-1 overflow-y-auto p-4 sm:p-5">
 		{#if matchingStore.loadingLibraries}
 			<div class="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
 				{#each Array.from({ length: 10 }) as _, idx (idx)}
@@ -284,8 +335,20 @@
 				</div>
 			</div>
 		{:else}
-			<div class="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
-				{#each matchingStore.visibleGames as game (`${game.platform}-${game.storeGameId}-${game.appId}`)}
+			<div
+				bind:this={listEl}
+				bind:clientWidth={listWidth}
+				class="relative w-full"
+				style:height="{$virtualizer.getTotalSize()}px"
+			>
+				{#each $virtualizer.getVirtualItems() as row (row.key)}
+					<div
+						data-index={row.index}
+						class="absolute top-0 left-0 grid w-full gap-3 pb-3"
+						style:grid-template-columns="repeat({columns}, minmax(0, 1fr))"
+						style:transform="translateY({row.start - $virtualizer.options.scrollMargin}px)"
+					>
+				{#each rows[row.index] ?? [] as game (`${game.platform}-${game.storeGameId}-${game.appId}`)}
 					{@const formattedPrice = formatGamePrice(game.price)}
 					{@const displayTags = getDisplayTags(game)}
 					{@const imageKey = `${game.platform}:${game.storeGameId}`}
@@ -337,27 +400,29 @@
 
 						<div class="flex flex-1 flex-col justify-between gap-2 p-2.5">
 							<h3
-								class="line-clamp-2 text-xs font-semibold leading-snug text-foreground group-hover:text-secondary sm:text-sm"
+								class="line-clamp-2 min-h-[2lh] text-xs font-semibold leading-snug text-foreground group-hover:text-secondary sm:text-sm"
 								title={game.name}
 							>
 								{game.name}
 							</h3>
 
-							{#if displayTags.length > 0}
-								<div class="flex flex-wrap gap-1">
-									{#each displayTags as tag (tag)}
-										<span
-											class="max-w-full truncate rounded-md border border-border/60 bg-muted/45 px-1.5 py-0.5 text-[10px] text-muted-foreground"
+							<div class="flex h-5 min-w-0 gap-1 overflow-hidden">
+								{#each displayTags as tag (tag)}
+									<span
+										class="min-w-0 truncate rounded-md border border-border/60 bg-muted/45 px-1.5 py-0.5 text-[10px] text-muted-foreground"
 										>
-											{tag}
-										</span>
-									{/each}
-								</div>
-							{/if}
+										{tag}
+									</span>
+								{/each}
+							</div>
 						</div>
 					</button>
+				{/each}
+					</div>
 				{/each}
 			</div>
 		{/if}
 	</div>
 </section>
+
+<svelte:window bind:innerWidth />
