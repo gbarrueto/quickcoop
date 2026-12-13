@@ -910,4 +910,75 @@ describe('Turso/libSQL persistence & Hono API', () => {
 			globalThis.fetch = originalFetch;
 		}
 	});
+
+	it('GET /api/steam/friends tells only the Steam account owner which friends are on QuickCoop', async () => {
+		const originalFetch = globalThis.fetch;
+		const originalSteamKey = process.env.STEAM_API_KEY;
+		process.env.STEAM_API_KEY = 'test-steam-key';
+
+		const owner = await signUpAndGetCookie('Owner', 'owner@example.com');
+		const friend = await signUpAndGetCookie('FriendOnQcoop', 'friend@example.com');
+		const db = getDb();
+		await db.insert(externalAccounts).values([
+			{
+				id: 'ext-owner',
+				userId: owner.userId,
+				provider: 'steam',
+				providerAccountId: '76561198000000010',
+				createdAt: Date.now()
+			},
+			{
+				id: 'ext-friend',
+				userId: friend.userId,
+				provider: 'steam',
+				providerAccountId: '76561198000000020',
+				createdAt: Date.now()
+			}
+		]);
+
+		globalThis.fetch = (async (input: string | URL | Request) => {
+			const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+			if (url.includes('GetFriendList')) {
+				return Response.json({
+					friendslist: {
+						friends: [{ steamid: '76561198000000020' }, { steamid: '76561198000000030' }]
+					}
+				});
+			}
+			if (url.includes('GetPlayerSummaries')) {
+				return Response.json({
+					response: {
+						players: [
+							{ steamid: '76561198000000020', personaname: 'Linked', communityvisibilitystate: 3 },
+							{ steamid: '76561198000000030', personaname: 'Stranger', communityvisibilitystate: 3 }
+						]
+					}
+				});
+			}
+			throw new Error(`Unexpected fetch in test: ${url}`);
+		}) as typeof fetch;
+
+		type FriendsBody = { friends: Array<{ steamId: string; qcoopUserId: string | null }> };
+		const qcoopIdOf = (body: FriendsBody, steamId: string) =>
+			body.friends.find((f) => f.steamId === steamId)?.qcoopUserId;
+
+		try {
+			const ownerRes = await api.request('/api/steam/friends?steamId=76561198000000010', {
+				headers: { cookie: owner.cookie }
+			});
+			expect(ownerRes.status).toBe(200);
+			const ownerBody = (await ownerRes.json()) as FriendsBody;
+			expect(qcoopIdOf(ownerBody, '76561198000000020')).toBe(friend.userId);
+			expect(qcoopIdOf(ownerBody, '76561198000000030')).toBeNull();
+
+			// Anyone can list a public friends list, but not learn who is on QuickCoop.
+			const strangerRes = await api.request('/api/steam/friends?steamId=76561198000000010');
+			const strangerBody = (await strangerRes.json()) as FriendsBody;
+			expect(qcoopIdOf(strangerBody, '76561198000000020')).toBeNull();
+		} finally {
+			globalThis.fetch = originalFetch;
+			if (originalSteamKey === undefined) delete process.env.STEAM_API_KEY;
+			else process.env.STEAM_API_KEY = originalSteamKey;
+		}
+	});
 });

@@ -159,7 +159,14 @@ export const apiClient = {
 
 	steamFriends: (steamId: string) =>
 		fetchJson<{
-			friends: Array<{ steamId: string; name: string; avatar: string | null; isPrivate: boolean }>;
+			friends: Array<{
+				steamId: string;
+				name: string;
+				avatar: string | null;
+				isPrivate: boolean;
+				qcoopUserId: string | null;
+				qcoopUsername: string | null;
+			}>;
 			isPrivate: boolean;
 		}>(`/api/steam/friends?steamId=${encodeURIComponent(steamId)}`),
 

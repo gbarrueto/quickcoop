@@ -495,7 +495,9 @@ class MatchingStore {
 						accountId: friend.steamId,
 						displayName: friend.name,
 						avatar: friend.avatar,
-						isPrivate: friend.isPrivate
+						isPrivate: friend.isPrivate,
+						qcoopUserId: friend.qcoopUserId ?? null,
+						qcoopUsername: friend.qcoopUsername ?? null
 					};
 					return {
 						profileId: `steam:${friend.steamId}`,
