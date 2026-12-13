@@ -1,3 +1,4 @@
+import { hasRequirementDetails } from '$lib/domain/specs';
 import { and, eq } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { hashIdFromString, isCoopOrMultiplayerLabel } from '$lib/domain/matching';
@@ -858,7 +859,7 @@ function cachedEpicToGameCard(cached: CachedListing, dlcs: GameDlc[]): GameCard 
 		players: cached.maxPlayers,
 		description: cached.description,
 		price: cached.price,
-		requirements: cached.requirements,
+		requirements: hasRequirementDetails(cached.requirements) ? cached.requirements : null,
 		...(dlcs.length > 0 ? { dlcs } : {})
 	};
 }

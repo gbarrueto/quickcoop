@@ -359,3 +359,19 @@ export function evaluateParticipantCompatibility(
 		checks
 	};
 }
+
+/** Whether parsed requirements carry anything to show; an object with only empty fields does not. */
+export function hasRequirementDetails(
+	req: ParsedRequirements | null | undefined
+): req is ParsedRequirements {
+	if (!req) return false;
+	return Boolean(
+		req.os ||
+		req.processor ||
+		req.graphics ||
+		req.memoryGb ||
+		req.storageGb ||
+		req.vramGb ||
+		req.rawText
+	);
+}

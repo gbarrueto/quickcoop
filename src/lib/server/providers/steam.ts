@@ -1,3 +1,4 @@
+import { hasRequirementDetails } from '$lib/domain/specs';
 import { isCoopOrMultiplayerLabel, normalizeGameName } from '$lib/domain/matching';
 import type { GameCard, GamePrice, ParsedRequirements, TrendingGame } from '$lib/types';
 import {
@@ -25,12 +26,6 @@ let inFlightTrending: Promise<{
 	games: TrendingGame[];
 	cached: boolean;
 }> | null = null;
-
-function hasParsedRequirements(
-	req: ParsedRequirements | null | undefined
-): req is ParsedRequirements {
-	return Boolean(req && Object.keys(req).length > 0);
-}
 
 export type SteamOwnedGame = {
 	appid: number;
@@ -416,7 +411,7 @@ function cachedToGameCard(cached: CachedListing): GameCard {
 		players: cached.maxPlayers,
 		description: cached.description,
 		price: cached.price,
-		requirements: hasParsedRequirements(cached.requirements) ? cached.requirements : null
+		requirements: hasRequirementDetails(cached.requirements) ? cached.requirements : null
 	};
 }
 
@@ -539,7 +534,7 @@ export async function getSteamGameRequirements(
 		const cached = await getCachedListings('steam', [String(targetId)]);
 		const existing = cached.get(String(targetId));
 		if (existing && existing.requirements !== null) {
-			return hasParsedRequirements(existing.requirements) ? existing.requirements : null;
+			return hasRequirementDetails(existing.requirements) ? existing.requirements : null;
 		}
 		existingCache = cached;
 	}
@@ -550,7 +545,7 @@ export async function getSteamGameRequirements(
 			const cached = await getCachedListings('steam', [String(targetId)]);
 			const existing = cached.get(String(targetId));
 			if (existing && existing.requirements !== null) {
-				return hasParsedRequirements(existing.requirements) ? existing.requirements : null;
+				return hasRequirementDetails(existing.requirements) ? existing.requirements : null;
 			}
 			existingCache = cached;
 		}
@@ -565,7 +560,7 @@ export async function getSteamGameRequirements(
 			const cached = await getCachedListings('steam', [String(fallbackId)]);
 			const existing = cached.get(String(fallbackId));
 			if (existing && existing.requirements !== null) {
-				return hasParsedRequirements(existing.requirements) ? existing.requirements : null;
+				return hasRequirementDetails(existing.requirements) ? existing.requirements : null;
 			}
 			existingCache = cached;
 			details = await fetchSteamAppDetails(fallbackId);

@@ -24,7 +24,11 @@ import {
 	type SourceLibrary
 } from '$lib/domain/matching';
 import { buildUserRecommendations, getTopPlayedTags } from '$lib/domain/recommendations';
-import { DEFAULT_PLAYER_SPECS, HARDWARE_TIER_PRESETS } from '$lib/domain/specs';
+import {
+	DEFAULT_PLAYER_SPECS,
+	HARDWARE_TIER_PRESETS,
+	hasRequirementDetails
+} from '$lib/domain/specs';
 import { sessionStore } from '$lib/stores/session.svelte';
 import type {
 	CategoryFilterMode,
@@ -54,21 +58,6 @@ export function getProfileAvatar(profile: FriendProfile): string | null {
 		if (id.avatar) return id.avatar;
 	}
 	return null;
-}
-
-function hasRequirementDetails(
-	req: ParsedRequirements | null | undefined
-): req is ParsedRequirements {
-	if (!req) return false;
-	return Boolean(
-		req.os ||
-		req.processor ||
-		req.graphics ||
-		req.memoryGb ||
-		req.storageGb ||
-		req.vramGb ||
-		req.rawText
-	);
 }
 
 function deriveConnectionsFromIdentities(

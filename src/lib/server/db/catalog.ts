@@ -1,3 +1,4 @@
+import { hasRequirementDetails } from '$lib/domain/specs';
 import { and, desc, eq, inArray } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { hashIdFromString } from '$lib/domain/matching';
@@ -57,10 +58,6 @@ function safeParse<T>(raw: string | null | undefined, fallback: T): T {
 	} catch {
 		return fallback;
 	}
-}
-
-function hasRealReqs(req: ParsedRequirements | null | undefined): req is ParsedRequirements {
-	return Boolean(req && Object.keys(req).length > 0);
 }
 
 export function primaryImageUrl(images: { type: string; url: string }[]): string | null {
@@ -195,9 +192,9 @@ export async function upsertListings(
 		const mergedCoop = [...new Set([...(prev?.coopModes ?? []), ...(input.coopModes ?? [])])];
 		const mergedImages = input.images.length > 0 ? input.images : (prev?.images ?? []);
 		const mergedDesc = input.description ?? prev?.description ?? null;
-		const mergedReqs = hasRealReqs(input.requirements)
+		const mergedReqs = hasRequirementDetails(input.requirements)
 			? input.requirements
-			: hasRealReqs(prev?.requirements)
+			: hasRequirementDetails(prev?.requirements)
 				? prev.requirements
 				: (input.requirements ?? prev?.requirements ?? null);
 		const mergedPrice = input.price ?? prev?.price ?? null;
