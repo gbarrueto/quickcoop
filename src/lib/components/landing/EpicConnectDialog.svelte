@@ -29,19 +29,6 @@
 		inSyncFlow && ((popupClosed && !extensionAvailable) || manualFallback)
 	);
 
-	let formattedLastSynced = $derived.by(() => {
-		const ts = sessionStore.epicLastSyncedAt;
-		if (!ts) return null;
-		try {
-			return new Intl.DateTimeFormat(undefined, {
-				dateStyle: 'medium',
-				timeStyle: 'short'
-			}).format(new Date(ts));
-		} catch {
-			return new Date(ts).toLocaleString();
-		}
-	});
-
 	function resetFlow() {
 		flowSeq += 1;
 		epicError = null;
@@ -203,9 +190,9 @@
 					<span class="font-mono text-xs text-muted-foreground">
 						Account ID: {sessionStore.epicAccountId}
 					</span>
-					{#if formattedLastSynced}
+					{#if sessionStore.epicLastSyncedLabel}
 						<span class="text-xs text-muted-foreground">
-							Last synced: {formattedLastSynced}
+							Last synced: {sessionStore.epicLastSyncedLabel}
 						</span>
 					{/if}
 				</div>

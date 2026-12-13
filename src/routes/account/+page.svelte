@@ -33,12 +33,6 @@
 		Boolean(sessionStore.user) && nameDraft.trim() !== '' && nameDraft.trim() !== sessionStore.user?.name
 	);
 
-	let epicUpdatedLabel = $derived.by(() => {
-		const ts = sessionStore.epicLastSyncedAt;
-		if (!ts) return null;
-		return new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(new Date(ts));
-	});
-
 	async function saveName() {
 		const user = sessionStore.user;
 		const name = nameDraft.trim();
@@ -217,8 +211,8 @@
 							{#if sessionStore.epicDisplayName}
 								<span class="text-[13px] text-muted-foreground">{sessionStore.epicDisplayName}</span>
 							{/if}
-							{#if epicUpdatedLabel}
-								<span class="text-[13px] text-muted-foreground">Updated {epicUpdatedLabel}</span>
+							{#if sessionStore.epicLastSyncedLabel}
+								<span class="text-[13px] text-muted-foreground">Updated {sessionStore.epicLastSyncedLabel}</span>
 							{/if}
 						{/if}
 					</span>
