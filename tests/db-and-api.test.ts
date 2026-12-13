@@ -10,6 +10,8 @@ import {
 } from '../src/lib/server/db/external-accounts';
 import { deleteCache, getCache, setCache } from '../src/lib/server/db/kv-cache';
 import { externalAccounts, gameListings, games, kvCache } from '../src/lib/server/db/schema';
+import { mergeEnrichedMetadata } from '../src/lib/server/providers/enrichment';
+import { buildSteamGameDetails } from '../src/lib/server/providers/steam';
 
 function extractCookies(res: Response): string {
 	const raw = res.headers.get('set-cookie') ?? '';
@@ -1041,6 +1043,94 @@ describe('Turso/libSQL persistence & Hono API', () => {
 			globalThis.fetch = originalFetch;
 			if (originalSteamKey === undefined) delete process.env.STEAM_API_KEY;
 			else process.env.STEAM_API_KEY = originalSteamKey;
+		}
+	});
+
+	it('mergeEnrichedMetadata keeps an existing rating and Steam enrichment fills only unrated games', async () => {
+		const ratedTarget = {
+			tags: ['Puzzle'],
+			coopModes: ['Online Co-op'],
+			rating: 95 as number | null,
+			maxPlayers: null as string | null,
+			price: null
+		};
+		mergeEnrichedMetadata(ratedTarget, {
+			tags: ['Puzzle', 'Sci-Fi'],
+			coopModes: ['Online Co-op', 'Split Screen'],
+			rating: 72,
+			maxPlayers: 'Up to 2 players'
+		});
+		expect(ratedTarget.rating).toBe(95);
+		expect(ratedTarget.tags).toEqual(['Puzzle', 'Sci-Fi']);
+		expect(ratedTarget.coopModes).toEqual(['Online Co-op', 'Split Screen']);
+		expect(ratedTarget.maxPlayers).toBe('Up to 2 players');
+
+		const originalFetch = globalThis.fetch;
+		const originalClientId = process.env.IGDB_CLIENT_ID;
+		const originalClientSecret = process.env.IGDB_CLIENT_SECRET;
+		process.env.IGDB_CLIENT_ID = 'test-igdb-id';
+		process.env.IGDB_CLIENT_SECRET = 'test-igdb-secret';
+
+		globalThis.fetch = (async (input: string | URL | Request) => {
+			const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+			if (url.includes('appdetails?appids=620')) {
+				return Response.json({
+					'620': {
+						success: true,
+						data: {
+							name: 'Portal 2',
+							type: 'game',
+							metacritic: { score: 95 },
+							genres: [{ description: 'Puzzle' }],
+							categories: [{ description: 'Online Co-op' }]
+						}
+					}
+				});
+			}
+			if (url.includes('appdetails?appids=999')) {
+				return Response.json({
+					'999': {
+						success: true,
+						data: {
+							name: 'Unrated Co-op',
+							type: 'game',
+							genres: [{ description: 'Action' }],
+							categories: [{ description: 'Online Co-op' }]
+						}
+					}
+				});
+			}
+			if (url.includes('id.twitch.tv/oauth2/token')) {
+				return Response.json({ access_token: 'igdb-test-token', expires_in: 3600 });
+			}
+			if (url.includes('api.igdb.com/v4/games')) {
+				return Response.json([
+					{
+						name: 'Unrated Co-op',
+						total_rating: 83.6,
+						genres: [{ name: 'Indie' }],
+						multiplayer_modes: [{ onlinecoop: true, onlinecoopmax: 4 }]
+					}
+				]);
+			}
+			throw new Error(`Unexpected fetch in test: ${url}`);
+		}) as typeof fetch;
+
+		try {
+			const { games: loaded } = await buildSteamGameDetails([620, 999]);
+			const portal = loaded.find((g) => g.appId === 620);
+			const unrated = loaded.find((g) => g.appId === 999);
+			expect(portal?.rating).toBe(95);
+			expect(unrated?.rating).toBe(84);
+			expect(unrated?.players).toBe('Up to 4 players');
+			expect(unrated?.tags).toEqual(expect.arrayContaining(['Action', 'Online Co-op', 'Indie']));
+		} finally {
+			globalThis.fetch = originalFetch;
+			await deleteCache('igdb:oauth_token');
+			if (originalClientId === undefined) delete process.env.IGDB_CLIENT_ID;
+			else process.env.IGDB_CLIENT_ID = originalClientId;
+			if (originalClientSecret === undefined) delete process.env.IGDB_CLIENT_SECRET;
+			else process.env.IGDB_CLIENT_SECRET = originalClientSecret;
 		}
 	});
 });

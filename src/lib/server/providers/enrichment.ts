@@ -29,6 +29,39 @@ export type EnrichedMetadata = {
 	price: GamePrice | null;
 };
 
+export type MergeableListingMetadata = {
+	tags: string[];
+	coopModes?: string[];
+	rating?: number | null;
+	maxPlayers?: string | null;
+	price?: GamePrice | null;
+};
+
+/**
+ * Merges external enrichment metadata into a listing in place: appends unique tags and co-op
+ * modes, and fills rating, maxPlayers, and price only when missing.
+ */
+export function mergeEnrichedMetadata(
+	target: MergeableListingMetadata,
+	enriched: Partial<EnrichedMetadata>
+): void {
+	if (enriched.tags && enriched.tags.length > 0) {
+		target.tags = [...new Set([...target.tags, ...enriched.tags])];
+	}
+	if (enriched.coopModes && enriched.coopModes.length > 0) {
+		target.coopModes = [...new Set([...(target.coopModes ?? []), ...enriched.coopModes])];
+	}
+	if (enriched.rating != null) {
+		target.rating = target.rating ?? enriched.rating;
+	}
+	if (enriched.maxPlayers != null) {
+		target.maxPlayers = target.maxPlayers ?? enriched.maxPlayers;
+	}
+	if (enriched.price != null) {
+		target.price = target.price ?? enriched.price;
+	}
+}
+
 type IgdbGameRecord = {
 	name?: string;
 	total_rating?: number;

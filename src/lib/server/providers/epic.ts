@@ -1,11 +1,9 @@
-import { hasRequirementDetails } from '$lib/domain/specs';
 import { and, eq } from 'drizzle-orm';
 import { hashIdFromString, isCoopOrMultiplayerLabel } from '$lib/domain/matching';
 import type { GameCard, GameDlc, ParsedRequirements } from '$lib/types';
 import {
 	deleteUserGamesByProvider,
 	getCachedListings,
-	primaryImageUrl,
 	upsertListings,
 	type CachedListing,
 	type UpsertListingInput
@@ -18,8 +16,13 @@ import {
 	saveExternalAccount
 } from '../db/external-accounts';
 import { externalAccounts } from '../db/schema';
-import { enrichGameMetadata, hasEnrichmentConfig } from './enrichment';
-import { mapWithConcurrency, parseCapacityGb } from './utils';
+import { enrichGameMetadata, hasEnrichmentConfig, mergeEnrichedMetadata } from './enrichment';
+import {
+	assignRequirementField,
+	listingToGameCard,
+	mapWithConcurrency,
+	type GameCardListingSource
+} from './utils';
 
 const EPIC_TOKEN_URL =
 	'https://account-public-service-prod03.ol.epicgames.com/account/api/oauth/token';
@@ -711,22 +714,7 @@ function parseEpicRequirements(product: EpicStoreContentProduct | null): ParsedR
 		if (!title || !value) continue;
 
 		rawLines.push(`${title}: ${value}`);
-		const key = title.toLowerCase();
-		if (key.includes('os') || key.includes('operating')) {
-			req.os = value;
-		} else if (key.includes('cpu') || key.includes('processor')) {
-			req.processor = value;
-		} else if (key.includes('memory') || key.includes('ram')) {
-			const gb = parseCapacityGb(value);
-			if (gb !== undefined) req.memoryGb = gb;
-		} else if (key.includes('gpu') || key.includes('graphics') || key.includes('video')) {
-			req.graphics = value;
-			const vram = parseCapacityGb(value);
-			if (vram !== undefined) req.vramGb = vram;
-		} else if (key.includes('storage') || key.includes('disk') || key.includes('drive')) {
-			const gb = parseCapacityGb(value);
-			if (gb !== undefined) req.storageGb = gb;
-		}
+		assignRequirementField(req, title, value);
 	}
 
 	if (rawLines.length > 0) req.rawText = rawLines.join('\n');
@@ -791,22 +779,12 @@ export function countPendingEpicPublicEnrichment(
 	return count;
 }
 
-function cachedEpicToGameCard(cached: CachedListing, dlcs: GameDlc[]): GameCard {
-	return {
-		appId: hashIdFromString(cached.storeGameId),
-		storeGameId: cached.storeGameId,
-		name: cached.title,
-		imageUrl: primaryImageUrl(cached.images) ?? '',
+function toEpicGameCard(source: GameCardListingSource, dlcs: GameDlc[]): GameCard {
+	return listingToGameCard(source, {
 		platform: 'epic',
-		tags: cached.tags,
-		coopModes: cached.coopModes,
-		rating: cached.rating,
-		players: cached.maxPlayers,
-		description: cached.description,
-		price: cached.price,
-		requirements: hasRequirementDetails(cached.requirements) ? cached.requirements : null,
-		...(dlcs.length > 0 ? { dlcs } : {})
-	};
+		appId: hashIdFromString(source.storeGameId),
+		dlcs
+	});
 }
 
 /**
@@ -912,21 +890,7 @@ export async function loadEpicGamesFromSnapshot(
 			await mapWithConcurrency(adapterBatch, 4, async (input) => {
 				const enriched = await enrichGameMetadata(input.title, 'epic');
 				if (!enriched) return;
-				if (enriched.tags.length > 0) {
-					input.tags = [...new Set([...input.tags, ...enriched.tags])];
-				}
-				if (enriched.coopModes.length > 0) {
-					input.coopModes = [...new Set([...(input.coopModes ?? []), ...enriched.coopModes])];
-				}
-				if (enriched.rating !== null) {
-					input.rating = input.rating ?? enriched.rating;
-				}
-				if (enriched.maxPlayers !== null) {
-					input.maxPlayers = input.maxPlayers ?? enriched.maxPlayers;
-				}
-				if (enriched.price !== null) {
-					input.price = input.price ?? enriched.price;
-				}
+				mergeEnrichedMetadata(input, enriched);
 			});
 		}
 
@@ -957,25 +921,7 @@ export async function loadEpicGamesFromSnapshot(
 		const updated = enrichedOverrides.get(id);
 		const dlcs = dlcsByParent.get(id) ?? [];
 
-		if (updated) {
-			games.push({
-				appId: hashIdFromString(updated.storeGameId),
-				storeGameId: updated.storeGameId,
-				name: updated.title,
-				imageUrl: primaryImageUrl(updated.images) ?? '',
-				platform: 'epic',
-				tags: updated.tags,
-				coopModes: updated.coopModes ?? [],
-				rating: updated.rating ?? null,
-				players: updated.maxPlayers ?? null,
-				description: updated.description,
-				price: updated.price ?? null,
-				requirements: updated.requirements,
-				...(dlcs.length > 0 ? { dlcs } : {})
-			});
-		} else {
-			games.push(cachedEpicToGameCard(cached, dlcs));
-		}
+		games.push(toEpicGameCard(updated ?? cached, dlcs));
 	}
 
 	return games;

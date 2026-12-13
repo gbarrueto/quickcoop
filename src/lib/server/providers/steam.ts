@@ -3,14 +3,18 @@ import { isCoopOrMultiplayerLabel, normalizeGameName } from '$lib/domain/matchin
 import type { GameCard, GamePrice, ParsedRequirements, TrendingGame } from '$lib/types';
 import {
 	getCachedListings,
-	primaryImageUrl,
 	upsertListings,
 	type CachedListing,
 	type UpsertListingInput
 } from '../db/catalog';
 import { getOrFetchCached } from '../db/kv-cache';
-import { fetchIgdbMetadata, hasIgdbConfig } from './enrichment';
-import { mapWithConcurrency, parseCapacityGb } from './utils';
+import { fetchIgdbMetadata, hasIgdbConfig, mergeEnrichedMetadata } from './enrichment';
+import {
+	assignRequirementField,
+	listingToGameCard,
+	mapWithConcurrency,
+	type GameCardListingSource
+} from './utils';
 
 const STEAM_OPENID_ENDPOINT = 'https://steamcommunity.com/openid/login';
 const STEAM_API_BASE = 'https://api.steampowered.com';
@@ -256,25 +260,7 @@ function parseSteamRequirements(html: string): ParsedRequirements {
 	for (const line of lines) {
 		const colonIdx = line.indexOf(':');
 		if (colonIdx === -1) continue;
-		const label = line.slice(0, colonIdx).replace(/\*/g, '').trim().toLowerCase();
-		const value = line.slice(colonIdx + 1).trim();
-		if (!value) continue;
-
-		if (label === 'os' || label === 'operating system') {
-			result.os = value;
-		} else if (label === 'processor' || label === 'cpu') {
-			result.processor = value;
-		} else if (label === 'memory' || label === 'ram') {
-			const gb = parseCapacityGb(value);
-			if (gb !== undefined) result.memoryGb = gb;
-		} else if (label === 'graphics' || label === 'video card' || label === 'gpu') {
-			result.graphics = value;
-			const vram = parseCapacityGb(value);
-			if (vram !== undefined) result.vramGb = vram;
-		} else if (label === 'storage' || label === 'hard drive' || label === 'disk space') {
-			const gb = parseCapacityGb(value);
-			if (gb !== undefined) result.storageGb = gb;
-		}
+		assignRequirementField(result, line.slice(0, colonIdx), line.slice(colonIdx + 1));
 	}
 
 	return result;
@@ -390,24 +376,13 @@ function toUpsertInput(details: SteamAppDetails): UpsertListingInput {
 	};
 }
 
-function cachedToGameCard(cached: CachedListing): GameCard {
-	const appId = Number(cached.storeGameId) || 0;
-	return {
-		appId,
-		storeGameId: cached.storeGameId,
-		name: cached.title,
-		imageUrl:
-			primaryImageUrl(cached.images) ??
-			`https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/${appId}/header.jpg`,
+function toSteamGameCard(source: GameCardListingSource): GameCard {
+	const appId = Number(source.storeGameId) || 0;
+	return listingToGameCard(source, {
 		platform: 'steam',
-		tags: cached.tags,
-		coopModes: cached.coopModes,
-		rating: cached.rating,
-		players: cached.maxPlayers,
-		description: cached.description,
-		price: cached.price,
-		requirements: hasRequirementDetails(cached.requirements) ? cached.requirements : null
-	};
+		appId,
+		fallbackImageUrl: steamHeaderImageUrl(appId)
+	});
 }
 
 export async function buildSteamGameDetails(
@@ -449,23 +424,11 @@ export async function buildSteamGameDetails(
 		await mapWithConcurrency(unratedGames, 4, async (input) => {
 			const igdb = await fetchIgdbMetadata(input.title);
 			if (!igdb) return;
-			if (igdb.rating !== null) {
-				input.rating = igdb.rating;
-			}
-			if (igdb.coopModes.length > 0) {
-				input.coopModes = [...new Set([...(input.coopModes ?? []), ...igdb.coopModes])];
-			}
-			if (igdb.tags.length > 0) {
-				input.tags = [...new Set([...input.tags, ...igdb.tags])];
-			}
-			if (igdb.maxPlayers !== null) {
-				input.maxPlayers = input.maxPlayers ?? igdb.maxPlayers;
-			}
+			mergeEnrichedMetadata(input, igdb);
 		});
 	}
 
 	const newlyUpsertedIds = await upsertListings('steam', upsertInputs, cachedMap);
-	const detailsByStoreId = new Map(validDetails.map((d) => [String(d.appId), d]));
 	const inputByStoreId = new Map(upsertInputs.map((i) => [i.storeGameId, i]));
 
 	const games: GameCard[] = [];
@@ -479,32 +442,18 @@ export async function buildSteamGameDetails(
 				excludedAppIds.add(appId);
 				continue;
 			}
-			games.push(cachedToGameCard(cached));
+			games.push(toSteamGameCard(cached));
 			continue;
 		}
 
-		const fresh = detailsByStoreId.get(storeId);
 		const freshInput = inputByStoreId.get(storeId);
-		if (!fresh || !freshInput || !newlyUpsertedIds.has(storeId)) continue;
-		if (!includeNsfw && fresh.isNsfw) {
+		if (!freshInput || !newlyUpsertedIds.has(storeId)) continue;
+		if (!includeNsfw && freshInput.isNsfw) {
 			excludedAppIds.add(appId);
 			continue;
 		}
 
-		games.push({
-			appId: fresh.appId,
-			storeGameId: storeId,
-			name: fresh.name,
-			imageUrl: fresh.imageUrl,
-			platform: 'steam',
-			tags: freshInput.tags,
-			coopModes: freshInput.coopModes ?? fresh.coopModes,
-			rating: freshInput.rating ?? null,
-			players: freshInput.maxPlayers ?? null,
-			description: fresh.description,
-			price: fresh.price,
-			requirements: fresh.requirements
-		});
+		games.push(toSteamGameCard(freshInput));
 	}
 
 	return { games, excludedAppIds };
