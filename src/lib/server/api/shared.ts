@@ -1,0 +1,194 @@
+import type { Context } from 'hono';
+import { getCookie, deleteCookie } from 'hono/cookie';
+import { and, eq, inArray } from 'drizzle-orm';
+import { createHmac, timingSafeEqual } from 'node:crypto';
+import type { GameCard } from '$lib/types';
+import { getAuthSecret } from '../auth';
+import { ensureDbSchema, getDb } from '../db/client';
+import { deleteCache, getCache } from '../db/kv-cache';
+import { externalAccounts, user as userTable } from '../db/schema';
+import type { EpicFriend } from '../providers/epic';
+
+export const EPIC_SESSION_COOKIE = 'qcoop_epic_session';
+export const EPIC_GUEST_SNAPSHOT_TTL = 7 * 24 * 60 * 60; // 7 days
+export const EPIC_GUEST_MIGRATE_MAX_AGE_MS = 60 * 60 * 1000; // 60 minutes (limits shared-PC link window)
+export const STEAM_PROOF_COOKIE = 'qcoop_steam_proof';
+export const STEAM_PROOF_TTL_SECONDS = 24 * 60 * 60; // 24 hours
+
+export type EpicGuestSnapshot = {
+	accountId: string;
+	displayName: string | null;
+	storeGameIds: string[];
+	friends: EpicFriend[];
+	friendsSynced: boolean;
+	syncedAt: number;
+};
+
+export type ApiEnv = {
+	Variables: {
+		userId: string | null;
+		user: { id: string; email: string; name: string } | null;
+	};
+};
+
+export function ndjsonLibraryStream<T>(
+	progress: { newGames: number; batchSize: number },
+	work: () => Promise<T>,
+	errorMessage: string
+): Response {
+	const encoder = new TextEncoder();
+	const stream = new ReadableStream<Uint8Array>({
+		async start(controller) {
+			try {
+				controller.enqueue(
+					encoder.encode(`${JSON.stringify({ type: 'progress', ...progress })}\n`)
+				);
+				const data = await work();
+				controller.enqueue(encoder.encode(`${JSON.stringify({ type: 'done', data })}\n`));
+			} catch (err) {
+				console.error('[api/library-stream] failed:', err);
+				controller.enqueue(
+					encoder.encode(`${JSON.stringify({ type: 'error', status: 502, error: errorMessage })}\n`)
+				);
+			} finally {
+				controller.close();
+			}
+		}
+	});
+	return new Response(stream, {
+		headers: {
+			'Content-Type': 'application/x-ndjson; charset=utf-8',
+			'Cache-Control': 'no-cache, no-transform',
+			'X-Accel-Buffering': 'no'
+		}
+	});
+}
+
+export function stripRequirementsRawText(game: GameCard): GameCard {
+	if (!game.requirements) return game;
+	const { rawText: _rawText, ...summary } = game.requirements;
+	return {
+		...game,
+		requirements: Object.keys(summary).length > 0 ? summary : null
+	};
+}
+
+export function safeEqualStrings(a: string, b: string): boolean {
+	const bufA = Buffer.from(a);
+	const bufB = Buffer.from(b);
+	if (bufA.length !== bufB.length) return false;
+	return timingSafeEqual(bufA, bufB);
+}
+
+export function signSteamProof(steamId: string): string {
+	const expiresAt = Date.now() + STEAM_PROOF_TTL_SECONDS * 1000;
+	const payload = `${steamId}.${expiresAt}`;
+	const sig = createHmac('sha256', getAuthSecret({ allowTokenKeyFallback: true }))
+		.update(payload)
+		.digest('hex');
+	return `${payload}.${sig}`;
+}
+
+export function verifySteamProof(token: string | undefined): string | null {
+	if (!token) return null;
+	const parts = token.split('.');
+	if (parts.length !== 3) return null;
+	const [steamId, expiresRaw, sig] = parts;
+	if (!/^\d{17}$/.test(steamId)) return null;
+	const expiresAt = Number(expiresRaw);
+	if (!Number.isFinite(expiresAt) || Date.now() > expiresAt) return null;
+
+	const expectedSig = createHmac('sha256', getAuthSecret({ allowTokenKeyFallback: true }))
+		.update(`${steamId}.${expiresRaw}`)
+		.digest('hex');
+	if (!safeEqualStrings(sig, expectedSig)) return null;
+	return steamId;
+}
+
+export function getPublicOrigin(c: Context<ApiEnv>): string {
+	const envUrl = process.env.PUBLIC_APP_URL?.trim();
+	if (envUrl) {
+		try {
+			return new URL(envUrl).origin;
+		} catch {
+			// Ignore malformed PUBLIC_APP_URL
+		}
+	}
+	const fwdHost = c.req.header('x-forwarded-host')?.split(',')[0]?.trim();
+	if (fwdHost) {
+		const fwdProto = c.req.header('x-forwarded-proto')?.split(',')[0]?.trim() || 'https';
+		try {
+			return new URL(`${fwdProto}://${fwdHost}`).origin;
+		} catch {
+			// Ignore malformed forwarded headers
+		}
+	}
+	return new URL(c.req.url).origin;
+}
+
+export async function readGuestEpicSnapshot(
+	sessionId: string | undefined
+): Promise<EpicGuestSnapshot | null> {
+	if (!sessionId) return null;
+	return getCache<EpicGuestSnapshot>(`epic:snapshot:${sessionId}`, { skipL1: true });
+}
+
+export async function clearGuestEpicSnapshot(c: Context<ApiEnv>): Promise<void> {
+	const sessionId = getCookie(c, EPIC_SESSION_COOKIE);
+	if (!sessionId) return;
+	await deleteCache(`epic:snapshot:${sessionId}`);
+	deleteCookie(c, EPIC_SESSION_COOKIE, { path: '/' });
+}
+
+/** Maps store account ids to the QuickCoop users that linked them, in chunked queries. */
+export async function findQcoopUsersByAccount(
+	provider: 'steam' | 'epic',
+	accountIds: string[]
+): Promise<Map<string, { userId: string; username: string }>> {
+	const found = new Map<string, { userId: string; username: string }>();
+	if (accountIds.length === 0) return found;
+	await ensureDbSchema();
+	const db = getDb();
+	for (let i = 0; i < accountIds.length; i += 200) {
+		const matches = await db
+			.select({
+				providerAccountId: externalAccounts.providerAccountId,
+				userId: externalAccounts.userId,
+				username: userTable.name
+			})
+			.from(externalAccounts)
+			.innerJoin(userTable, eq(externalAccounts.userId, userTable.id))
+			.where(
+				and(
+					eq(externalAccounts.provider, provider),
+					inArray(externalAccounts.providerAccountId, accountIds.slice(i, i + 200))
+				)
+			);
+		for (const m of matches) {
+			found.set(m.providerAccountId, { userId: m.userId, username: m.username });
+		}
+	}
+	return found;
+}
+
+function escapeJsString(value: string): string {
+	return JSON.stringify(value).replace(/</g, '\\u003c');
+}
+
+export function popupCallbackHtml(origin: string, payload: Record<string, unknown>): string {
+	return `<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>QCoop Auth</title></head>
+<body style="background:#171626;color:#f2f2f2;font-family:system-ui,sans-serif;display:grid;place-items:center;height:100vh;margin:0">
+  <p>Authentication complete. You can close this window.</p>
+  <script>
+    try {
+      if (window.opener) {
+        window.opener.postMessage(${escapeJsString(JSON.stringify(payload))}, ${escapeJsString(origin)});
+      }
+    } catch (e) {}
+    window.close();
+  </script>
+</body>
+</html>`;
+}
