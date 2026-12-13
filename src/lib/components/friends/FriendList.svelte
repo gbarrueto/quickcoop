@@ -1,15 +1,10 @@
 <script lang="ts">
-	import { Link2, Loader2, Lock, Search, UserPlus, Users, X } from '@lucide/svelte';
-	import Avatar from '$lib/components/Avatar.svelte';
+	import { Link2, Loader2, Lock, UserPlus, Users, X } from '@lucide/svelte';
+	import SearchField from '$lib/components/SearchField.svelte';
 	import LinkAccountDialog from '$lib/components/friends/LinkAccountDialog.svelte';
-	import StoreIcons from './StoreIcons.svelte';
+	import FriendIdentity from './FriendIdentity.svelte';
 	import { identityKey } from '$lib/domain/matching';
-	import {
-		getInitials,
-		getProfileAvatar,
-		getProfileDisplayName,
-		matchingStore
-	} from '$lib/stores/matching.svelte';
+	import { getProfileDisplayName, matchingStore } from '$lib/stores/matching.svelte';
 	import type { FriendProfile } from '$lib/types';
 
 	let searchQuery = $state('');
@@ -32,18 +27,7 @@
 </script>
 
 <div class="flex min-h-0 flex-1 flex-col gap-3">
-	<label class="relative flex">
-		<span class="sr-only">Search friends</span>
-		<Search
-			class="pointer-events-none absolute top-1/2 left-4 h-4 w-4 -translate-y-1/2 text-muted-foreground"
-		/>
-		<input
-			type="search"
-			bind:value={searchQuery}
-			placeholder="Search by name"
-			class="h-11 flex-1 rounded-full bg-background/70 pr-4 pl-10 text-sm text-foreground shadow-inset-well placeholder:text-muted-foreground focus:ring-2 focus:ring-ring/50 focus:outline-none"
-		/>
-	</label>
+	<SearchField bind:value={searchQuery} label="Search friends" />
 
 	{#if matchingStore.mergeNotice}
 		<p class="flex items-start justify-between gap-2 px-1 text-xs text-foreground/80">
@@ -83,39 +67,22 @@
 			{#each filteredFriends as profile (profile.profileId)}
 				{@const name = getProfileDisplayName(profile)}
 				{@const state = statusOf(profile)}
-				{@const qcoopUsername = profile.identities.find((id) => id.qcoopUsername)?.qcoopUsername}
 				<div
 					class="flex items-center gap-3 rounded-2xl py-2 pr-1.5 pl-2 transition-colors hover:bg-foreground/5"
 				>
-					<Avatar
-						seed={profile.profileId}
-						initials={getInitials(getProfileDisplayName(profile))}
-						url={getProfileAvatar(profile)}
-						class="h-9 w-9 text-sm text-white shadow-inset-highlight"
-					/>
-					<div class="flex min-w-0 flex-1 flex-col gap-0.5 text-left">
-						<span class="flex items-center gap-2">
-							<span class="truncate text-[15px] font-medium">{name}</span>
-							<StoreIcons identities={profile.identities} />
-							{#if qcoopUsername}
-								<span
-									title={`QuickCoop user: ${qcoopUsername}`}
-									class="shrink-0 rounded-full bg-secondary/15 px-1.5 py-0.5 text-[11px] leading-none font-medium text-secondary"
-								>
-									QCoop
+					<FriendIdentity {profile}>
+						{#snippet status()}
+							{#if state === 'private'}
+								<span class="inline-flex items-center gap-1.5 text-xs text-amber-200">
+									<Lock class="h-2.75 w-2.75" />Private profile
+								</span>
+							{:else if state === 'unlinked'}
+								<span class="inline-flex items-center gap-1.5 text-xs text-amber-200">
+									<UserPlus class="h-2.75 w-2.75" />Not on QuickCoop
 								</span>
 							{/if}
-						</span>
-						{#if state === 'private'}
-							<span class="inline-flex items-center gap-1.5 text-xs text-amber-200">
-								<Lock class="h-2.75 w-2.75" />Private profile
-							</span>
-						{:else if state === 'unlinked'}
-							<span class="inline-flex items-center gap-1.5 text-xs text-amber-200">
-								<UserPlus class="h-2.75 w-2.75" />Not on QuickCoop
-							</span>
-						{/if}
-					</div>
+						{/snippet}
+					</FriendIdentity>
 					{#if matchingStore.friends.length > 1}
 						<button
 							type="button"

@@ -1,16 +1,11 @@
 <script lang="ts">
-	import { Check, Search } from '@lucide/svelte';
+	import { Check } from '@lucide/svelte';
 	import Modal from '$lib/components/Modal.svelte';
-	import Avatar from '$lib/components/Avatar.svelte';
-	import StoreIcons from '$lib/components/friends/StoreIcons.svelte';
+	import SearchField from '$lib/components/SearchField.svelte';
+	import FriendIdentity from './FriendIdentity.svelte';
 	import { PLATFORM_ICONS } from '$lib/platforms';
 	import { identityKey, isLocalIdentity, isSimilarName, profileOwner } from '$lib/domain/matching';
-	import {
-		getInitials,
-		getProfileAvatar,
-		getProfileDisplayName,
-		matchingStore
-	} from '$lib/stores/matching.svelte';
+	import { getProfileDisplayName, matchingStore } from '$lib/stores/matching.svelte';
 	import type { FriendProfile, IdentityRef } from '$lib/types';
 
 	let {
@@ -160,19 +155,7 @@
 				<h3 id="link-add" class="px-1 text-[13px] text-muted-foreground">
 					Link more accounts of {name}
 				</h3>
-				<label class="relative flex">
-					<span class="sr-only">Search friends</span>
-					<Search
-						class="pointer-events-none absolute top-1/2 left-4 h-4 w-4 -translate-y-1/2 text-muted-foreground"
-					/>
-					<input
-						type="search"
-						bind:this={searchInput}
-						bind:value={query}
-						placeholder="Search by name"
-						class="h-11 flex-1 rounded-full bg-background/70 pr-4 pl-10 text-sm text-foreground shadow-inset-well placeholder:text-muted-foreground focus:ring-2 focus:ring-ring/50 focus:outline-none"
-					/>
-				</label>
+				<SearchField bind:value={query} bind:input={searchInput} label="Search friends" />
 
 				<ul class="-mx-2 flex min-h-0 flex-col gap-0.5 overflow-y-auto px-2">
 					{#each candidates as candidate (candidate.profileId)}
@@ -187,25 +170,7 @@
 									? 'bg-foreground/5'
 									: ''}"
 							>
-								<Avatar
-						seed={candidate.profileId}
-						initials={getInitials(getProfileDisplayName(candidate))}
-						url={getProfileAvatar(candidate)}
-						class="h-9 w-9 text-sm text-white shadow-inset-highlight"
-					/>
-								<span class="flex min-w-0 flex-1 items-center gap-2">
-									<span class="truncate text-[15px] font-medium">
-										{getProfileDisplayName(candidate)}
-									</span>
-									<StoreIcons identities={candidate.identities} />
-									{#if profileOwner(candidate)}
-										<span
-											class="shrink-0 rounded-full bg-secondary/15 px-1.5 py-0.5 text-[11px] leading-none font-medium text-secondary"
-										>
-											QCoop
-										</span>
-									{/if}
-								</span>
+								<FriendIdentity profile={candidate} />
 								<span
 									aria-hidden="true"
 									class="flex h-5 w-5 shrink-0 items-center justify-center rounded-full transition-colors {isPicked
