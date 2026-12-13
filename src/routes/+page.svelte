@@ -5,7 +5,7 @@
 	import { apiClient } from '$lib/api-client';
 	import { queryKeys } from '$lib/query-client';
 	import { sessionStore } from '$lib/stores/session.svelte';
-	import { PLATFORM_ICONS } from '$lib/platforms';
+	import { STORES } from '$lib/platforms';
 	import BackgroundEffects from '$lib/components/landing/BackgroundEffects.svelte';
 	import AppHeader from '$lib/components/AppHeader.svelte';
 	import SiteFooter from '$lib/components/landing/SiteFooter.svelte';
@@ -96,8 +96,8 @@
 										class={storeButtonClass(Boolean(sessionStore.steamId))}
 									>
 										{@render storeButtonContent(
-											PLATFORM_ICONS.steam.src,
-											'Steam',
+											STORES.steam.icon,
+											STORES.steam.name,
 											Boolean(sessionStore.steamId)
 										)}
 									</button>
@@ -109,8 +109,8 @@
 										class={storeButtonClass(Boolean(sessionStore.epicAccountId))}
 									>
 										{@render storeButtonContent(
-											PLATFORM_ICONS.epic.src,
-											'Epic Games',
+											STORES.epic.icon,
+											STORES.epic.name,
 											Boolean(sessionStore.epicAccountId)
 										)}
 									</button>
@@ -124,8 +124,8 @@
 										class={storeButtonClass(Boolean(sessionStore.hasGamePass))}
 									>
 										{@render storeButtonContent(
-											PLATFORM_ICONS.xbox.src,
-											'Xbox Game Pass',
+											STORES.xbox.icon,
+											STORES.xbox.name,
 											Boolean(sessionStore.hasGamePass)
 										)}
 									</button>

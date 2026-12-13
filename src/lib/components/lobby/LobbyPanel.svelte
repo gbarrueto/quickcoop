@@ -1,7 +1,7 @@
 <script lang="ts">
 	import Switch from '$lib/components/Switch.svelte';
 	import FriendList from '$lib/components/friends/FriendList.svelte';
-	import { PLATFORM_ICONS } from '$lib/platforms';
+	import { STORES } from '$lib/platforms';
 	import { sessionStore } from '$lib/stores/session.svelte';
 
 	let {
@@ -22,12 +22,12 @@
 
 		<div class="flex min-h-11 items-center justify-between gap-3 px-1">
 			<span class="flex items-center gap-3 text-sm font-medium">
-				<img src={PLATFORM_ICONS.steam.src} alt="" class="h-5.5 w-5.5 invert" />
+				<img src={STORES.steam.icon} alt="" class="h-5.5 w-5.5 invert" />
 				{#if sessionStore.steamId}
 					Steam Family
 					<span class="text-xs font-normal text-muted-foreground">Soon</span>
 				{:else}
-					Steam
+					{STORES.steam.name}
 				{/if}
 			</span>
 			{#if sessionStore.steamId}
@@ -39,8 +39,8 @@
 
 		<div class="flex min-h-11 items-center justify-between gap-3 px-1">
 			<span class="flex items-center gap-3 text-sm font-medium">
-				<img src={PLATFORM_ICONS.xbox.src} alt="" class="h-5.5 w-5.5 invert" />
-				Game Pass
+				<img src={STORES.xbox.icon} alt="" class="h-5.5 w-5.5 invert" />
+				{STORES.xbox.shortName}
 			</span>
 			<Switch
 				checked={sessionStore.hasGamePass}
@@ -51,8 +51,8 @@
 
 		<div class="flex min-h-11 items-center justify-between gap-3 px-1">
 			<span class="flex items-center gap-3 text-sm font-medium">
-				<img src={PLATFORM_ICONS.epic.src} alt="" class="h-5.5 w-5.5 invert" />
-				Epic
+				<img src={STORES.epic.icon} alt="" class="h-5.5 w-5.5 invert" />
+				{STORES.epic.shortName}
 				{#if sessionStore.epicNeedsResync}
 					<span class="text-xs font-normal text-amber-200">Needs update</span>
 				{/if}

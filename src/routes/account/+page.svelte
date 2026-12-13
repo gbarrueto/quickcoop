@@ -6,7 +6,7 @@
 	import EpicConnectDialog from '$lib/components/landing/EpicConnectDialog.svelte';
 	import ImportGamesDialog from '$lib/components/landing/ImportGamesDialog.svelte';
 	import SteamConnectDialog from '$lib/components/landing/SteamConnectDialog.svelte';
-	import { PLATFORM_ICONS } from '$lib/platforms';
+	import { PLANNED_STORES, STORES, type AccountStore } from '$lib/platforms';
 	import SpecsDialog from '$lib/components/matching/SpecsDialog.svelte';
 	import { getAuthClient } from '$lib/auth-client';
 	import { DEFAULT_PLAYER_SPECS } from '$lib/domain/specs';
@@ -21,8 +21,8 @@
 	let nameDraft = $state('');
 	let savingName = $state(false);
 	let nameError = $state<string | null>(null);
-	let disconnecting = $state<'steam' | 'epic' | null>(null);
-	let confirmingDisconnect = $state<'steam' | 'epic' | null>(null);
+	let disconnecting = $state<AccountStore | null>(null);
+	let confirmingDisconnect = $state<AccountStore | null>(null);
 
 	$effect(() => {
 		nameDraft = sessionStore.user?.name ?? '';
@@ -48,7 +48,7 @@
 		sessionStore.user = { ...user, name };
 	}
 
-	async function disconnect(platform: 'steam' | 'epic') {
+	async function disconnect(platform: AccountStore) {
 		disconnecting = platform;
 		try {
 			await (platform === 'steam' ? sessionStore.disconnectSteam() : sessionStore.disconnectEpic());
@@ -143,9 +143,9 @@
 			<div class="flex flex-[999_1_420px] flex-col gap-7">
 				<div class="flex flex-col gap-3">
 					<div class="flex flex-wrap items-center gap-3.5">
-						<img src={PLATFORM_ICONS.steam.src} alt="" class="h-7 w-7 invert" />
+						<img src={STORES.steam.icon} alt="" class="h-7 w-7 invert" />
 						<span class="flex flex-1 flex-col gap-0.5">
-							<span class="text-[15px] font-semibold">Steam</span>
+							<span class="text-[15px] font-semibold">{STORES.steam.name}</span>
 							<span class="text-[13px] text-muted-foreground">
 								{sessionStore.steamId ? 'Connected' : 'Not connected'}
 							</span>
@@ -200,9 +200,9 @@
 				</div>
 
 				<div class="flex flex-wrap items-center gap-3.5">
-					<img src={PLATFORM_ICONS.epic.src} alt="" class="h-7 w-7 invert" />
+					<img src={STORES.epic.icon} alt="" class="h-7 w-7 invert" />
 					<span class="flex flex-1 flex-col gap-0.5">
-						<span class="text-[15px] font-semibold">Epic Games</span>
+						<span class="text-[15px] font-semibold">{STORES.epic.name}</span>
 						{#if !sessionStore.epicAccountId}
 							<span class="text-[13px] text-muted-foreground">Not connected</span>
 						{:else if sessionStore.epicNeedsResync}
@@ -250,9 +250,9 @@
 				</div>
 
 				<div class="flex items-center gap-3.5">
-					<img src={PLATFORM_ICONS.xbox.src} alt="" class="h-7 w-7 invert" />
+					<img src={STORES.xbox.icon} alt="" class="h-7 w-7 invert" />
 					<span class="flex flex-1 flex-col gap-0.5">
-						<span class="text-[15px] font-semibold">Xbox Game Pass</span>
+						<span class="text-[15px] font-semibold">{STORES.xbox.name}</span>
 						<span class="text-[13px] text-muted-foreground">Counts the PC catalog as games you own</span>
 					</span>
 					<Switch
@@ -279,7 +279,9 @@
 					</button>
 				</div>
 
-				<span class="pl-10.5 text-sm text-muted-foreground">GOG (planned)</span>
+				{#each PLANNED_STORES as store (store)}
+					<span class="pl-10.5 text-sm text-muted-foreground">{store} (planned)</span>
+				{/each}
 			</div>
 		</section>
 
