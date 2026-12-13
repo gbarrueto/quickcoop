@@ -1,6 +1,7 @@
+import { hasRequirementDetails } from '$lib/domain/specs';
 import { and, eq } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
-import { hashIdFromString } from '$lib/domain/matching';
+import { hashIdFromString, isCoopOrMultiplayerLabel } from '$lib/domain/matching';
 import type { GameCard, GameDlc, ParsedRequirements } from '$lib/types';
 import {
 	deleteUserGamesByProvider,
@@ -653,7 +654,7 @@ export async function persistEpicBasicListings(
 				typeof t === 'string' ? t : (t.name ?? '')
 			);
 			const tags = [...new Set(rawTags.map(toTitleCaseTag).filter(Boolean))];
-			const coopModes = tags.filter((t) => /co-?op|multiplayer|cross-?platform|pvp|split/i.test(t));
+			const coopModes = tags.filter(isCoopOrMultiplayerLabel);
 
 			return {
 				storeGameId: rec.catalogItemId,
@@ -858,7 +859,7 @@ function cachedEpicToGameCard(cached: CachedListing, dlcs: GameDlc[]): GameCard 
 		players: cached.maxPlayers,
 		description: cached.description,
 		price: cached.price,
-		requirements: cached.requirements,
+		requirements: hasRequirementDetails(cached.requirements) ? cached.requirements : null,
 		...(dlcs.length > 0 ? { dlcs } : {})
 	};
 }
@@ -945,10 +946,7 @@ export async function loadEpicGamesFromSnapshot(
 			const storeTags = (mainPage?.data?.meta?.tags ?? []).map(toTitleCaseTag).filter(Boolean);
 			const tags = [...new Set([...cached.tags, ...storeTags])];
 			const coopModes = [
-				...new Set([
-					...cached.coopModes,
-					...tags.filter((t) => /co-?op|multiplayer|cross-?platform|pvp|split/i.test(t))
-				])
+				...new Set([...cached.coopModes, ...tags.filter(isCoopOrMultiplayerLabel)])
 			];
 
 			const input: UpsertListingInput = {

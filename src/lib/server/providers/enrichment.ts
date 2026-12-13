@@ -1,3 +1,4 @@
+import { isCoopOrMultiplayerLabel } from '$lib/domain/matching';
 import type { GamePrice } from '$lib/types';
 import { getCache, setCache } from '../db/kv-cache';
 
@@ -178,7 +179,7 @@ export async function fetchIgdbMetadata(
 		let maxOnline = 0;
 
 		for (const mode of modeNames) {
-			if (/co-?op|multiplayer|split|mmo|battle/i.test(mode)) {
+			if (isCoopOrMultiplayerLabel(mode)) {
 				coopSet.add(mode);
 			}
 		}

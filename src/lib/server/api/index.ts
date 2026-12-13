@@ -50,6 +50,7 @@ import { fetchGamePassCatalog } from '../providers/gamepass';
 import { enrichGameMetadata } from '../providers/enrichment';
 import { mapWithConcurrency } from '../providers/utils';
 import { hashIdFromString } from '$lib/domain/matching';
+import { sanitizePlayerSpecs } from '$lib/domain/specs';
 
 const EPIC_SESSION_COOKIE = 'qcoop_epic_session';
 const EPIC_GUEST_SNAPSHOT_TTL = 7 * 24 * 60 * 60; // 7 days
@@ -498,26 +499,17 @@ api.get('/me', async (c) => {
 	return c.json({ user: currentUser, accounts, playerSpecs, pendingGuest });
 });
 
-const specsSchema = z.object({
-	os: z.string().min(1),
-	cpuTier: z.number().int().min(1).max(5),
-	gpuTier: z.number().int().min(1).max(5),
-	ramGb: z.number().positive(),
-	vramGb: z.number().nonnegative(),
-	storageGb: z.number().positive()
-});
-
 api.patch('/me/specs', async (c) => {
 	const userId = c.get('userId');
 	if (!userId) return c.json({ saved: false }, 200);
 
-	const parsed = specsSchema.safeParse(await c.req.json().catch(() => null));
-	if (!parsed.success) return c.json({ error: 'Invalid specs payload' }, 400);
+	const specs = sanitizePlayerSpecs(await c.req.json().catch(() => null));
+	if (!specs) return c.json({ error: 'Invalid specs payload' }, 400);
 
 	await ensureDbSchema();
 	await getDb()
 		.update(userTable)
-		.set({ playerSpecsJson: JSON.stringify(parsed.data), updatedAt: new Date() })
+		.set({ playerSpecsJson: JSON.stringify(specs), updatedAt: new Date() })
 		.where(eq(userTable.id, userId));
 
 	return c.json({ saved: true });

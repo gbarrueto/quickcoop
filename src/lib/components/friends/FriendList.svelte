@@ -22,17 +22,7 @@
 		);
 	});
 
-	function friendState(profile: FriendProfile): 'private' | 'unlinked' | null {
-		if (profile.identities.some((id) => id.platform === 'steam' && id.isPrivate)) return 'private';
-		if (profile.identities.every((id) => id.platform === 'epic' && !id.qcoopUserId)) {
-			return 'unlinked';
-		}
-		return null;
-	}
-
-	function isLoading(profile: FriendProfile): boolean {
-		return profile.identities.some((id) => Boolean(matchingStore.loadingFriendIds[identityKey(id)]));
-	}
+	const statusOf = (profile: FriendProfile) => matchingStore.friendStatuses.get(profile.profileId);
 
 </script>
 
@@ -87,7 +77,7 @@
 		{:else}
 			{#each filteredFriends as profile (profile.profileId)}
 				{@const name = getProfileDisplayName(profile)}
-				{@const state = friendState(profile)}
+				{@const state = statusOf(profile)}
 				{@const qcoopUsername = profile.identities.find((id) => id.qcoopUsername)?.qcoopUsername}
 				<div
 					class="flex items-center gap-3 rounded-2xl py-2 pr-1.5 pl-2 transition-colors hover:bg-foreground/5"
@@ -136,7 +126,7 @@
 							? 'bg-secondary text-background active:brightness-95'
 							: 'bg-foreground/10 text-foreground hover:bg-foreground/15 active:bg-foreground/20'}"
 					>
-						{#if profile.selected && isLoading(profile)}
+						{#if profile.selected && state === 'loading'}
 							<Loader2 class="h-3.5 w-3.5 animate-spin motion-reduce:animate-none" />
 						{:else}
 							{profile.selected ? 'Added' : 'Add'}

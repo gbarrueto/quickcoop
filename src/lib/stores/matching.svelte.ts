@@ -11,6 +11,7 @@ import {
 	filterGamesByCategories,
 	filterSharedGames,
 	getAvailableCategories,
+	getFriendStatus,
 	hashIdFromString,
 	identityKey,
 	hasLocalLinks,
@@ -18,11 +19,17 @@ import {
 	mergeProfileIdentities,
 	profileOwner,
 	toLibrarySnapshot,
+	type FriendStatus,
 	type LibrarySource,
 	type SourceLibrary
 } from '$lib/domain/matching';
 import { buildUserRecommendations, getTopPlayedTags } from '$lib/domain/recommendations';
-import { DEFAULT_PLAYER_SPECS, HARDWARE_TIER_PRESETS } from '$lib/domain/specs';
+import {
+	DEFAULT_PLAYER_SPECS,
+	HARDWARE_TIER_PRESETS,
+	hasRequirementDetails,
+	sanitizePlayerSpecs
+} from '$lib/domain/specs';
 import { sessionStore } from '$lib/stores/session.svelte';
 import type {
 	CategoryFilterMode,
@@ -52,21 +59,6 @@ export function getProfileAvatar(profile: FriendProfile): string | null {
 		if (id.avatar) return id.avatar;
 	}
 	return null;
-}
-
-function hasRequirementDetails(
-	req: ParsedRequirements | null | undefined
-): req is ParsedRequirements {
-	if (!req) return false;
-	return Boolean(
-		req.os ||
-		req.processor ||
-		req.graphics ||
-		req.memoryGb ||
-		req.storageGb ||
-		req.vramGb ||
-		req.rawText
-	);
 }
 
 function deriveConnectionsFromIdentities(
@@ -255,12 +247,13 @@ class MatchingStore {
 
 	sharedGames = $derived(filterSharedGames(this.allUserGames, this.selectedLibrarySets));
 
-	/** Selected friends whose libraries can't be read, so they don't narrow the shared games. */
-	hiddenProfileIds = $derived(
-		new Set(
-			this.selectedProfiles
-				.filter((_, index) => this.selectedLibrarySets[index]?.isPrivate)
-				.map((profile) => profile.profileId)
+	/** Status of every friend, keyed by profileId; private and unlinked friends don't narrow the shared games. */
+	friendStatuses = $derived(
+		new Map<string, FriendStatus>(
+			this.friends.map((profile) => [
+				profile.profileId,
+				getFriendStatus(profile, this.identityLibraries, this.loadingFriendIds)
+			])
 		)
 	);
 
@@ -317,24 +310,23 @@ class MatchingStore {
 			const notices: Array<{ profileId: string; name: string; message: string }> = [];
 			for (const profile of this.selectedProfiles) {
 				const name = getProfileDisplayName(profile);
+				const status = this.friendStatuses.get(profile.profileId);
+				if (status === 'private') {
+					notices.push({
+						profileId: profile.profileId,
+						name,
+						message: 'Private Steam profile — game library is hidden.'
+					});
+				} else if (status === 'unlinked') {
+					notices.push({
+						profileId: profile.profileId,
+						name,
+						message: 'Not on QuickCoop yet — ask them to sign in to share their Epic library.'
+					});
+				}
 				for (const id of profile.identities) {
-					const key = identityKey(id);
-					const explicit = this.friendNotices[key];
-					if (explicit) {
-						notices.push({ profileId: profile.profileId, name, message: explicit });
-					} else if (id.platform === 'steam' && id.isPrivate) {
-						notices.push({
-							profileId: profile.profileId,
-							name,
-							message: 'Private Steam profile — game library is hidden.'
-						});
-					} else if (id.platform === 'epic' && !id.qcoopUserId) {
-						notices.push({
-							profileId: profile.profileId,
-							name,
-							message: 'Has not joined QuickCoop yet — Epic library cannot be matched.'
-						});
-					}
+					const error = this.friendNotices[identityKey(id)];
+					if (error) notices.push({ profileId: profile.profileId, name, message: error });
 				}
 			}
 			return notices;
@@ -814,12 +806,9 @@ class MatchingStore {
 				const snapshot = toLibrarySnapshot(res.games);
 				if (res.isPrivate) {
 					snapshot.isPrivate = true;
-					this.friendNotices = {
-						...this.friendNotices,
-						[key]: 'Private Steam profile — game library is hidden.'
-					};
 					this.markIdentityPrivate(key);
-				} else if (this.friendNotices[key]) {
+				}
+				if (this.friendNotices[key]) {
 					const nextNotices = { ...this.friendNotices };
 					delete nextNotices[key];
 					this.friendNotices = nextNotices;
@@ -839,17 +828,7 @@ class MatchingStore {
 		}
 
 		if (identity.platform === 'epic') {
-			if (!identity.qcoopUserId) {
-				this.friendNotices = {
-					...this.friendNotices,
-					[key]: 'Not on QuickCoop yet — ask them to sign in to share their Epic library.'
-				};
-				this.identityLibraries = {
-					...this.identityLibraries,
-					[key]: { appIds: new Set(), nameKeys: new Set() }
-				};
-				return;
-			}
+			if (!identity.qcoopUserId) return;
 
 			this.loadingFriendIds = { ...this.loadingFriendIds, [key]: true };
 			try {
@@ -1020,14 +999,8 @@ class MatchingStore {
 	}
 
 	updateParticipantSpecs(participantId: string, specs: PlayerSystemSpecs): void {
-		const cleanSpecs: PlayerSystemSpecs = {
-			os: specs.os,
-			cpuTier: Math.max(1, Math.min(5, Math.round(specs.cpuTier))),
-			gpuTier: Math.max(1, Math.min(5, Math.round(specs.gpuTier))),
-			ramGb: Math.max(2, Math.round(specs.ramGb)),
-			vramGb: Math.max(1, Math.round(specs.vramGb)),
-			storageGb: Math.max(10, Math.round(specs.storageGb))
-		};
+		const cleanSpecs = sanitizePlayerSpecs(specs);
+		if (!cleanSpecs) return;
 		if (participantId === 'self') {
 			sessionStore.setPlayerSpecs(cleanSpecs);
 			return;

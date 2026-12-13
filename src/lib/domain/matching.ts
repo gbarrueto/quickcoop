@@ -17,7 +17,12 @@ const PLATFORM_PRIORITY: Record<Platform, number> = {
 };
 
 const COOP_OR_MULTIPLAYER_PATTERN =
-	/\b(co-?op|multi-?player|online\s*pvp|lan\s*pvp|pvp|split\s*screen|shared\s*\/\s*split\s*screen|shared\s*screen|cross-?platform\s*multiplayer|massively\s*multiplayer|mmo)\b/i;
+	/\b(co-?op(?:erative)?|multi-?player|pvp|split\s*screen|shared\s*(?:\/\s*split\s*)?screen|cross-?platform\s*multiplayer|mmo|battle\s*royale)\b/i;
+
+/** Whether a store tag or game mode means the game can be played with other people. */
+export function isCoopOrMultiplayerLabel(label: string): boolean {
+	return COOP_OR_MULTIPLAYER_PATTERN.test(label);
+}
 
 export function normalizeGameName(value: string): string {
 	return value
@@ -383,17 +388,10 @@ export function buildSelectedLibrarySets(
 	return selectedProfiles.map((profile) => {
 		const appIds = new Set<number>();
 		const nameKeys = new Set<string>();
-		let hasPrivateSource = false;
 
 		for (const identity of profile.identities) {
-			if (identity.isPrivate) {
-				hasPrivateSource = true;
-			}
 			const snapshot = identityLibraries[identityKey(identity)];
-			if (!snapshot) continue;
-			if (snapshot.isPrivate) {
-				hasPrivateSource = true;
-			}
+			if (!snapshot || !isIdentityReadable(identity, identityLibraries)) continue;
 			for (const id of snapshot.appIds) appIds.add(id);
 			for (const key of snapshot.nameKeys) nameKeys.add(key);
 		}
@@ -403,9 +401,51 @@ export function buildSelectedLibrarySets(
 			for (const key of gamePassSnapshot.nameKeys) nameKeys.add(key);
 		}
 
-		const isPrivate = hasPrivateSource && appIds.size === 0 && nameKeys.size === 0;
-		return isPrivate ? { appIds, nameKeys, isPrivate: true } : { appIds, nameKeys };
+		return isFriendExcluded(profile, identityLibraries)
+			? { appIds, nameKeys, isPrivate: true }
+			: { appIds, nameKeys };
 	});
+}
+
+export type FriendStatus = 'loading' | 'private' | 'unlinked' | 'ready';
+
+/** An account counts unless its library is hidden or it is an Epic account of someone not on QuickCoop. */
+function isIdentityReadable(
+	identity: IdentityRef,
+	identityLibraries: Record<string, FriendLibrarySnapshot>
+): boolean {
+	if (identity.isPrivate || identityLibraries[identityKey(identity)]?.isPrivate) return false;
+	return !(identity.platform === 'epic' && !identity.qcoopUserId);
+}
+
+function isFriendExcluded(
+	profile: FriendProfile,
+	identityLibraries: Record<string, FriendLibrarySnapshot>
+): boolean {
+	return (
+		profile.identities.length > 0 &&
+		!profile.identities.some((identity) => isIdentityReadable(identity, identityLibraries))
+	);
+}
+
+/**
+ * A friend is private or not on QuickCoop only when none of their accounts can be read;
+ * one readable account is enough for their games to count.
+ */
+export function getFriendStatus(
+	profile: FriendProfile,
+	identityLibraries: Record<string, FriendLibrarySnapshot>,
+	loadingIdentityKeys: Record<string, boolean> = {}
+): FriendStatus {
+	if (profile.identities.some((identity) => loadingIdentityKeys[identityKey(identity)])) {
+		return 'loading';
+	}
+	if (!isFriendExcluded(profile, identityLibraries)) return 'ready';
+	return profile.identities.every(
+		(identity) => identity.platform === 'epic' && !identity.qcoopUserId
+	)
+		? 'unlinked'
+		: 'private';
 }
 
 function libraryHasGame(
@@ -457,7 +497,7 @@ export function countGamesBySource(
 
 function isCoopOrMultiplayerGame(game: Pick<GameCard, 'tags' | 'coopModes'>): boolean {
 	const labels = [...game.tags, ...(game.coopModes ?? [])];
-	return labels.some((label) => COOP_OR_MULTIPLAYER_PATTERN.test(label));
+	return labels.some(isCoopOrMultiplayerLabel);
 }
 
 export function getAvailableCategories(games: GameCard[]): string[] {

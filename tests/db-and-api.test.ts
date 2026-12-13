@@ -137,6 +137,27 @@ describe('Turso/libSQL persistence & Hono API', () => {
 		);
 	});
 
+	it('upsertListings keeps known requirements when a refresh only brings empty fields', async () => {
+		const listing = {
+			storeGameId: '620',
+			title: 'Portal 2',
+			description: null,
+			images: [],
+			tags: ['Co-op'],
+			rating: null,
+			price: null,
+			providerMeta: {},
+			kind: 'game' as const
+		};
+		await upsertListings('steam', [
+			{ ...listing, requirements: { os: 'Windows 10', memoryGb: 4, rawText: 'OS: Windows 10' } }
+		]);
+		await upsertListings('steam', [{ ...listing, requirements: { os: '', rawText: '' } }]);
+
+		const cached = (await getCachedListings('steam', ['620'])).get('620');
+		expect(cached?.requirements).toMatchObject({ os: 'Windows 10', memoryGb: 4 });
+	});
+
 	it('GET /api/catalog/recommendations ranks Turso catalog candidates by tag overlap', async () => {
 		await upsertListings('steam', [
 			{
