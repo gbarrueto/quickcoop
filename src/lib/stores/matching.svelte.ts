@@ -30,11 +30,6 @@ import {
 	type FriendNotice
 } from '$lib/domain/friends';
 import { buildUserRecommendations, getTopPlayedTags } from '$lib/domain/recommendations';
-import {
-	DEFAULT_PLAYER_SPECS,
-	hasRequirementDetails,
-	sanitizePlayerSpecs
-} from '$lib/domain/specs';
 import { sessionStore } from '$lib/stores/session.svelte';
 import type {
 	CategoryFilterMode,
@@ -42,8 +37,6 @@ import type {
 	FriendProfile,
 	GameCard,
 	IdentityRef,
-	ParsedRequirements,
-	PlayerSystemSpecs,
 	RecommendedGame
 } from '$lib/types';
 
@@ -80,11 +73,6 @@ class MatchingStore {
 	selectedCategories = $state<string[]>([]);
 	categoryFilterMode = $state<CategoryFilterMode>('or');
 	coopOnly = $state(false);
-
-	playerSpecsById = $state<Record<string, PlayerSystemSpecs>>({});
-	requirementsCache = $state<Record<string, ParsedRequirements>>({});
-	loadingRequirementsFor = $state<string | null>(null);
-	requirementsError = $state<string | null>(null);
 
 	private loadedSteamId: string | null = null;
 	private loadedEpicKey: string | null = null;
@@ -149,10 +137,6 @@ class MatchingStore {
 		this.selectedCategories = [];
 		this.categoryFilterMode = 'or';
 		this.coopOnly = false;
-		this.playerSpecsById = {};
-		this.requirementsCache = {};
-		this.loadingRequirementsFor = null;
-		this.requirementsError = null;
 		this.loadedSteamId = null;
 		this.loadedEpicKey = null;
 		this.loadedGamePass = false;
@@ -843,67 +827,6 @@ class MatchingStore {
 	clearCategoryFilters(): void {
 		this.selectedCategories = [];
 		this.coopOnly = false;
-	}
-
-	getSpecs(participantId: string): PlayerSystemSpecs {
-		if (participantId === 'self') {
-			return sessionStore.playerSpecs ?? DEFAULT_PLAYER_SPECS;
-		}
-		return this.playerSpecsById[participantId] ?? DEFAULT_PLAYER_SPECS;
-	}
-
-	updateParticipantSpecs(participantId: string, specs: PlayerSystemSpecs): void {
-		const cleanSpecs = sanitizePlayerSpecs(specs);
-		if (!cleanSpecs) return;
-		if (participantId === 'self') {
-			sessionStore.setPlayerSpecs(cleanSpecs);
-			return;
-		}
-		this.playerSpecsById = {
-			...this.playerSpecsById,
-			[participantId]: cleanSpecs
-		};
-	}
-
-	getCachedRequirements(game: GameCard): ParsedRequirements | null {
-		if (hasRequirementDetails(game.requirements)) {
-			return game.requirements;
-		}
-		return this.requirementsCache[game.storeGameId] ?? null;
-	}
-
-	async loadRequirements(game: GameCard): Promise<ParsedRequirements | null> {
-		this.requirementsError = null;
-		const existing = this.getCachedRequirements(game);
-		if (existing) {
-			this.loadingRequirementsFor = null;
-			return existing;
-		}
-
-		this.loadingRequirementsFor = game.storeGameId;
-		try {
-			const steamAppId = game.platform === 'steam' ? game.appId : 0;
-			const res = await queryClient.fetchQuery({
-				queryKey: queryKeys.requirements(game.storeGameId),
-				queryFn: () => apiClient.steamRequirements(steamAppId, game.name),
-				staleTime: 30 * 60_000
-			});
-			this.requirementsCache = {
-				...this.requirementsCache,
-				[game.storeGameId]: res.requirements
-			};
-			return res.requirements;
-		} catch (err: unknown) {
-			if (this.loadingRequirementsFor === game.storeGameId) {
-				this.requirementsError =
-					err instanceof Error ? err.message : 'Unable to fetch PC requirements.';
-			}
-			return null;
-		} finally {
-			if (this.loadingRequirementsFor === game.storeGameId) {
-				this.loadingRequirementsFor = null;
-			}
-		}
 	}
 }
 

@@ -3,7 +3,7 @@
 	import Modal from '$lib/components/Modal.svelte';
 	import SpecsFields from '$lib/components/matching/SpecsFields.svelte';
 	import { DEFAULT_PLAYER_SPECS } from '$lib/domain/specs';
-	import { matchingStore } from '$lib/stores/matching.svelte';
+	import { requirementsStore } from '$lib/stores/requirements.svelte';
 	import type { PlayerSystemSpecs } from '$lib/types';
 
 	let {
@@ -20,13 +20,13 @@
 
 	$effect(() => {
 		if (open) {
-			draft = { ...matchingStore.getSpecs(participantId) };
+			draft = { ...requirementsStore.getSpecs(participantId) };
 		}
 	});
 
 	function handleSave(event: SubmitEvent) {
 		event.preventDefault();
-		matchingStore.updateParticipantSpecs(participantId, draft);
+		requirementsStore.updateParticipantSpecs(participantId, draft);
 		open = false;
 	}
 </script>
