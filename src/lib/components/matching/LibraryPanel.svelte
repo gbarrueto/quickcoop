@@ -14,6 +14,7 @@
 	import { SvelteSet } from 'svelte/reactivity';
 	import { createVirtualizer } from '@tanstack/svelte-virtual';
 	import PlatformBadge from '$lib/components/PlatformBadge.svelte';
+	import { coverImageUrl, coverSrcset } from '$lib/domain/covers';
 	import { formatGamePrice } from '$lib/domain/matching';
 	import { matchingStore } from '$lib/stores/matching.svelte';
 	import type { GameCard } from '$lib/types';
@@ -38,6 +39,10 @@
 
 	/** Cards whose cover failed to load, by `platform:storeGameId`. */
 	const brokenImages = new SvelteSet<string>();
+
+	/** Cover width for one card; `sizes` follows the grid's 2 / 3 / 4 / 5 columns. */
+	const COVER_WIDTH = 480;
+	const COVER_SIZES = '(min-width: 1536px) 20vw, (min-width: 1280px) 25vw, (min-width: 640px) 33vw, 50vw';
 
 	let innerWidth = $state(0);
 	let scrollEl = $state<HTMLDivElement | null>(null);
@@ -403,7 +408,9 @@
 								></div>
 							{:else if game.imageUrl && !brokenImages.has(imageKey)}
 								<img
-									src={game.imageUrl}
+									src={coverImageUrl(game.imageUrl, COVER_WIDTH)}
+									srcset={coverSrcset(game.imageUrl, COVER_WIDTH)}
+									sizes={COVER_SIZES}
 									alt={game.name}
 									loading="lazy"
 									decoding="async"
