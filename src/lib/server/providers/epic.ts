@@ -1,6 +1,5 @@
 import { hasRequirementDetails } from '$lib/domain/specs';
 import { and, eq } from 'drizzle-orm';
-import { randomUUID } from 'node:crypto';
 import { hashIdFromString, isCoopOrMultiplayerLabel } from '$lib/domain/matching';
 import type { GameCard, GameDlc, ParsedRequirements } from '$lib/types';
 import {
@@ -13,6 +12,11 @@ import {
 } from '../db/catalog';
 import { ensureDbSchema, getDb } from '../db/client';
 import { getCache, setCache } from '../db/kv-cache';
+import {
+	assertExternalAccountAvailable,
+	getExternalAccountRows,
+	saveExternalAccount
+} from '../db/external-accounts';
 import { externalAccounts } from '../db/schema';
 import { enrichGameMetadata, hasEnrichmentConfig } from './enrichment';
 import { mapWithConcurrency, parseCapacityGb } from './utils';
@@ -42,13 +46,6 @@ const PRODUCT_MAPPING_TTL_SECONDS = 24 * 60 * 60;
 const PRODUCT_MAPPING_REFRESH_GUARD_MS = 6 * 60 * 60 * 1000;
 const FETCH_TIMEOUT_MS = 10_000;
 const REVOKE_TIMEOUT_MS = 5_000;
-
-export class DuplicateAccountLinkError extends Error {
-	constructor(message = 'This Epic Games account is already linked to another user.') {
-		super(message);
-		this.name = 'DuplicateAccountLinkError';
-	}
-}
 
 export class EpicAuthCodeError extends Error {
 	constructor(
@@ -152,17 +149,6 @@ function toTitleCaseTag(raw: string): string {
 		.replace(/\b\w/g, (ch) => ch.toUpperCase());
 }
 
-function isUniqueConstraintError(err: unknown): boolean {
-	if (!err || typeof err !== 'object') return false;
-	const msg = [
-		(err as { message?: string }).message,
-		(err as { cause?: { message?: string } }).cause?.message
-	]
-		.filter(Boolean)
-		.join(' ');
-	return /unique constraint|ext_accounts_provider_id_uidx/i.test(msg);
-}
-
 function parseEpicFriendsJson(raw: string | null | undefined): EpicFriend[] | null {
 	if (!raw) return null;
 	try {
@@ -250,19 +236,7 @@ export async function revokeEpicAccessToken(accessToken: string): Promise<void> 
 }
 
 export async function assertEpicAccountAvailable(userId: string, accountId: string): Promise<void> {
-	await ensureDbSchema();
-	const db = getDb();
-	const existing = await db
-		.select({ userId: externalAccounts.userId })
-		.from(externalAccounts)
-		.where(
-			and(eq(externalAccounts.provider, 'epic'), eq(externalAccounts.providerAccountId, accountId))
-		)
-		.get();
-
-	if (existing && existing.userId !== userId) {
-		throw new DuplicateAccountLinkError();
-	}
+	await assertExternalAccountAvailable(userId, 'epic', accountId);
 }
 
 /**
@@ -279,85 +253,37 @@ export async function saveEpicSnapshot(
 		syncedAt?: number;
 	}
 ): Promise<EpicAccountSnapshot> {
-	await ensureDbSchema();
-	const db = getDb();
 	const now = input.syncedAt ?? Date.now();
-
-	const [existingByProvider, existingForUser] = await Promise.all([
-		db
-			.select()
-			.from(externalAccounts)
-			.where(
-				and(
-					eq(externalAccounts.provider, 'epic'),
-					eq(externalAccounts.providerAccountId, input.accountId)
-				)
-			)
-			.get(),
-		db
-			.select()
-			.from(externalAccounts)
-			.where(and(eq(externalAccounts.userId, userId), eq(externalAccounts.provider, 'epic')))
-			.get()
-	]);
-
-	if (existingByProvider && existingByProvider.userId !== userId) {
-		throw new DuplicateAccountLinkError();
-	}
-
-	const sameEpicAccount = existingForUser?.providerAccountId === input.accountId;
-	const nextFriendsJson = input.friendsSynced
+	const { forUser } = await getExternalAccountRows(userId, 'epic', input.accountId);
+	const sameEpicAccount = forUser?.providerAccountId === input.accountId;
+	const friendsJson = input.friendsSynced
 		? JSON.stringify(input.friends)
 		: sameEpicAccount
-			? (existingForUser?.friendsJson ?? null)
+			? (forUser?.friendsJson ?? null)
 			: null;
+	const displayName =
+		input.displayName ?? (sameEpicAccount ? (forUser?.displayName ?? null) : null);
 
-	const id = existingByProvider?.id ?? existingForUser?.id ?? randomUUID();
-
-	try {
-		await db
-			.insert(externalAccounts)
-			.values({
-				id,
-				userId,
-				provider: 'epic',
-				providerAccountId: input.accountId,
-				displayName:
-					input.displayName ?? (sameEpicAccount ? (existingForUser?.displayName ?? null) : null),
-				friendsJson: nextFriendsJson,
-				encryptedAccessToken: null,
-				encryptedRefreshToken: null,
-				tokenExpiresAt: null,
-				lastSyncedAt: now,
-				createdAt: now
-			})
-			.onConflictDoUpdate({
-				target: [externalAccounts.userId, externalAccounts.provider],
-				set: {
-					providerAccountId: input.accountId,
-					displayName:
-						input.displayName ?? (sameEpicAccount ? (existingForUser?.displayName ?? null) : null),
-					friendsJson: nextFriendsJson,
-					encryptedAccessToken: null,
-					encryptedRefreshToken: null,
-					tokenExpiresAt: null,
-					lastSyncedAt: now
-				}
-			});
-	} catch (err) {
-		if (isUniqueConstraintError(err)) {
-			throw new DuplicateAccountLinkError();
-		}
-		throw err;
-	}
+	const id = await saveExternalAccount(
+		userId,
+		'epic',
+		input.accountId,
+		{
+			displayName,
+			friendsJson,
+			encryptedAccessToken: null,
+			encryptedRefreshToken: null,
+			tokenExpiresAt: null
+		},
+		now
+	);
 
 	return {
 		id,
 		userId,
 		accountId: input.accountId,
-		displayName:
-			input.displayName ?? (sameEpicAccount ? (existingForUser?.displayName ?? null) : null),
-		friends: parseEpicFriendsJson(nextFriendsJson),
+		displayName,
+		friends: parseEpicFriendsJson(friendsJson),
 		lastSyncedAt: now
 	};
 }

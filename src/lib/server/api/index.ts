@@ -15,6 +15,7 @@ import {
 	replaceUserGamesByProvider,
 	type CurationMissingFilter
 } from '../db/catalog';
+import { DuplicateAccountLinkError, saveExternalAccount } from '../db/external-accounts';
 import { deleteCache, getCache, setCache } from '../db/kv-cache';
 import { externalAccounts, user as userTable } from '../db/schema';
 import {
@@ -32,7 +33,6 @@ import {
 	assertEpicAccountAvailable,
 	countPendingEpicPublicEnrichment,
 	deleteEpicAccount,
-	DuplicateAccountLinkError,
 	EpicAuthCodeError,
 	exchangeEpicAuthCode,
 	fetchEpicCatalogBulkForSync,
@@ -158,41 +158,13 @@ async function upsertSteamExternalAccount(
 	userId: string,
 	steamId: string
 ): Promise<{ ok: true } | { ok: false; error: string }> {
-	await ensureDbSchema();
-	const db = getDb();
-
-	const conflict = await db
-		.select()
-		.from(externalAccounts)
-		.where(
-			and(eq(externalAccounts.provider, 'steam'), eq(externalAccounts.providerAccountId, steamId))
-		)
-		.get();
-
-	if (conflict && conflict.userId !== userId) {
-		return {
-			ok: false,
-			error: 'This Steam account is already linked to another QuickCoop user.'
-		};
+	try {
+		await saveExternalAccount(userId, 'steam', steamId);
+		return { ok: true };
+	} catch (err) {
+		if (err instanceof DuplicateAccountLinkError) return { ok: false, error: err.message };
+		throw err;
 	}
-
-	const now = Date.now();
-	await db
-		.insert(externalAccounts)
-		.values({
-			id: conflict?.id ?? randomUUID(),
-			userId,
-			provider: 'steam',
-			providerAccountId: steamId,
-			lastSyncedAt: now,
-			createdAt: now
-		})
-		.onConflictDoUpdate({
-			target: [externalAccounts.userId, externalAccounts.provider],
-			set: { providerAccountId: steamId, lastSyncedAt: now }
-		});
-
-	return { ok: true };
 }
 
 function safeEqualStrings(a: string, b: string): boolean {

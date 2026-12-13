@@ -4,6 +4,10 @@ import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { api } from '../src/lib/server/api';
 import { getCachedListings, upsertListings } from '../src/lib/server/db/catalog';
 import { __setTestDbClient, ensureDbSchema, getDb } from '../src/lib/server/db/client';
+import {
+	DuplicateAccountLinkError,
+	saveExternalAccount
+} from '../src/lib/server/db/external-accounts';
 import { deleteCache, getCache, setCache } from '../src/lib/server/db/kv-cache';
 import { externalAccounts, gameListings, games, kvCache } from '../src/lib/server/db/schema';
 
@@ -504,6 +508,28 @@ describe('Turso/libSQL persistence & Hono API', () => {
 				process.env.STEAM_API_KEY = originalSteamKey;
 			}
 		}
+	});
+
+	it('two users linking the same Steam account at once get one link and one duplicate error', async () => {
+		const userA = await signUpAndGetCookie('Alice', 'alice@example.com');
+		const userB = await signUpAndGetCookie('Bob', 'bob@example.com');
+		const steamId = '76561198000000042';
+
+		const results = await Promise.allSettled([
+			saveExternalAccount(userA.userId, 'steam', steamId),
+			saveExternalAccount(userB.userId, 'steam', steamId)
+		]);
+
+		expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+		const rejected = results.find((r) => r.status === 'rejected');
+		expect(rejected?.status === 'rejected' && rejected.reason).toBeInstanceOf(
+			DuplicateAccountLinkError
+		);
+		const rows = await getDb()
+			.select()
+			.from(externalAccounts)
+			.where(eq(externalAccounts.providerAccountId, steamId));
+		expect(rows).toHaveLength(1);
 	});
 
 	it('Epic zero-token sync persists all games (>35), revokes session token, enforces mutual friend auth, and migrates guest snapshots without storing tokens', async () => {
