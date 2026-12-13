@@ -178,114 +178,159 @@ function mergeIdentityEntry(base: IdentityRef, incoming: IdentityRef): IdentityR
 	};
 }
 
-export function mergeFriendProfiles(
-	existing: FriendProfile[],
+/** The QuickCoop user whose connected store accounts form this friend, if any. */
+export function profileOwner(profile: Pick<FriendProfile, 'identities'>): string | null {
+	return profile.identities.find((id) => id.qcoopUserId)?.qcoopUserId ?? null;
+}
+
+/**
+ * Whether the player linked this account to the friend by hand. Accounts the friend connected to
+ * QuickCoop come from their own account and are fixed; every other account is local and can be
+ * unlinked.
+ */
+export function isLocalIdentity(
+	profile: Pick<FriendProfile, 'identities'>,
+	identity: Pick<IdentityRef, 'qcoopUserId'>
+): boolean {
+	const owner = profileOwner(profile);
+	return !owner || identity.qcoopUserId !== owner;
+}
+
+/** True when the friend has accounts linked by hand, which are kept in the browser. */
+export function hasLocalLinks(profile: Pick<FriendProfile, 'identities'>): boolean {
+	return (
+		profile.identities.length > 1 && profile.identities.some((id) => isLocalIdentity(profile, id))
+	);
+}
+
+/**
+ * Builds the friend list from freshly loaded friends and the links the player made by hand.
+ * Accounts that belong to the same QuickCoop user are always one friend. A manual link adds its
+ * other accounts to that friend, or joins accounts outside QuickCoop into one friend; it never
+ * joins two QuickCoop users. The incoming order is kept: a combined friend takes the place of its
+ * first account.
+ */
+export function combineFriendProfiles(
+	manualGroups: Array<Pick<FriendProfile, 'identities'>>,
 	incoming: FriendProfile[]
 ): FriendProfile[] {
-	const merged: FriendProfile[] = existing.map((profile) => ({
-		...profile,
-		identities: profile.identities.map((id) => ({ ...id })),
-		connections: deriveConnections(profile.identities, profile.connections)
-	}));
-
-	const indexByIdentity = new Map<string, number>();
-	const indexByProfileId = new Map<string, number>();
-
-	const registerProfile = (profile: FriendProfile, idx: number) => {
-		indexByProfileId.set(profile.profileId, idx);
-		for (const id of profile.identities) {
-			indexByIdentity.set(identityKey(id), idx);
-		}
-	};
-
-	merged.forEach(registerProfile);
-
-	for (const inc of incoming) {
-		let targetIndex = indexByProfileId.get(inc.profileId);
-		if (targetIndex === undefined) {
-			for (const id of inc.identities) {
-				const found = indexByIdentity.get(identityKey(id));
-				if (found !== undefined) {
-					targetIndex = found;
-					break;
-				}
-			}
-		}
-
-		if (targetIndex === undefined) {
-			const clone: FriendProfile = {
-				...inc,
-				identities: inc.identities.map((id) => ({ ...id })),
-				connections: deriveConnections(inc.identities, inc.connections)
-			};
-			const idx = merged.length;
-			merged.push(clone);
-			registerProfile(clone, idx);
-			continue;
-		}
-
-		const current = merged[targetIndex];
-		const identityMap = new Map<string, IdentityRef>(
-			current.identities.map((id) => [identityKey(id), id])
-		);
-		for (const id of inc.identities) {
-			const key = identityKey(id);
-			const prev = identityMap.get(key);
-			identityMap.set(key, prev ? mergeIdentityEntry(prev, id) : { ...id });
-		}
-
-		const nextIdentities = Array.from(identityMap.values());
-		merged[targetIndex] = {
-			...current,
-			identities: nextIdentities,
-			connections: deriveConnections(nextIdentities, current.connections, inc.connections)
-		};
-		registerProfile(merged[targetIndex], targetIndex);
+	const fresh = new Map<string, IdentityRef>();
+	for (const profile of incoming) {
+		for (const id of profile.identities) fresh.set(identityKey(id), id);
 	}
 
-	return merged;
+	// One friend per QuickCoop user, from the accounts they connected.
+	const owned = new Map<string, FriendProfile>();
+	const ownerByKey = new Map<string, string>();
+	for (const profile of incoming) {
+		const owner = profileOwner(profile);
+		if (!owner) continue;
+		const current = owned.get(owner);
+		const identities = current ? mergeProfileIdentities(profile, current) : profile.identities;
+		owned.set(owner, {
+			...(current ?? profile),
+			profileId: current ? `qcoop:${owner}` : profile.profileId,
+			identities,
+			connections: deriveConnections(identities, current?.connections, profile.connections)
+		});
+		for (const id of profile.identities) ownerByKey.set(identityKey(id), owner);
+	}
+
+	// Manual links: extra accounts for a QuickCoop friend, or groups of accounts outside QuickCoop.
+	const extraByOwner = new Map<string, IdentityRef[]>();
+	const groupByKey = new Map<string, IdentityRef[]>();
+	const claimed = new Set<string>();
+	for (const group of manualGroups) {
+		const ids = group.identities.flatMap((id) => fresh.get(identityKey(id)) ?? []);
+		const owner = ids.map((id) => ownerByKey.get(identityKey(id))).find(Boolean) ?? null;
+		const local = ids.filter(
+			(id) => !ownerByKey.has(identityKey(id)) && !claimed.has(identityKey(id))
+		);
+		if (owner && local.length > 0) {
+			extraByOwner.set(owner, [...(extraByOwner.get(owner) ?? []), ...local]);
+		} else if (!owner && local.length > 1) {
+			for (const id of local) groupByKey.set(identityKey(id), local);
+		} else {
+			continue;
+		}
+		for (const id of local) claimed.add(identityKey(id));
+	}
+
+	const result: FriendProfile[] = [];
+	const emitted = new Set<string | IdentityRef[]>();
+	for (const profile of incoming) {
+		const owner = profileOwner(profile);
+		if (owner) {
+			if (emitted.has(owner)) continue;
+			emitted.add(owner);
+			const friend = owned.get(owner)!;
+			const identities = [...friend.identities, ...(extraByOwner.get(owner) ?? [])];
+			result.push({ ...friend, identities, connections: deriveConnections(identities) });
+			continue;
+		}
+		const key = identityKey(profile.identities[0]);
+		if (!claimed.has(key)) {
+			result.push(profile);
+			continue;
+		}
+		const group = groupByKey.get(key);
+		if (!group || emitted.has(group)) continue;
+		emitted.add(group);
+		result.push({ ...profile, identities: group, connections: deriveConnections(group) });
+	}
+	return result;
+}
+
+function editDistance(a: string, b: string): number {
+	let previous = Array.from({ length: b.length + 1 }, (_, i) => i);
+	for (let i = 1; i <= a.length; i++) {
+		const current = [i];
+		for (let j = 1; j <= b.length; j++) {
+			current[j] = Math.min(
+				previous[j] + 1,
+				current[j - 1] + 1,
+				previous[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)
+			);
+		}
+		previous = current;
+	}
+	return previous[b.length];
+}
+
+function compactName(value: string): string {
+	return normalizeGameName(value).replace(/ /g, '');
+}
+
+/**
+ * Whether two store names probably belong to the same person: equal once case, spacing and
+ * punctuation are ignored, one contains the other, or they differ by a couple of characters
+ * (`MysTeRiousKoi` / `MysTeRious_Koi`, `Tallar1n` / `TaIIar1n`).
+ */
+export function isSimilarName(a: string, b: string): boolean {
+	const x = compactName(a);
+	const y = compactName(b);
+	if (x.length < 3 || y.length < 3) return false;
+	if (x.includes(y) || y.includes(x)) return true;
+	return Math.min(x.length, y.length) >= 5 && editDistance(x, y) <= 2;
 }
 
 export function canMergeProfiles(
 	source: FriendProfile,
-	target: FriendProfile,
-	connectedPlatformCount: number
+	target: FriendProfile
 ): { ok: true } | { ok: false; reason: string } {
-	if (connectedPlatformCount < 2) {
-		return {
-			ok: false,
-			reason: 'Connect at least two platforms to merge friend profiles.'
-		};
-	}
-
 	if (source.profileId === target.profileId) {
-		return { ok: false, reason: 'Cannot merge a profile with itself.' };
+		return { ok: false, reason: 'Cannot link a friend with themselves.' };
 	}
 
-	const targetPlatforms = new Map<Platform, string>();
-	const targetKeys = new Set<string>();
-	for (const id of target.identities) {
-		targetPlatforms.set(id.platform, id.accountId.trim().toLowerCase());
-		targetKeys.add(identityKey(id));
+	const sourceOwner = profileOwner(source);
+	const targetOwner = profileOwner(target);
+	if (sourceOwner && targetOwner && sourceOwner !== targetOwner) {
+		return { ok: false, reason: 'These accounts belong to two different QuickCoop users.' };
 	}
 
-	let addsNewIdentity = false;
-	for (const id of source.identities) {
-		const existingAccount = targetPlatforms.get(id.platform);
-		const normalizedAccount = id.accountId.trim().toLowerCase();
-		if (existingAccount && existingAccount !== normalizedAccount) {
-			return {
-				ok: false,
-				reason: `Both profiles already have different ${id.platform} accounts.`
-			};
-		}
-		if (!targetKeys.has(identityKey(id))) {
-			addsNewIdentity = true;
-		}
-	}
-
-	if (!addsNewIdentity) {
-		return { ok: false, reason: 'Profiles already contain the same identities.' };
+	const targetKeys = new Set(target.identities.map(identityKey));
+	if (source.identities.every((id) => targetKeys.has(identityKey(id)))) {
+		return { ok: false, reason: 'These accounts are already linked.' };
 	}
 
 	return { ok: true };

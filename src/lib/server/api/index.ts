@@ -303,6 +303,50 @@ async function resolveCallerEpicSnapshot(c: Context<ApiEnv>): Promise<ResolvedEp
 	};
 }
 
+async function callerOwnsSteamId(c: Context<ApiEnv>, steamId: string): Promise<boolean> {
+	if (verifySteamProof(getCookie(c, STEAM_PROOF_COOKIE)) === steamId) return true;
+	const userId = c.get('userId');
+	if (!userId) return false;
+	await ensureDbSchema();
+	const linked = await getDb()
+		.select({ id: externalAccounts.providerAccountId })
+		.from(externalAccounts)
+		.where(and(eq(externalAccounts.userId, userId), eq(externalAccounts.provider, 'steam')))
+		.get();
+	return linked?.id === steamId;
+}
+
+/** Maps store account ids to the QuickCoop users that linked them, in chunked queries. */
+async function findQcoopUsersByAccount(
+	provider: 'steam' | 'epic',
+	accountIds: string[]
+): Promise<Map<string, { userId: string; username: string }>> {
+	const found = new Map<string, { userId: string; username: string }>();
+	if (accountIds.length === 0) return found;
+	await ensureDbSchema();
+	const db = getDb();
+	for (let i = 0; i < accountIds.length; i += 200) {
+		const matches = await db
+			.select({
+				providerAccountId: externalAccounts.providerAccountId,
+				userId: externalAccounts.userId,
+				username: userTable.name
+			})
+			.from(externalAccounts)
+			.innerJoin(userTable, eq(externalAccounts.userId, userTable.id))
+			.where(
+				and(
+					eq(externalAccounts.provider, provider),
+					inArray(externalAccounts.providerAccountId, accountIds.slice(i, i + 200))
+				)
+			);
+		for (const m of matches) {
+			found.set(m.providerAccountId, { userId: m.userId, username: m.username });
+		}
+	}
+	return found;
+}
+
 function escapeJsString(value: string): string {
 	return JSON.stringify(value).replace(/</g, '\\u003c');
 }
@@ -332,7 +376,6 @@ const PUBLIC_API_PREFIXES = [
 	'/api/trending',
 	'/api/gamepass',
 	'/api/steam/search',
-	'/api/steam/friends',
 	'/api/steam/requirements',
 	'/api/catalog/',
 	'/api/admin/'
@@ -671,7 +714,21 @@ api.get('/steam/friends', async (c) => {
 
 	try {
 		const result = await fetchSteamFriends(steamId);
-		return c.json(result);
+		// Only the owner of this Steam account learns which friends are on QuickCoop.
+		const qcoopBySteamId = (await callerOwnsSteamId(c, steamId))
+			? await findQcoopUsersByAccount(
+					'steam',
+					result.friends.map((f) => f.steamId)
+				)
+			: new Map<string, { userId: string; username: string }>();
+		return c.json({
+			...result,
+			friends: result.friends.map((f) => ({
+				...f,
+				qcoopUserId: qcoopBySteamId.get(f.steamId)?.userId ?? null,
+				qcoopUsername: qcoopBySteamId.get(f.steamId)?.username ?? null
+			}))
+		});
 	} catch (err) {
 		console.error('[api/steam/friends] failed:', err);
 		return c.json({ error: 'Failed to load Steam friends' }, 502);
@@ -1014,35 +1071,10 @@ api.get('/epic/friends', async (c) => {
 		}
 
 		const friends = caller.friends;
-		const ids = friends.map((f) => f.accountId);
-
-		// Cross-reference QCoop registered Epic users in chunked queries
-		const qcoopByEpicId = new Map<string, { userId: string; username: string }>();
-		if (ids.length > 0) {
-			await ensureDbSchema();
-			const db = getDb();
-			for (let i = 0; i < ids.length; i += 200) {
-				const chunk = ids.slice(i, i + 200);
-				const matches = await db
-					.select({
-						providerAccountId: externalAccounts.providerAccountId,
-						userId: externalAccounts.userId,
-						username: userTable.name
-					})
-					.from(externalAccounts)
-					.innerJoin(userTable, eq(externalAccounts.userId, userTable.id))
-					.where(
-						and(
-							eq(externalAccounts.provider, 'epic'),
-							inArray(externalAccounts.providerAccountId, chunk)
-						)
-					);
-
-				for (const m of matches) {
-					qcoopByEpicId.set(m.providerAccountId, { userId: m.userId, username: m.username });
-				}
-			}
-		}
+		const qcoopByEpicId = await findQcoopUsersByAccount(
+			'epic',
+			friends.map((f) => f.accountId)
+		);
 
 		return c.json({
 			accountId: caller.accountId,
