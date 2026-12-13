@@ -455,7 +455,7 @@ export function countGamesBySource(
 	return counts;
 }
 
-export function isCoopOrMultiplayerGame(game: Pick<GameCard, 'tags' | 'coopModes'>): boolean {
+function isCoopOrMultiplayerGame(game: Pick<GameCard, 'tags' | 'coopModes'>): boolean {
 	const labels = [...game.tags, ...(game.coopModes ?? [])];
 	return labels.some((label) => COOP_OR_MULTIPLAYER_PATTERN.test(label));
 }

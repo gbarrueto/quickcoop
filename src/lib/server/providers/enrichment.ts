@@ -217,7 +217,7 @@ export async function fetchIgdbMetadata(
 	}
 }
 
-export async function fetchItadPrice(
+async function fetchItadPrice(
 	title: string,
 	provider: 'steam' | 'epic'
 ): Promise<GamePrice | null> {

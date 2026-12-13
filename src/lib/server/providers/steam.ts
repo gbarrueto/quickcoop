@@ -250,7 +250,7 @@ export async function fetchSteamFriends(
 // App Details, Requirements Parsing & Catalog Caching
 // ---------------------------------------------------------------------------
 
-export function parseSteamRequirements(html: string): ParsedRequirements {
+function parseSteamRequirements(html: string): ParsedRequirements {
 	const text = toPlainText(html) ?? '';
 	const result: ParsedRequirements = {};
 	if (!text) return result;
@@ -288,7 +288,7 @@ export function parseSteamRequirements(html: string): ParsedRequirements {
 	return result;
 }
 
-export async function fetchSteamAppDetails(appId: number): Promise<SteamAppDetails | null> {
+async function fetchSteamAppDetails(appId: number): Promise<SteamAppDetails | null> {
 	const url = `${STEAM_STORE_BASE}/appdetails?appids=${appId}&l=english&cc=us`;
 	const res = await fetch(url, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
 	if (!res.ok) return null;

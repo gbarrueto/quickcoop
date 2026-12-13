@@ -164,7 +164,7 @@ function isUniqueConstraintError(err: unknown): boolean {
 	return /unique constraint|ext_accounts_provider_id_uidx/i.test(msg);
 }
 
-export function parseEpicFriendsJson(raw: string | null | undefined): EpicFriend[] | null {
+function parseEpicFriendsJson(raw: string | null | undefined): EpicFriend[] | null {
 	if (!raw) return null;
 	try {
 		const parsed = JSON.parse(raw) as unknown;
