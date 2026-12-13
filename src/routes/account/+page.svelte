@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { goto } from '$app/navigation';
 	import { List, Loader2 } from '@lucide/svelte';
 	import AppHeader from '$lib/components/AppHeader.svelte';
 	import Switch from '$lib/components/Switch.svelte';
@@ -65,10 +64,6 @@
 		}
 	}
 
-	async function signOut() {
-		await sessionStore.logout();
-		void goto('/');
-	}
 </script>
 
 <svelte:head>
@@ -315,7 +310,7 @@
 					<h2 class="text-[17px] font-semibold">Leave QuickCoop</h2>
 				</div>
 				<div class="flex flex-[999_1_420px] flex-wrap items-center gap-3">
-					<button type="button" onclick={() => void signOut()} class="settings-btn is-outline">
+					<button type="button" onclick={() => void sessionStore.logout()} class="settings-btn is-outline">
 						Sign out
 					</button>
 					<button type="button" disabled class="settings-btn is-ghost is-danger">

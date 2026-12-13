@@ -1,3 +1,4 @@
+import { goto } from '$app/navigation';
 import { browser } from '$app/environment';
 import { apiClient, type PendingGuestConnections } from '$lib/api-client';
 import { getAuthClient } from '$lib/auth-client';
@@ -192,6 +193,7 @@ class SessionStore {
 			cleanup();
 		}
 		queryClient.clear();
+		void goto('/');
 	}
 
 	async onAuthSuccess(): Promise<PendingGuestConnections | null> {

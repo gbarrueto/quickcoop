@@ -1,6 +1,5 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
-	import { goto } from '$app/navigation';
 	import { Gamepad2 } from '@lucide/svelte';
 	import AuthDialog from '$lib/components/landing/AuthDialog.svelte';
 	import { getInitials } from '$lib/stores/matching.svelte';
@@ -9,11 +8,6 @@
 	let { actions }: { actions?: Snippet } = $props();
 
 	let authOpen = $state(false);
-
-	async function signOut() {
-		await sessionStore.logout();
-		void goto('/');
-	}
 </script>
 
 <header class="relative z-10 flex items-center justify-between gap-4">
@@ -31,7 +25,7 @@
 			<!-- Until the session answers, show neither state: no "Sign in" flash for signed-in users. -->
 			<span class="ml-2 h-9 w-9" aria-hidden="true"></span>
 		{:else if sessionStore.user}
-			<button type="button" onclick={() => void signOut()} class="nav-link">Sign out</button>
+			<button type="button" onclick={() => void sessionStore.logout()} class="nav-link">Sign out</button>
 			<span
 				title={sessionStore.user.name}
 				aria-hidden="true"
