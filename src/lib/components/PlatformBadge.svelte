@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { PLATFORM_ICONS } from '$lib/platforms';
 	import type { Platform } from '$lib/types';
 
 	let { platform }: { platform: Platform } = $props();
@@ -6,17 +7,17 @@
 	const META: Record<Platform, { label: string; icon?: string; classes: string }> = {
 		steam: {
 			label: 'Steam',
-			icon: '/steam-svgrepo-com.svg',
+			icon: PLATFORM_ICONS.steam.src,
 			classes: 'border-sky-400/30 bg-sky-500/15 text-sky-200'
 		},
 		epic: {
 			label: 'Epic',
-			icon: '/epic-games-svgrepo-com.svg',
+			icon: PLATFORM_ICONS.epic.src,
 			classes: 'border-zinc-400/30 bg-zinc-500/20 text-zinc-100'
 		},
 		xbox: {
 			label: 'Game Pass',
-			icon: '/xbox-fill-svgrepo-com.svg',
+			icon: PLATFORM_ICONS.xbox.src,
 			classes: 'border-emerald-400/30 bg-emerald-500/15 text-emerald-200'
 		},
 		import: {

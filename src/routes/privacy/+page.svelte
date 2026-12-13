@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { Database, HardDrive, KeyRound, Trash2 } from '@lucide/svelte';
 	import AppHeader from '$lib/components/AppHeader.svelte';
+	import { PLATFORM_ICONS } from '$lib/platforms';
 	import BackgroundEffects from '$lib/components/landing/BackgroundEffects.svelte';
 	import SiteFooter from '$lib/components/landing/SiteFooter.svelte';
 </script>
@@ -29,7 +30,7 @@
 		<div class="grid gap-5">
 			<section class="rounded-2xl border border-border bg-card/80 p-6 backdrop-blur-xs">
 				<div class="mb-3 flex items-center gap-2.5">
-					<img src="/steam-svgrepo-com.svg" alt="Steam" class="h-5 w-5" />
+					<img src={PLATFORM_ICONS.steam.src} alt="Steam" class="h-5 w-5" />
 					<h2 class="text-lg font-semibold">Steam Sign-In & Public Profile</h2>
 				</div>
 				<p class="text-sm leading-relaxed text-muted-foreground">

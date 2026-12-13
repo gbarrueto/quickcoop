@@ -5,6 +5,7 @@
 	import { apiClient } from '$lib/api-client';
 	import { queryKeys } from '$lib/query-client';
 	import { sessionStore } from '$lib/stores/session.svelte';
+	import { PLATFORM_ICONS } from '$lib/platforms';
 	import BackgroundEffects from '$lib/components/landing/BackgroundEffects.svelte';
 	import AppHeader from '$lib/components/AppHeader.svelte';
 	import SiteFooter from '$lib/components/landing/SiteFooter.svelte';
@@ -77,7 +78,7 @@
 											? 'bg-emerald-600 text-white'
 											: 'bg-primary/60 text-secondary/60 shadow-sm shadow-background hover:border-border hover:bg-primary/90 hover:text-secondary/80 active:inset-shadow-sm active:inset-shadow-background'}"
 									>
-										<img class="h-10 w-10" src="/steam-svgrepo-com.svg" alt="Steam" />
+										<img class="h-10 w-10" src={PLATFORM_ICONS.steam.src} alt="Steam" />
 										{#if sessionStore.steamId}
 											<CircleCheckBig class="h-6 w-6" />
 										{:else}
@@ -93,7 +94,7 @@
 											? 'bg-emerald-600 text-white'
 											: 'bg-primary/60 text-secondary/60 shadow-sm shadow-background hover:border-border hover:bg-primary/90 hover:text-secondary/80 active:inset-shadow-sm active:inset-shadow-background'}"
 									>
-										<img class="h-10 w-10" src="/epic-games-svgrepo-com.svg" alt="Epic Games" />
+										<img class="h-10 w-10" src={PLATFORM_ICONS.epic.src} alt="Epic Games" />
 										{#if sessionStore.epicAccountId}
 											<CircleCheckBig class="h-6 w-6" />
 										{:else}
@@ -111,7 +112,7 @@
 											? 'bg-emerald-600 text-white'
 											: 'bg-primary/60 text-secondary/60 shadow-sm shadow-background hover:border-border hover:bg-primary/90 hover:text-secondary/80 active:inset-shadow-sm active:inset-shadow-background'}"
 									>
-										<img class="h-10 w-10" src="/xbox-fill-svgrepo-com.svg" alt="Xbox Game Pass" />
+										<img class="h-10 w-10" src={PLATFORM_ICONS.xbox.src} alt="Xbox Game Pass" />
 										{#if sessionStore.hasGamePass}
 											<CircleCheckBig class="h-6 w-6" />
 										{:else}

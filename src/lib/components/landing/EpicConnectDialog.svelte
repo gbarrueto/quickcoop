@@ -2,6 +2,7 @@
 	import { onMount } from 'svelte';
 	import { CircleCheckBig, Info, RefreshCw } from '@lucide/svelte';
 	import Modal from '$lib/components/Modal.svelte';
+	import { PLATFORM_ICONS } from '$lib/platforms';
 	import { apiClient } from '$lib/api-client';
 	import { sessionStore } from '$lib/stores/session.svelte';
 	import { openAuthPopup, type AuthPopup } from '$lib/auth-popup';
@@ -166,7 +167,7 @@
 			<div class="flex h-14 w-14 items-center justify-center rounded-2xl">
 				<img
 					class="h-10 w-10 rounded-full bg-primary/10 shadow-lg shadow-primary/15"
-					src="/epic-games-svgrepo-com.svg"
+					src={PLATFORM_ICONS.epic.src}
 					alt="Epic Games logo"
 				/>
 			</div>
