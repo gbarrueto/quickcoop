@@ -3,6 +3,7 @@
 	import { CircleCheckBig, SquareArrowOutUpRight } from '@lucide/svelte';
 	import Modal from '$lib/components/Modal.svelte';
 	import { sessionStore } from '$lib/stores/session.svelte';
+	import { openAuthPopup, type AuthPopup } from '$lib/auth-popup';
 
 	let { open = $bindable(false) }: { open: boolean } = $props();
 
@@ -10,33 +11,19 @@
 	let steamError = $state<string | null>(null);
 	let disconnecting = $state(false);
 
-	let popupRef: Window | null = null;
-	let pollTimer: ReturnType<typeof setInterval> | null = null;
-
-	function clearPoll() {
-		if (pollTimer) {
-			clearInterval(pollTimer);
-			pollTimer = null;
-		}
-	}
+	let popup: AuthPopup | null = null;
 
 	function startSteamAuth() {
 		steamError = null;
-		const popup = window.open('/api/steam/login', 'steam-openid-popup', 'width=560,height=680');
+		popup?.stop();
+		popup = openAuthPopup('/api/steam/login', 'steam-openid-popup', () => {
+			isWaiting = false;
+		});
 		if (!popup) {
 			steamError = 'Popup blocked. Please allow popups for this site and try again.';
 			return;
 		}
-		popupRef = popup;
 		isWaiting = true;
-
-		clearPoll();
-		pollTimer = setInterval(() => {
-			if (popupRef?.closed) {
-				clearPoll();
-				isWaiting = false;
-			}
-		}, 400);
 	}
 
 	async function handleDisconnect() {
@@ -67,21 +54,19 @@
 		const msg = payload as { type?: string; steamId?: string; error?: string };
 
 		if (msg.type === 'steam-auth-success' && msg.steamId) {
-			clearPoll();
+			popup?.close();
 			isWaiting = false;
 			steamError = null;
 			sessionStore.setSteamId(msg.steamId);
-			if (popupRef && !popupRef.closed) popupRef.close();
 		} else if (msg.type === 'steam-auth-error') {
-			clearPoll();
+			popup?.close();
 			isWaiting = false;
 			steamError = msg.error || 'Steam authentication failed.';
-			if (popupRef && !popupRef.closed) popupRef.close();
 		}
 	}
 
 	function handleClose() {
-		clearPoll();
+		popup?.stop();
 		isWaiting = false;
 		steamError = null;
 	}
@@ -90,7 +75,7 @@
 		window.addEventListener('message', handleMessage);
 		return () => {
 			window.removeEventListener('message', handleMessage);
-			clearPoll();
+			popup?.stop();
 		};
 	});
 </script>
