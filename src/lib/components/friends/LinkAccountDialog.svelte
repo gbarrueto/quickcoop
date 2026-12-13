@@ -2,6 +2,7 @@
 	import { Check, Search } from '@lucide/svelte';
 	import Modal from '$lib/components/Modal.svelte';
 	import FriendAvatar from '$lib/components/friends/FriendAvatar.svelte';
+	import StoreIcons from '$lib/components/friends/StoreIcons.svelte';
 	import { PLATFORM_ICONS } from '$lib/components/lobby/PartyCarousel.svelte';
 	import { identityKey, isLocalIdentity, isSimilarName, profileOwner } from '$lib/domain/matching';
 	import { getProfileDisplayName, matchingStore } from '$lib/stores/matching.svelte';
@@ -186,17 +187,7 @@
 									<span class="truncate text-[15px] font-medium">
 										{getProfileDisplayName(candidate)}
 									</span>
-									{#each candidate.identities as identity (identityKey(identity))}
-										{@const icon = storeIcon(identity)}
-										{#if icon}
-											<img
-												src={icon.src}
-												alt={icon.alt}
-												title={icon.alt}
-												class="h-3.25 w-3.25 shrink-0 opacity-75 invert"
-											/>
-										{/if}
-									{/each}
+									<StoreIcons identities={candidate.identities} />
 									{#if profileOwner(candidate)}
 										<span
 											class="shrink-0 rounded-full bg-secondary/15 px-1.5 py-0.5 text-[11px] leading-none font-medium text-secondary"
@@ -227,7 +218,7 @@
 				type="button"
 				onclick={link}
 				disabled={picked.length === 0}
-				class="h-11 cursor-pointer rounded-full bg-secondary px-5 text-[15px] font-semibold text-background transition-[filter] hover:brightness-110 active:brightness-95 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:brightness-100"
+				class="h-11 shrink-0 cursor-pointer rounded-full bg-secondary px-5 text-[15px] font-semibold text-background transition-[filter] hover:brightness-110 active:brightness-95 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:brightness-100"
 			>
 				{picked.length > 1 ? `Link ${picked.length} accounts` : 'Link account'}
 			</button>

@@ -2,7 +2,7 @@
 	import { Link2, Loader2, Lock, Search, UserPlus, Users, X } from '@lucide/svelte';
 	import FriendAvatar from '$lib/components/friends/FriendAvatar.svelte';
 	import LinkAccountDialog from '$lib/components/friends/LinkAccountDialog.svelte';
-	import { PLATFORM_ICONS } from '$lib/components/lobby/PartyCarousel.svelte';
+	import StoreIcons from './StoreIcons.svelte';
 	import { identityKey } from '$lib/domain/matching';
 	import { getProfileDisplayName, matchingStore } from '$lib/stores/matching.svelte';
 	import type { FriendProfile } from '$lib/types';
@@ -96,15 +96,7 @@
 					<div class="flex min-w-0 flex-1 flex-col gap-0.5 text-left">
 						<span class="flex items-center gap-2">
 							<span class="truncate text-[15px] font-medium">{name}</span>
-							{#each profile.identities as identity (identityKey(identity))}
-								{#if identity.platform === 'steam' || identity.platform === 'epic'}
-									<img
-										src={PLATFORM_ICONS[identity.platform].src}
-										alt={PLATFORM_ICONS[identity.platform].alt}
-										class="h-3.25 w-3.25 shrink-0 opacity-75 invert"
-									/>
-								{/if}
-							{/each}
+							<StoreIcons identities={profile.identities} />
 							{#if qcoopUsername}
 								<span
 									title={`QuickCoop user: ${qcoopUsername}`}
