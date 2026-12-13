@@ -43,6 +43,10 @@
 	}
 </script>
 
+<svelte:head>
+	<title>QCoop - Find Games to Play with Friends</title>
+</svelte:head>
+
 <div class="min-h-screen overflow-hidden bg-background">
 	<BackgroundEffects />
 
