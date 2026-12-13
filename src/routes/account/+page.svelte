@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
-	import { List } from '@lucide/svelte';
+	import { List, Loader2 } from '@lucide/svelte';
 	import AppHeader from '$lib/components/AppHeader.svelte';
 	import Switch from '$lib/components/Switch.svelte';
 	import AuthDialog from '$lib/components/landing/AuthDialog.svelte';
@@ -93,7 +93,15 @@
 				<p class="text-sm text-muted-foreground">How friends on QuickCoop see you.</p>
 			</div>
 			<div class="flex flex-[999_1_420px] flex-col gap-4">
-				{#if sessionStore.user}
+				{#if !sessionStore.hydrated}
+					<!-- Wait for the session before choosing between the profile form and the sign-in prompt. -->
+					<div class="flex min-h-11 items-center">
+						<Loader2
+							class="h-5 w-5 animate-spin text-muted-foreground motion-reduce:animate-none"
+							aria-label="Loading profile"
+						/>
+					</div>
+				{:else if sessionStore.user}
 					<form
 						class="flex flex-col gap-2"
 						onsubmit={(event) => {
