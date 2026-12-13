@@ -1,10 +1,15 @@
 <script lang="ts">
 	import { Link2, Loader2, Lock, Search, UserPlus, Users, X } from '@lucide/svelte';
-	import FriendAvatar from '$lib/components/friends/FriendAvatar.svelte';
+	import Avatar from '$lib/components/Avatar.svelte';
 	import LinkAccountDialog from '$lib/components/friends/LinkAccountDialog.svelte';
 	import StoreIcons from './StoreIcons.svelte';
 	import { identityKey } from '$lib/domain/matching';
-	import { getProfileDisplayName, matchingStore } from '$lib/stores/matching.svelte';
+	import {
+		getInitials,
+		getProfileAvatar,
+		getProfileDisplayName,
+		matchingStore
+	} from '$lib/stores/matching.svelte';
 	import type { FriendProfile } from '$lib/types';
 
 	let searchQuery = $state('');
@@ -82,7 +87,12 @@
 				<div
 					class="flex items-center gap-3 rounded-2xl py-2 pr-1.5 pl-2 transition-colors hover:bg-foreground/5"
 				>
-					<FriendAvatar {profile} />
+					<Avatar
+						seed={profile.profileId}
+						initials={getInitials(getProfileDisplayName(profile))}
+						url={getProfileAvatar(profile)}
+						class="h-9 w-9 text-sm text-white shadow-inset-highlight"
+					/>
 					<div class="flex min-w-0 flex-1 flex-col gap-0.5 text-left">
 						<span class="flex items-center gap-2">
 							<span class="truncate text-[15px] font-medium">{name}</span>

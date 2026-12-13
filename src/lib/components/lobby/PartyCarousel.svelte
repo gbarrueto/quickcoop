@@ -17,7 +17,7 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
 	import { ChevronLeft, ChevronRight, List, Loader2, Lock, UserPlus } from '@lucide/svelte';
-	import { hashIdFromString } from '$lib/domain/matching';
+	import Avatar from '$lib/components/Avatar.svelte';
 	import { PLATFORM_ICONS, SOURCE_META } from '$lib/platforms';
 
 	let {
@@ -38,7 +38,6 @@
 	const BLUR = [0, 0, 1.5];
 
 	let focus = $state(0);
-	let brokenAvatars = $state<Record<string, boolean>>({});
 	let knownIds: string[] = [];
 	let lastWheelAt = 0;
 
@@ -78,10 +77,10 @@
 		].join('; ');
 	}
 
-	function avatarFill(member: PartyMember): string {
+	function avatarFill(member: PartyMember): string | undefined {
 		if (member.status === 'private') return 'var(--muted)';
 		if (member.id === 'self') return 'var(--primary)';
-		return `oklch(44% 0.13 ${hashIdFromString(member.id) % 360})`;
+		return undefined;
 	}
 
 	function spin(step: number) {
@@ -124,22 +123,17 @@
 				onclick={() => (focus = index)}
 				aria-label={`Show ${member.name}`}
 				aria-current={isFocus}
-				class="avatar flex h-30 w-30 cursor-pointer items-center justify-center overflow-hidden rounded-full text-4xl font-semibold {member.status ===
-				'private'
-					? 'text-muted-foreground'
-					: 'text-white'} {isFocus ? 'is-focus' : ''}"
-				style="background: {avatarFill(member)}"
+				class="avatar h-30 w-30 cursor-pointer rounded-full {isFocus ? 'is-focus' : ''}"
 			>
-				{#if member.avatarUrl && !brokenAvatars[member.id]}
-					<img
-						src={member.avatarUrl}
-						alt=""
-						class="h-full w-full object-cover"
-						onerror={() => (brokenAvatars = { ...brokenAvatars, [member.id]: true })}
-					/>
-				{:else}
-					{member.initials}
-				{/if}
+				<Avatar
+					seed={member.id}
+					initials={member.initials}
+					url={member.avatarUrl}
+					background={avatarFill(member)}
+					class="h-full w-full text-4xl {member.status === 'private'
+						? 'text-muted-foreground'
+						: 'text-white'}"
+				/>
 			</button>
 
 			<span class="mt-1.5 max-w-full truncate text-xl font-semibold">{member.name}</span>
@@ -221,7 +215,7 @@
 			filter 0.5s;
 	}
 
-	.avatar {
+	.avatar > :global(span) {
 		box-shadow: var(--avatar-shadow);
 	}
 
@@ -231,7 +225,6 @@
 
 	.avatar.is-focus {
 		box-shadow:
-			var(--avatar-shadow),
 			0 0 0 4px var(--background),
 			0 0 0 6px color-mix(in oklch, var(--secondary) 70%, transparent);
 	}

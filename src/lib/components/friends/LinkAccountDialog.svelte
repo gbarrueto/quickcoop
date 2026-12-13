@@ -1,11 +1,16 @@
 <script lang="ts">
 	import { Check, Search } from '@lucide/svelte';
 	import Modal from '$lib/components/Modal.svelte';
-	import FriendAvatar from '$lib/components/friends/FriendAvatar.svelte';
+	import Avatar from '$lib/components/Avatar.svelte';
 	import StoreIcons from '$lib/components/friends/StoreIcons.svelte';
 	import { PLATFORM_ICONS } from '$lib/platforms';
 	import { identityKey, isLocalIdentity, isSimilarName, profileOwner } from '$lib/domain/matching';
-	import { getProfileDisplayName, matchingStore } from '$lib/stores/matching.svelte';
+	import {
+		getInitials,
+		getProfileAvatar,
+		getProfileDisplayName,
+		matchingStore
+	} from '$lib/stores/matching.svelte';
 	import type { FriendProfile, IdentityRef } from '$lib/types';
 
 	let {
@@ -182,7 +187,12 @@
 									? 'bg-foreground/5'
 									: ''}"
 							>
-								<FriendAvatar profile={candidate} />
+								<Avatar
+						seed={candidate.profileId}
+						initials={getInitials(getProfileDisplayName(candidate))}
+						url={getProfileAvatar(candidate)}
+						class="h-9 w-9 text-sm text-white shadow-inset-highlight"
+					/>
 								<span class="flex min-w-0 flex-1 items-center gap-2">
 									<span class="truncate text-[15px] font-medium">
 										{getProfileDisplayName(candidate)}
