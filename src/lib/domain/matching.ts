@@ -264,37 +264,46 @@ export function combineFriendProfiles(
 	manualGroups: FriendProfile[],
 	incoming: FriendProfile[]
 ): FriendProfile[] {
+	const ownerOf = (profile: FriendProfile) =>
+		profile.identities.find((id) => id.qcoopUserId)?.qcoopUserId ?? null;
 	const byOwner = new Map<string, FriendProfile[]>();
-	const unowned: FriendProfile[] = [];
 	for (const profile of incoming) {
-		const owner = profile.identities.find((id) => id.qcoopUserId)?.qcoopUserId;
-		if (!owner) {
-			unowned.push(profile);
-			continue;
-		}
-		byOwner.set(owner, [...(byOwner.get(owner) ?? []), profile]);
+		const owner = ownerOf(profile);
+		if (owner) byOwner.set(owner, [...(byOwner.get(owner) ?? []), profile]);
 	}
 
-	const linked: FriendProfile[] = [];
+	const combinedByOwner = new Map<string, FriendProfile>();
 	const linkedKeys = new Set<string>();
 	for (const [owner, group] of byOwner) {
-		if (group.length === 1) {
-			linked.push(group[0]);
-			continue;
-		}
-		const combined = mergeFriendProfiles([], group).reduce<FriendProfile | null>((acc, profile) => {
-			if (!acc) return { ...profile, profileId: `qcoop:${owner}` };
-			const identities = mergeProfileIdentities(profile, acc);
-			return {
-				...acc,
-				identities,
-				connections: deriveConnections(identities, acc.connections, profile.connections)
-			};
-		}, null);
-		if (!combined) continue;
-		linked.push(combined);
+		const combined =
+			group.length === 1
+				? group[0]
+				: group.slice(1).reduce<FriendProfile>(
+						(acc, profile) => {
+							const identities = mergeProfileIdentities(profile, acc);
+							return {
+								...acc,
+								identities,
+								connections: deriveConnections(identities, acc.connections, profile.connections)
+							};
+						},
+						{ ...group[0], profileId: `qcoop:${owner}` }
+					);
+		combinedByOwner.set(owner, combined);
 		if (isAccountLinked(combined)) {
 			for (const id of combined.identities) linkedKeys.add(identityKey(id));
+		}
+	}
+
+	// Keep the incoming order; a linked friend takes the place of its first account.
+	const ordered: FriendProfile[] = [];
+	for (const profile of incoming) {
+		const owner = ownerOf(profile);
+		if (!owner) {
+			ordered.push(profile);
+		} else if (combinedByOwner.has(owner)) {
+			ordered.push(combinedByOwner.get(owner)!);
+			combinedByOwner.delete(owner);
 		}
 	}
 
@@ -305,7 +314,7 @@ export function combineFriendProfiles(
 		}))
 		.filter((group) => group.identities.length > 1);
 
-	return mergeFriendProfiles(manual, [...linked, ...unowned]);
+	return mergeFriendProfiles(manual, ordered);
 }
 
 export function canMergeProfiles(
@@ -316,12 +325,12 @@ export function canMergeProfiles(
 	if (connectedPlatformCount < 2) {
 		return {
 			ok: false,
-			reason: 'Connect at least two platforms to merge friend profiles.'
+			reason: 'Connect at least two platforms to link friend accounts.'
 		};
 	}
 
 	if (source.profileId === target.profileId) {
-		return { ok: false, reason: 'Cannot merge a profile with itself.' };
+		return { ok: false, reason: 'Cannot link a friend with themselves.' };
 	}
 
 	const targetPlatforms = new Map<Platform, string>();
@@ -347,7 +356,7 @@ export function canMergeProfiles(
 	}
 
 	if (!addsNewIdentity) {
-		return { ok: false, reason: 'Profiles already contain the same identities.' };
+		return { ok: false, reason: 'These accounts are already linked.' };
 	}
 
 	return { ok: true };

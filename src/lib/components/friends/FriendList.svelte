@@ -34,14 +34,22 @@
 		return profile.identities.some((id) => Boolean(matchingStore.loadingFriendIds[identityKey(id)]));
 	}
 
-	/** A friend with one store account can be linked to their account on the other store. */
+	/** Stores that still have friends with a single account, i.e. something to link to. */
+	let linkablePlatforms = $derived(
+		new Set(
+			matchingStore.friends
+				.filter((profile) => profile.identities.length === 1)
+				.map((profile) => profile.identities[0].platform)
+		)
+	);
+
+	/** A friend with one store account can be linked to a friend's account on the other store. */
 	function canLink(profile: FriendProfile): boolean {
 		const [only] = profile.identities;
-		return (
-			matchingStore.canMergePlatforms &&
-			profile.identities.length === 1 &&
-			(only.platform === 'steam' || only.platform === 'epic')
-		);
+		if (!matchingStore.canMergePlatforms || profile.identities.length !== 1) return false;
+		if (only.platform === 'steam') return linkablePlatforms.has('epic');
+		if (only.platform === 'epic') return linkablePlatforms.has('steam');
+		return false;
 	}
 </script>
 

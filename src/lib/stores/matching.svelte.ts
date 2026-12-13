@@ -920,7 +920,7 @@ class MatchingStore {
 		if (!source || !target) return false;
 
 		if (!this.canMergePlatforms) {
-			this.mergeNotice = 'Connect both Steam and Epic Games to merge friend profiles.';
+			this.mergeNotice = 'Connect both Steam and Epic Games to link friend accounts.';
 			return false;
 		}
 
@@ -946,7 +946,7 @@ class MatchingStore {
 			.map((profile) => (profile.profileId === targetProfileId ? mergedProfile : profile));
 
 		this.persistMergedGroups();
-		this.mergeNotice = `Merged ${getProfileDisplayName(source)} into ${getProfileDisplayName(target)}.`;
+		this.mergeNotice = `Linked ${getProfileDisplayName(source)} with ${getProfileDisplayName(target)}.`;
 
 		if (mergedProfile.selected) {
 			void this.ensureFriendLibrariesLoaded(mergedProfile);
@@ -976,7 +976,7 @@ class MatchingStore {
 
 		this.friends = next;
 		this.persistMergedGroups();
-		this.mergeNotice = 'Merged profile split back into separate accounts.';
+		this.mergeNotice = `Unlinked ${getProfileDisplayName(target)}'s accounts.`;
 	}
 
 	clearMergeNotice(): void {
