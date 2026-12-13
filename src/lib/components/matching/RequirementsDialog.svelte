@@ -21,7 +21,8 @@
 		inferCpuTier,
 		inferGpuTier
 	} from '$lib/domain/specs';
-	import { getProfileDisplayName, matchingStore } from '$lib/stores/matching.svelte';
+	import { getProfileDisplayName } from '$lib/domain/friends';
+	import { friendsStore } from '$lib/stores/friends.svelte';
 	import { requirementsStore } from '$lib/stores/requirements.svelte';
 	import type { GameCard, PlayerSystemSpecs, RequirementsParticipant } from '$lib/types';
 
@@ -64,7 +65,7 @@
 
 	let participants = $derived.by<RequirementsParticipant[]>(() => [
 		{ id: 'self', name: 'You' },
-		...matchingStore.selectedProfiles.map((profile) => ({
+		...friendsStore.selectedProfiles.map((profile) => ({
 			id: profile.profileId,
 			name: getProfileDisplayName(profile)
 		}))

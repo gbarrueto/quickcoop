@@ -15,6 +15,7 @@
 	import PlatformBadge from '$lib/components/PlatformBadge.svelte';
 	import GameCover from '$lib/components/GameCover.svelte';
 	import { formatGamePrice } from '$lib/domain/matching';
+	import { friendsStore } from '$lib/stores/friends.svelte';
 	import { matchingStore } from '$lib/stores/matching.svelte';
 	import type { GameCard } from '$lib/types';
 
@@ -128,7 +129,7 @@
 		});
 	});
 
-	let selectedFriendsCount = $derived(matchingStore.selectedProfiles.length);
+	let selectedFriendsCount = $derived(friendsStore.selectedProfiles.length);
 	let activeCategoriesCount = $derived(matchingStore.selectedCategories.length);
 
 	let countSubtitle = $derived.by(() => {
@@ -295,13 +296,13 @@
 			</div>
 		{/if}
 
-		{#if matchingStore.selectedFriendNotices.length > 0}
+		{#if friendsStore.selectedFriendNotices.length > 0}
 			<div
 				class="flex items-start gap-2.5 rounded-xl border border-sky-400/35 bg-sky-500/10 px-3.5 py-2 text-xs text-sky-100"
 			>
 				<Info class="mt-0.5 h-4 w-4 shrink-0 text-sky-300" />
 				<div class="space-y-0.5">
-					{#each matchingStore.selectedFriendNotices as notice (`${notice.profileId}-${notice.message}`)}
+					{#each friendsStore.selectedFriendNotices as notice (`${notice.profileId}-${notice.message}`)}
 						<p>
 							<span class="font-semibold">{notice.name}:</span>
 							{notice.message}
@@ -321,7 +322,7 @@
 					></div>
 				{/each}
 			</div>
-		{:else if matchingStore.isLoadingAnySelectedFriend}
+		{:else if friendsStore.isLoadingAnySelectedFriend}
 			<div class="flex h-full min-h-48 flex-col items-center justify-center gap-2 text-muted-foreground">
 				<Loader2 class="h-7 w-7 animate-spin text-primary" />
 				<p class="text-sm font-medium text-foreground">Loading selected friend libraries...</p>
@@ -366,7 +367,7 @@
 					{#if selectedFriendsCount > 0}
 						<button
 							type="button"
-							onclick={() => matchingStore.clearSelectedFriends()}
+							onclick={() => friendsStore.clearSelectedFriends()}
 							class="rounded-lg border border-border bg-muted/40 px-3 py-1.5 text-xs font-medium text-foreground hover:bg-muted/70"
 						>
 							Clear selected friends

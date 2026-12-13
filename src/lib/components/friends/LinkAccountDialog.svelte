@@ -5,7 +5,8 @@
 	import FriendIdentity from './FriendIdentity.svelte';
 	import { isAccountStore, STORES } from '$lib/platforms';
 	import { identityKey, isLocalIdentity, isSimilarName, profileOwner } from '$lib/domain/matching';
-	import { getProfileDisplayName, matchingStore } from '$lib/stores/matching.svelte';
+	import { getProfileDisplayName } from '$lib/domain/friends';
+	import { friendsStore } from '$lib/stores/friends.svelte';
 	import type { FriendProfile, IdentityRef } from '$lib/types';
 
 	let {
@@ -41,7 +42,7 @@
 	});
 
 	let profile = $derived(
-		matchingStore.friends.find((f) => f.identities.some((id) => identityKey(id) === accountKey)) ??
+		friendsStore.friends.find((f) => f.identities.some((id) => identityKey(id) === accountKey)) ??
 			null
 	);
 	let name = $derived(profile ? getProfileDisplayName(profile) : '');
@@ -57,7 +58,7 @@
 	let candidates = $derived.by(() => {
 		if (!profile) return [];
 		const q = query.trim().toLowerCase();
-		return matchingStore.friends
+		return friendsStore.friends
 			.filter((candidate) => {
 				if (candidate.profileId === profile.profileId) return false;
 				const candidateOwner = profileOwner(candidate);
@@ -91,13 +92,13 @@
 	function unlink(target: FriendProfile, identity: IdentityRef) {
 		const key = identityKey(identity);
 		const stays = target.identities.find((id) => identityKey(id) !== key);
-		matchingStore.unlinkAccount(target.profileId, key);
+		friendsStore.unlinkAccount(target.profileId, key);
 		if (key === accountKey && stays) accountKey = identityKey(stays);
 	}
 
 	function link() {
 		if (!profile || picked.length === 0) return;
-		if (matchingStore.linkAccounts(profile.profileId, picked)) close();
+		if (friendsStore.linkAccounts(profile.profileId, picked)) close();
 	}
 </script>
 
