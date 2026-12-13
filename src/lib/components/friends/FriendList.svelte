@@ -97,6 +97,7 @@
 			{#each filteredFriends as profile (profile.profileId)}
 				{@const name = getProfileDisplayName(profile)}
 				{@const state = friendState(profile)}
+				{@const qcoopUsername = profile.identities.find((id) => id.qcoopUsername)?.qcoopUsername}
 				{@const manuallyLinked = profile.identities.length > 1 && !isAccountLinked(profile)}
 				<div
 					class="flex items-center gap-3 rounded-2xl py-2 pr-1.5 pl-2 transition-colors hover:bg-foreground/5"
@@ -114,6 +115,14 @@
 									/>
 								{/if}
 							{/each}
+							{#if qcoopUsername}
+								<span
+									title={`QuickCoop user: ${qcoopUsername}`}
+									class="shrink-0 rounded-full bg-secondary/15 px-1.5 py-0.5 text-[11px] leading-none font-medium text-secondary"
+								>
+									QCoop
+								</span>
+							{/if}
 						</span>
 						{#if state === 'private'}
 							<span class="inline-flex items-center gap-1.5 text-xs text-amber-200">
