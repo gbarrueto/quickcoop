@@ -6,6 +6,8 @@ import { api } from '../src/lib/server/api';
 import { getCachedListings, upsertListings } from '../src/lib/server/db/catalog';
 import { __setTestDbClient, ensureDbSchema, getDb } from '../src/lib/server/db/client';
 import { runMigrations } from '../src/lib/server/db/migrate';
+import { renormalizeGameNames } from '../src/lib/server/db/renormalize';
+import { normalizeGameName } from '../src/lib/domain/matching';
 import {
 	DuplicateAccountLinkError,
 	saveExternalAccount
@@ -59,6 +61,33 @@ describe('Turso/libSQL persistence & Hono API', () => {
 
 	afterAll(() => {
 		__setTestDbClient(null);
+	});
+
+	it('finds games saved under the old name normalizer once their names are recomputed', async () => {
+		// Saved before the catalog used normalizeGameName: the apostrophe became a space.
+		await client.execute(
+			"INSERT INTO games (id, normalized_name, name, kind, created_at, updated_at) VALUES ('g-ac', 'assassin s creed', 'Assassin''s Creed', 'game', 0, 0)"
+		);
+
+		const report = await renormalizeGameNames(client, normalizeGameName);
+		await upsertListings('epic', [
+			{
+				storeGameId: 'epic-ac',
+				title: "Assassin's Creed",
+				description: null,
+				images: [],
+				requirements: null,
+				tags: [],
+				price: null,
+				providerMeta: {},
+				kind: 'game'
+			}
+		]);
+
+		expect(report).toEqual({ updated: 1, collisions: [] });
+		expect((await getCachedListings('epic', ['epic-ac'])).get('epic-ac')?.gameId).toBe('g-ac');
+		const [{ value: gameCount }] = await getDb().select({ value: count() }).from(games);
+		expect(gameCount).toBe(1);
 	});
 
 	it('kv-cache expires TTL entries and cleans them up on read', async () => {

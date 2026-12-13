@@ -15,6 +15,7 @@
 		"test": "vitest run",
 		"db:generate": "drizzle-kit generate",
 		"db:migrate": "node --env-file-if-exists=.env --env-file-if-exists=.env.local src/lib/server/db/migrate-cli.mjs",
+		"db:renormalize": "node --env-file-if-exists=.env --env-file-if-exists=.env.local src/lib/server/db/renormalize-cli.mjs",
 		"db:studio": "drizzle-kit studio"
 	},
 	"dependencies": {
