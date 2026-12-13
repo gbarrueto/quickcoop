@@ -1,12 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import {
+	buildSelectedLibrarySets,
 	canMergeProfiles,
 	combineFriendProfiles,
 	dedupeGameCards,
 	filterGamesByCategories,
 	filterSharedGames,
+	getFriendStatus,
 	hasLocalLinks,
 	isLocalIdentity,
+	identityKey,
 	isSimilarName,
 	mergeProfileIdentities,
 	toLibrarySnapshot
@@ -122,6 +125,46 @@ describe('matching domain logic', () => {
 		expect(
 			filterSharedGames(userGames, [friendA, friendB, privateFriend]).map((g) => g.name)
 		).toEqual(['Portal 2', 'Deep Rock Galactic']);
+	});
+
+	describe('friend status', () => {
+		const userGames = [
+			makeGame({ appId: 620, name: 'Portal 2' }),
+			makeGame({ appId: 548430, name: 'Deep Rock Galactic' })
+		];
+		const publicSteam = { platform: 'steam' as const, accountId: 'pub', displayName: 'Ana' };
+		const privateSteam = { ...publicSteam, accountId: 'priv', isPrivate: true };
+		const epicOffQcoop = { platform: 'epic' as const, accountId: 'e1', displayName: 'Ana' };
+
+		it('does not count a friend who is only an Epic account off QuickCoop', () => {
+			const friend = makeProfile({ identities: [epicOffQcoop], selected: true });
+			const sets = buildSelectedLibrarySets([friend], {}, []);
+
+			expect(getFriendStatus(friend, {})).toBe('unlinked');
+			expect(filterSharedGames(userGames, sets).map((g) => g.name)).toEqual([
+				'Portal 2',
+				'Deep Rock Galactic'
+			]);
+		});
+
+		it('counts a friend through their public account when another account is private', () => {
+			const friend = makeProfile({ identities: [publicSteam, privateSteam], selected: true });
+			const libraries = {
+				[identityKey(publicSteam)]: toLibrarySnapshot([makeGame({ appId: 620, name: 'Portal 2' })])
+			};
+
+			expect(getFriendStatus(friend, libraries)).toBe('ready');
+			expect(
+				filterSharedGames(userGames, buildSelectedLibrarySets([friend], libraries, [])).map(
+					(g) => g.name
+				)
+			).toEqual(['Portal 2']);
+		});
+
+		it('marks a friend private only when none of their accounts can be read', () => {
+			const friend = makeProfile({ identities: [privateSteam, epicOffQcoop] });
+			expect(getFriendStatus(friend, {})).toBe('private');
+		});
 	});
 
 	describe('filterGamesByCategories', () => {

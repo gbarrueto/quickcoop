@@ -8,7 +8,7 @@
 	import PartyCarousel, { type PartyMember } from '$lib/components/lobby/PartyCarousel.svelte';
 	import { SOURCE_META } from '$lib/platforms';
 	import type { Platform } from '$lib/types';
-	import { identityKey, type LibrarySource } from '$lib/domain/matching';
+	import type { LibrarySource } from '$lib/domain/matching';
 	import {
 		getInitials,
 		getProfileAvatar,
@@ -48,10 +48,6 @@
 			removable: false
 		},
 		...matchingStore.selectedProfiles.map<PartyMember>((profile) => {
-			const loading = profile.identities.some((id) =>
-				Boolean(matchingStore.loadingFriendIds[identityKey(id)])
-			);
-			const unlinked = profile.identities.every((id) => id.platform === 'epic' && !id.qcoopUserId);
 			return {
 				id: profile.profileId,
 				name: getProfileDisplayName(profile),
@@ -61,22 +57,17 @@
 					.map((id) => id.platform)
 					.filter((platform): platform is Platform => platform === 'steam' || platform === 'epic'),
 				counts: matchingStore.partySourceCounts[profile.profileId] ?? {},
-				status: loading
-					? 'loading'
-					: matchingStore.hiddenProfileIds.has(profile.profileId)
-						? 'private'
-						: unlinked
-							? 'unlinked'
-							: 'ready',
+				status: matchingStore.friendStatuses.get(profile.profileId) ?? 'ready',
 				removable: true
 			};
 		})
 	]);
 
 	let comparing = $derived(
-		matchingStore.selectedProfiles.some(
-			(profile) => !matchingStore.hiddenProfileIds.has(profile.profileId)
-		)
+		matchingStore.selectedProfiles.some((profile) => {
+			const status = matchingStore.friendStatuses.get(profile.profileId);
+			return status !== 'private' && status !== 'unlinked';
+		})
 	);
 	let checking = $derived(
 		matchingStore.isAnyLibraryLoading || matchingStore.isLoadingAnySelectedFriend
@@ -176,7 +167,7 @@
 												Retry
 											</button>
 										</span>
-									{:else if matchingStore.hiddenProfileIds.size > 0}
+									{:else if matchingStore.selectedProfiles.some((profile) => matchingStore.friendStatuses.get(profile.profileId) === 'private')}
 										<span class="text-[13px] text-muted-foreground">
 											Private profiles aren’t included
 										</span>
