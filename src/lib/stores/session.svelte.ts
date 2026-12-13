@@ -1,3 +1,4 @@
+import { goto } from '$app/navigation';
 import { browser } from '$app/environment';
 import { apiClient, type PendingGuestConnections } from '$lib/api-client';
 import { getAuthClient } from '$lib/auth-client';
@@ -74,11 +75,7 @@ class SessionStore {
 			this.epicDisplayName = me.accounts.epicDisplayName ?? null;
 			this.epicLastSyncedAt = me.accounts.epicLastSyncedAt ?? null;
 			this.epicNeedsResync = Boolean(me.accounts.epicNeedsResync);
-			if (me.user) {
-				this.steamId = me.accounts.steamId;
-			} else if (me.accounts.steamId) {
-				this.steamId = me.accounts.steamId;
-			}
+			if (me.user) this.steamId = me.accounts.steamId;
 			if (me.playerSpecs) this.playerSpecs = me.playerSpecs;
 
 			saveLocalState({
@@ -99,15 +96,19 @@ class SessionStore {
 		void queryClient.invalidateQueries({ queryKey: ['steam'] });
 	}
 
-	setEpicAccountId(id: string | null): void {
-		this.epicAccountId = id;
-		if (!id) {
-			this.epicDisplayName = null;
-			this.epicLastSyncedAt = null;
-			this.epicNeedsResync = false;
-		}
-		saveLocalState({ epicAccountId: id });
+	private clearEpicState(): void {
+		this.epicAccountId = null;
+		this.epicDisplayName = null;
+		this.epicLastSyncedAt = null;
+		this.epicNeedsResync = false;
+	}
+
+	/** Forgets the guest's store accounts locally and reloads the session from the server. */
+	private async resetGuestAndHydrate(): Promise<void> {
+		saveLocalState({ steamId: null, epicAccountId: null });
+		void queryClient.invalidateQueries({ queryKey: ['steam'] });
 		void queryClient.invalidateQueries({ queryKey: ['epic'] });
+		await this.hydrate();
 	}
 
 	setEpicSync(info: {
@@ -164,7 +165,9 @@ class SessionStore {
 		try {
 			await apiClient.epicDisconnect();
 		} finally {
-			this.setEpicAccountId(null);
+			this.clearEpicState();
+			saveLocalState({ epicAccountId: null });
+			void queryClient.invalidateQueries({ queryKey: ['epic'] });
 		}
 	}
 
@@ -176,10 +179,7 @@ class SessionStore {
 		await getAuthClient().signOut();
 		this.user = null;
 		this.steamId = null;
-		this.epicAccountId = null;
-		this.epicDisplayName = null;
-		this.epicLastSyncedAt = null;
-		this.epicNeedsResync = false;
+		this.clearEpicState();
 		this.hasGamePass = false;
 		this.importedGames = [];
 		this.playerSpecs = null;
@@ -189,6 +189,7 @@ class SessionStore {
 			cleanup();
 		}
 		queryClient.clear();
+		void goto('/');
 	}
 
 	async onAuthSuccess(): Promise<PendingGuestConnections | null> {
@@ -255,10 +256,7 @@ class SessionStore {
 			this.pendingGuest = null;
 		}
 
-		saveLocalState({ steamId: null, epicAccountId: null });
-		void queryClient.invalidateQueries({ queryKey: ['steam'] });
-		void queryClient.invalidateQueries({ queryKey: ['epic'] });
-		await this.hydrate();
+		await this.resetGuestAndHydrate();
 		return { errors };
 	}
 
@@ -266,14 +264,8 @@ class SessionStore {
 		this.pendingGuest = null;
 		await apiClient.discardGuestConnections().catch(() => {});
 		this.steamId = null;
-		this.epicAccountId = null;
-		this.epicDisplayName = null;
-		this.epicLastSyncedAt = null;
-		this.epicNeedsResync = false;
-		saveLocalState({ steamId: null, epicAccountId: null });
-		void queryClient.invalidateQueries({ queryKey: ['steam'] });
-		void queryClient.invalidateQueries({ queryKey: ['epic'] });
-		await this.hydrate();
+		this.clearEpicState();
+		await this.resetGuestAndHydrate();
 	}
 }
 

@@ -250,7 +250,7 @@ export async function fetchSteamFriends(
 // App Details, Requirements Parsing & Catalog Caching
 // ---------------------------------------------------------------------------
 
-export function parseSteamRequirements(html: string): ParsedRequirements {
+function parseSteamRequirements(html: string): ParsedRequirements {
 	const text = toPlainText(html) ?? '';
 	const result: ParsedRequirements = {};
 	if (!text) return result;
@@ -288,7 +288,7 @@ export function parseSteamRequirements(html: string): ParsedRequirements {
 	return result;
 }
 
-export async function fetchSteamAppDetails(appId: number): Promise<SteamAppDetails | null> {
+async function fetchSteamAppDetails(appId: number): Promise<SteamAppDetails | null> {
 	const url = `${STEAM_STORE_BASE}/appdetails?appids=${appId}&l=english&cc=us`;
 	const res = await fetch(url, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
 	if (!res.ok) return null;
@@ -425,9 +425,9 @@ function cachedToGameCard(cached: CachedListing): GameCard {
 export async function buildSteamGameDetails(
 	appIds: number[],
 	options?: { maxNew?: number; includeNsfw?: boolean; cachedMap?: Map<string, CachedListing> }
-): Promise<{ games: GameCard[]; listingIds: string[]; excludedAppIds: Set<number> }> {
+): Promise<{ games: GameCard[]; excludedAppIds: Set<number> }> {
 	const uniqueIds = [...new Set(appIds.filter((id) => Number.isInteger(id) && id > 0))];
-	if (uniqueIds.length === 0) return { games: [], listingIds: [], excludedAppIds: new Set() };
+	if (uniqueIds.length === 0) return { games: [], excludedAppIds: new Set() };
 
 	const includeNsfw = options?.includeNsfw ?? false;
 	const maxNew = options?.maxNew ?? 40;
@@ -481,7 +481,6 @@ export async function buildSteamGameDetails(
 	const inputByStoreId = new Map(upsertInputs.map((i) => [i.storeGameId, i]));
 
 	const games: GameCard[] = [];
-	const listingIds: string[] = [];
 	const excludedAppIds = new Set<number>();
 
 	for (const appId of uniqueIds) {
@@ -493,14 +492,12 @@ export async function buildSteamGameDetails(
 				continue;
 			}
 			games.push(cachedToGameCard(cached));
-			listingIds.push(cached.listingId);
 			continue;
 		}
 
 		const fresh = detailsByStoreId.get(storeId);
 		const freshInput = inputByStoreId.get(storeId);
-		const listingId = newlyUpsertedIds.get(storeId);
-		if (!fresh || !freshInput || !listingId) continue;
+		if (!fresh || !freshInput || !newlyUpsertedIds.has(storeId)) continue;
 		if (!includeNsfw && fresh.isNsfw) {
 			excludedAppIds.add(appId);
 			continue;
@@ -520,10 +517,9 @@ export async function buildSteamGameDetails(
 			price: fresh.price,
 			requirements: fresh.requirements
 		});
-		listingIds.push(listingId);
 	}
 
-	return { games, listingIds, excludedAppIds };
+	return { games, excludedAppIds };
 }
 
 async function findExactSteamMatchId(searchName: string): Promise<number> {

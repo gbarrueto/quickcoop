@@ -1,3 +1,4 @@
+import { untrack } from 'svelte';
 import { apiClient, ApiError, type LibraryLoadProgress } from '$lib/api-client';
 import { loadLocalState, saveLocalState, type MergedFriendGroup } from '$lib/domain/local-state';
 import { queryClient, queryKeys } from '$lib/query-client';
@@ -204,12 +205,6 @@ class MatchingStore {
 				players: null
 			};
 		})
-	);
-
-	connectedPlatformCount = $derived(
-		(sessionStore.steamId ? 1 : 0) +
-			(sessionStore.epicAccountId ? 1 : 0) +
-			(sessionStore.hasGamePass ? 1 : 0)
 	);
 
 	allUserGames = $derived(
@@ -597,6 +592,26 @@ class MatchingStore {
 		}
 	}
 
+	/**
+	 * Reloads the libraries whenever the session's accounts change. Call it inside a page's
+	 * `$effect`: it reads the session fields that matter so the effect re-runs on their change.
+	 */
+	followSession(): void {
+		const localReady = sessionStore.localReady;
+		void sessionStore.hydrated;
+		void sessionStore.user?.id;
+		void sessionStore.steamId;
+		void sessionStore.epicAccountId;
+		void sessionStore.epicLastSyncedAt;
+		void sessionStore.hasGamePass;
+		void sessionStore.importedGames.length;
+
+		if (!localReady) return;
+		untrack(() => {
+			void this.loadAll();
+		});
+	}
+
 	async loadAll(force = false): Promise<void> {
 		if (!sessionStore.localReady) {
 			return;
@@ -742,8 +757,7 @@ class MatchingStore {
 		await Promise.all(tasks);
 	}
 
-	async loadCatalogRecommendations(tagsArg?: string[]): Promise<void> {
-		const tags = tagsArg ?? getTopPlayedTags(this.allUserGames, 6);
+	async loadCatalogRecommendations(tags: string[]): Promise<void> {
 		this.loadingRecommendations = true;
 		try {
 			const res = await queryClient.fetchQuery({

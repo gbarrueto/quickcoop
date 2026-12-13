@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { goto } from '$app/navigation';
 	import { List, Loader2 } from '@lucide/svelte';
 	import AppHeader from '$lib/components/AppHeader.svelte';
 	import Switch from '$lib/components/Switch.svelte';
@@ -7,7 +6,7 @@
 	import EpicConnectDialog from '$lib/components/landing/EpicConnectDialog.svelte';
 	import ImportGamesDialog from '$lib/components/landing/ImportGamesDialog.svelte';
 	import SteamConnectDialog from '$lib/components/landing/SteamConnectDialog.svelte';
-	import { PLATFORM_ICONS } from '$lib/components/lobby/PartyCarousel.svelte';
+	import { PLATFORM_ICONS } from '$lib/platforms';
 	import SpecsDialog from '$lib/components/matching/SpecsDialog.svelte';
 	import { getAuthClient } from '$lib/auth-client';
 	import { DEFAULT_PLAYER_SPECS } from '$lib/domain/specs';
@@ -65,10 +64,6 @@
 		}
 	}
 
-	async function signOut() {
-		await sessionStore.logout();
-		void goto('/');
-	}
 </script>
 
 <svelte:head>
@@ -315,7 +310,7 @@
 					<h2 class="text-[17px] font-semibold">Leave QuickCoop</h2>
 				</div>
 				<div class="flex flex-[999_1_420px] flex-wrap items-center gap-3">
-					<button type="button" onclick={() => void signOut()} class="settings-btn is-outline">
+					<button type="button" onclick={() => void sessionStore.logout()} class="settings-btn is-outline">
 						Sign out
 					</button>
 					<button type="button" disabled class="settings-btn is-ghost is-danger">

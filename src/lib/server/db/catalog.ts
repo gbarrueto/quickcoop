@@ -345,29 +345,6 @@ export async function upsertListings(
 	return listingIdByStoreId;
 }
 
-export async function linkUserGames(
-	userId: string,
-	entries: Array<{ listingId: string; playtimeMinutes?: number }>
-): Promise<void> {
-	if (entries.length === 0) return;
-	await ensureDbSchema();
-	const client = getLibsqlClient();
-	const now = Date.now();
-
-	const statements = entries.map((entry) => ({
-		sql: `INSERT INTO user_games (user_id, listing_id, playtime_minutes, last_synced_at)
-			VALUES (?, ?, ?, ?)
-			ON CONFLICT(user_id, listing_id) DO UPDATE SET
-				playtime_minutes = excluded.playtime_minutes,
-				last_synced_at = excluded.last_synced_at`,
-		args: [userId, entry.listingId, entry.playtimeMinutes ?? 0, now]
-	}));
-
-	for (let i = 0; i < statements.length; i += 80) {
-		await client.batch(statements.slice(i, i + 80), 'write');
-	}
-}
-
 export async function replaceUserGamesByProvider(
 	userId: string,
 	provider: string,

@@ -1,6 +1,6 @@
 import type { IdentityRef, ImportedGame, Platform, PlayerSystemSpecs } from '../types';
 
-export const LOCAL_STATE_STORAGE_KEY = 'qcoop:local-state:v2';
+const LOCAL_STATE_STORAGE_KEY = 'qcoop:local-state:v2';
 
 export type MergedFriendGroup = {
 	profileId: string;

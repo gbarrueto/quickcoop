@@ -9,7 +9,7 @@
 		games,
 		activeIndex
 	}: {
-		games: Array<{ name: string; imageUrl?: string }>;
+		games: Array<{ imageUrl?: string }>;
 		activeIndex: number;
 	} = $props();
 

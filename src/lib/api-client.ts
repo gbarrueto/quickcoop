@@ -143,13 +143,11 @@ export const apiClient = {
 		steamId: string,
 		opts?: {
 			enrich?: boolean;
-			includeNsfw?: boolean;
 			onProgress?: (progress: LibraryLoadProgress) => void;
 		}
 	) => {
 		const params = new URLSearchParams({ steamId });
 		if (opts?.enrich === false) params.set('enrich', 'false');
-		if (opts?.includeNsfw) params.set('includeNsfw', 'true');
 		if (opts?.onProgress && opts.enrich !== false) params.set('stream', '1');
 		return fetchJsonOrNdjson<{ steamId: string; isPrivate: boolean; games: GameCard[] }>(
 			`/api/steam/library?${params}`,
