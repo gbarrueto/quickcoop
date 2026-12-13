@@ -169,6 +169,20 @@ describe('matching domain logic', () => {
 				['It Takes Two']
 			);
 		});
+
+		it('keeps games whose only multiplayer label uses IGDB or Steam wording', () => {
+			const labelled = [
+				makeGame({ appId: 10, name: 'Overcooked', tags: ['Casual'], coopModes: ['Co-operative'] }),
+				makeGame({ appId: 11, name: 'Fall Guys', tags: ['Party'], coopModes: ['Battle Royale'] }),
+				makeGame({ appId: 12, name: 'Rocket League', tags: ['Sports', 'Multi-player'] }),
+				makeGame({ appId: 13, name: 'Celeste', tags: ['Platformer', 'Single-player'] })
+			];
+			expect(filterGamesByCategories(labelled, [], 'or', true).map((g) => g.name)).toEqual([
+				'Overcooked',
+				'Fall Guys',
+				'Rocket League'
+			]);
+		});
 	});
 
 	describe('profile merging', () => {

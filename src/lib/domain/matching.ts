@@ -17,7 +17,12 @@ const PLATFORM_PRIORITY: Record<Platform, number> = {
 };
 
 const COOP_OR_MULTIPLAYER_PATTERN =
-	/\b(co-?op|multi-?player|online\s*pvp|lan\s*pvp|pvp|split\s*screen|shared\s*\/\s*split\s*screen|shared\s*screen|cross-?platform\s*multiplayer|massively\s*multiplayer|mmo)\b/i;
+	/\b(co-?op(?:erative)?|multi-?player|pvp|split\s*screen|shared\s*(?:\/\s*split\s*)?screen|cross-?platform\s*multiplayer|mmo|battle\s*royale)\b/i;
+
+/** Whether a store tag or game mode means the game can be played with other people. */
+export function isCoopOrMultiplayerLabel(label: string): boolean {
+	return COOP_OR_MULTIPLAYER_PATTERN.test(label);
+}
 
 export function normalizeGameName(value: string): string {
 	return value
@@ -457,7 +462,7 @@ export function countGamesBySource(
 
 function isCoopOrMultiplayerGame(game: Pick<GameCard, 'tags' | 'coopModes'>): boolean {
 	const labels = [...game.tags, ...(game.coopModes ?? [])];
-	return labels.some((label) => COOP_OR_MULTIPLAYER_PATTERN.test(label));
+	return labels.some(isCoopOrMultiplayerLabel);
 }
 
 export function getAvailableCategories(games: GameCard[]): string[] {

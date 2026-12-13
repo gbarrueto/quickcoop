@@ -1,6 +1,6 @@
 import { and, eq } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
-import { hashIdFromString } from '$lib/domain/matching';
+import { hashIdFromString, isCoopOrMultiplayerLabel } from '$lib/domain/matching';
 import type { GameCard, GameDlc, ParsedRequirements } from '$lib/types';
 import {
 	deleteUserGamesByProvider,
@@ -653,7 +653,7 @@ export async function persistEpicBasicListings(
 				typeof t === 'string' ? t : (t.name ?? '')
 			);
 			const tags = [...new Set(rawTags.map(toTitleCaseTag).filter(Boolean))];
-			const coopModes = tags.filter((t) => /co-?op|multiplayer|cross-?platform|pvp|split/i.test(t));
+			const coopModes = tags.filter(isCoopOrMultiplayerLabel);
 
 			return {
 				storeGameId: rec.catalogItemId,
@@ -945,10 +945,7 @@ export async function loadEpicGamesFromSnapshot(
 			const storeTags = (mainPage?.data?.meta?.tags ?? []).map(toTitleCaseTag).filter(Boolean);
 			const tags = [...new Set([...cached.tags, ...storeTags])];
 			const coopModes = [
-				...new Set([
-					...cached.coopModes,
-					...tags.filter((t) => /co-?op|multiplayer|cross-?platform|pvp|split/i.test(t))
-				])
+				...new Set([...cached.coopModes, ...tags.filter(isCoopOrMultiplayerLabel)])
 			];
 
 			const input: UpsertListingInput = {

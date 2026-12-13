@@ -1,4 +1,4 @@
-import { normalizeGameName } from '$lib/domain/matching';
+import { isCoopOrMultiplayerLabel, normalizeGameName } from '$lib/domain/matching';
 import type { GameCard, GamePrice, ParsedRequirements, TrendingGame } from '$lib/types';
 import {
 	getCachedListings,
@@ -333,9 +333,7 @@ async function fetchSteamAppDetails(appId: number): Promise<SteamAppDetails | nu
 		.map((c) => c.description?.trim())
 		.filter((v): v is string => Boolean(v));
 
-	const coopModes = categories.filter((c) =>
-		/co-?op|multi-?player|pvp|split screen|cross-platform|lan|mmo/i.test(c)
-	);
+	const coopModes = categories.filter(isCoopOrMultiplayerLabel);
 	const tags = [...new Set([...genres, ...coopModes])];
 
 	const requiredAge = Number(d.required_age) || 0;
