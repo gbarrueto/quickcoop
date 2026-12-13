@@ -6,7 +6,7 @@
 	import { identityKey } from '$lib/domain/matching';
 	import { getProfileDisplayName } from '$lib/domain/friends';
 	import { friendsStore } from '$lib/stores/friends.svelte';
-	import { matchingStore } from '$lib/stores/matching.svelte';
+	import { libraryStore } from '$lib/stores/library.svelte';
 	import type { FriendProfile } from '$lib/types';
 
 	let searchQuery = $state('');
@@ -43,16 +43,16 @@
 				<X class="h-3.5 w-3.5" />
 			</button>
 		</p>
-	{:else if matchingStore.ownSteamFriendsPrivate}
+	{:else if libraryStore.ownSteamFriendsPrivate}
 		<p class="px-1 text-xs text-amber-200">
 			Your Steam friends list is private. Make it public in Steam to see Steam friends here.
 		</p>
-	{:else if matchingStore.epicFriendsNeedResync}
+	{:else if libraryStore.epicFriendsNeedResync}
 		<p class="px-1 text-xs text-amber-200">Update your Epic games to load your Epic friends.</p>
 	{/if}
 
 	<div class="-mx-2 flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto px-2">
-		{#if matchingStore.loadingFriends}
+		{#if libraryStore.loadingFriends}
 			<div class="flex items-center justify-center gap-2 py-10 text-sm text-muted-foreground">
 				<Loader2 class="h-4 w-4 animate-spin motion-reduce:animate-none" />Loading friends
 			</div>

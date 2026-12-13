@@ -11,13 +11,14 @@
 	import type { LibrarySource } from '$lib/domain/matching';
 	import { getInitials, getProfileAvatar, getProfileDisplayName } from '$lib/domain/friends';
 	import { friendsStore } from '$lib/stores/friends.svelte';
+	import { libraryStore } from '$lib/stores/library.svelte';
 	import { matchingStore } from '$lib/stores/matching.svelte';
 	import { sessionStore } from '$lib/stores/session.svelte';
 
 	let steamModalOpen = $state(false);
 	let epicModalOpen = $state(false);
 
-	$effect(() => matchingStore.followSession());
+	$effect(() => libraryStore.followSession());
 
 	// Nothing to compare yet: the onboarding page is where accounts get connected.
 	$effect(() => {
@@ -41,7 +42,7 @@
 			avatarUrl: null,
 			platforms: ownPlatforms,
 			counts: matchingStore.partySourceCounts.self ?? {},
-			status: matchingStore.isAnyLibraryLoading ? 'loading' : 'ready',
+			status: libraryStore.isAnyLibraryLoading ? 'loading' : 'ready',
 			removable: false
 		},
 		...friendsStore.selectedProfiles.map<PartyMember>((profile) => {
@@ -67,7 +68,7 @@
 		})
 	);
 	let checking = $derived(
-		matchingStore.isAnyLibraryLoading || friendsStore.isLoadingAnySelectedFriend
+		libraryStore.isAnyLibraryLoading || friendsStore.isLoadingAnySelectedFriend
 	);
 	let sharedCount = $derived(matchingStore.sharedGames.length);
 
@@ -153,12 +154,12 @@
 											No games in common
 										{/if}
 									</span>
-									{#if matchingStore.loadError}
+									{#if libraryStore.loadError}
 										<span class="flex flex-wrap items-center gap-x-3 text-[13px] text-amber-200">
-											{matchingStore.loadError}
+											{libraryStore.loadError}
 											<button
 												type="button"
-												onclick={() => void matchingStore.loadAll(true)}
+												onclick={() => void libraryStore.loadAll(true)}
 												class="cursor-pointer font-semibold whitespace-nowrap text-foreground underline-offset-4 hover:underline"
 											>
 												Retry

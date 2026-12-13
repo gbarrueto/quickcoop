@@ -1,160 +1,47 @@
-import { untrack } from 'svelte';
-import { apiClient, type LibraryLoadProgress } from '$lib/api-client';
-import { queryClient, queryKeys } from '$lib/query-client';
+import { friendLibraries } from '$lib/domain/friends';
 import {
 	countGamesBySource,
-	dedupeGameCards,
 	filterGamesByCategories,
 	filterSharedGames,
 	getAvailableCategories,
-	toImportedGameCard,
 	toLibrarySnapshot,
 	type LibrarySource,
 	type SourceLibrary
 } from '$lib/domain/matching';
-import { friendLibraries, singleAccountProfile } from '$lib/domain/friends';
-import { buildUserRecommendations, getTopPlayedTags } from '$lib/domain/recommendations';
+import { buildUserRecommendations } from '$lib/domain/recommendations';
 import { friendsStore } from '$lib/stores/friends.svelte';
+import { libraryStore } from '$lib/stores/library.svelte';
 import { sessionStore } from '$lib/stores/session.svelte';
-import type { CategoryFilterMode, GameCard, RecommendedGame } from '$lib/types';
+import type { CategoryFilterMode } from '$lib/types';
 
-const NEW_GAMES_NOTICE_THRESHOLD = 5;
-
+/** The games the party has in common, the filters on them and the picks to suggest. */
 class MatchingStore {
-	steamGames = $state<GameCard[]>([]);
-	epicGames = $state<GameCard[]>([]);
-	gamePassGames = $state<GameCard[]>([]);
-	catalogCandidates = $state<RecommendedGame[]>([]);
-
-	loadingSteam = $state(false);
-	loadingEpic = $state(false);
-	loadingGamePass = $state(false);
-	loadingSteamFriends = $state(false);
-	loadingEpicFriends = $state(false);
-	loadingRecommendations = $state(false);
-	steamIndexingProgress = $state<LibraryLoadProgress | null>(null);
-	epicIndexingProgress = $state<LibraryLoadProgress | null>(null);
-	loadError = $state<string | null>(null);
-	ownSteamPrivate = $state(false);
-	ownSteamFriendsPrivate = $state(false);
-	epicFriendsNeedResync = $state(false);
-
 	selectedCategories = $state<string[]>([]);
 	categoryFilterMode = $state<CategoryFilterMode>('or');
 	coopOnly = $state(false);
-
-	private loadedSteamId: string | null = null;
-	private loadedEpicKey: string | null = null;
-	private loadedGamePass = false;
-	private loadedRecommendationsSignature = '';
-	private providerErrors: Record<
-		'steam' | 'epic' | 'gamepass' | 'steamFriends' | 'epicFriends',
-		string | null
-	> = {
-		steam: null,
-		epic: null,
-		gamepass: null,
-		steamFriends: null,
-		epicFriends: null
-	};
-	private resetSeq = 0;
-	private steamSeq = 0;
-	private epicSeq = 0;
-	private gamePassSeq = 0;
 
 	constructor() {
 		sessionStore.registerLogoutCleanup(() => this.reset());
 	}
 
 	reset(): void {
-		this.resetSeq += 1;
-		this.steamSeq += 1;
-		this.epicSeq += 1;
-		this.gamePassSeq += 1;
-		this.steamGames = [];
-		this.epicGames = [];
-		this.gamePassGames = [];
-		this.catalogCandidates = [];
-		this.loadingSteam = false;
-		this.loadingEpic = false;
-		this.loadingGamePass = false;
-		this.loadingSteamFriends = false;
-		this.loadingEpicFriends = false;
-		this.loadingRecommendations = false;
-		this.steamIndexingProgress = null;
-		this.epicIndexingProgress = null;
-		this.providerErrors = {
-			steam: null,
-			epic: null,
-			gamepass: null,
-			steamFriends: null,
-			epicFriends: null
-		};
-		this.loadError = null;
-		this.ownSteamPrivate = false;
-		this.ownSteamFriendsPrivate = false;
-		this.epicFriendsNeedResync = false;
 		this.selectedCategories = [];
 		this.categoryFilterMode = 'or';
 		this.coopOnly = false;
-		this.loadedSteamId = null;
-		this.loadedEpicKey = null;
-		this.loadedGamePass = false;
-		this.loadedRecommendationsSignature = '';
 	}
 
-	importedGameCards = $derived(sessionStore.importedGames.map(toImportedGameCard));
-
-	allUserGames = $derived(
-		dedupeGameCards([
-			...this.steamGames,
-			...this.epicGames,
-			...this.gamePassGames,
-			...this.importedGameCards
-		])
+	sharedGames = $derived(
+		filterSharedGames(libraryStore.allUserGames, friendsStore.selectedLibrarySets)
 	);
 
-	isAnyLibraryLoading = $derived(
-		this.loadingSteam ||
-			this.loadingEpic ||
-			this.loadingGamePass ||
-			(!sessionStore.hydrated && Boolean(sessionStore.epicAccountId))
-	);
-
-	loadingLibraries = $derived(this.isAnyLibraryLoading && this.allUserGames.length === 0);
-
-	indexingNotice = $derived.by<LibraryLoadProgress | null>(() => {
-		let newGames = 0;
-		let batchSize = 0;
-		if (this.loadingSteam && this.steamIndexingProgress) {
-			newGames += this.steamIndexingProgress.newGames;
-			batchSize += this.steamIndexingProgress.batchSize;
-		}
-		if (this.loadingEpic && this.epicIndexingProgress) {
-			newGames += this.epicIndexingProgress.newGames;
-			batchSize += this.epicIndexingProgress.batchSize;
-		}
-		return newGames >= NEW_GAMES_NOTICE_THRESHOLD ? { newGames, batchSize } : null;
-	});
-
-	isAnyFriendsLoading = $derived(
-		this.loadingSteamFriends ||
-			this.loadingEpicFriends ||
-			(!sessionStore.hydrated && Boolean(sessionStore.epicAccountId))
-	);
-
-	loadingFriends = $derived(this.isAnyFriendsLoading && friendsStore.friends.length === 0);
-
-	sharedGames = $derived(filterSharedGames(this.allUserGames, friendsStore.selectedLibrarySets));
-
-	private gamePassSnapshot = $derived(toLibrarySnapshot(this.gamePassGames));
+	private gamePassSnapshot = $derived(toLibrarySnapshot(libraryStore.games.xbox));
 
 	/** How each party member owns the shared games, keyed by profileId ('self' for the user). */
 	partySourceCounts = $derived.by<Record<string, Partial<Record<LibrarySource, number>>>>(() => {
 		const own: SourceLibrary[] = [
-			{ source: 'steam', library: toLibrarySnapshot(this.steamGames) },
-			{ source: 'epic', library: toLibrarySnapshot(this.epicGames) },
-			{ source: 'import', library: toLibrarySnapshot(this.importedGameCards) },
+			{ source: 'steam', library: toLibrarySnapshot(libraryStore.games.steam) },
+			{ source: 'epic', library: toLibrarySnapshot(libraryStore.games.epic) },
+			{ source: 'import', library: toLibrarySnapshot(libraryStore.importedGameCards) },
 			{ source: 'gamepass', library: this.gamePassSnapshot }
 		];
 		const counts: Record<string, Partial<Record<LibrarySource, number>>> = {
@@ -180,389 +67,9 @@ class MatchingStore {
 		)
 	);
 
-	recommendedGames = $derived(buildUserRecommendations(this.allUserGames, this.catalogCandidates));
-
-	private syncLoadError(): void {
-		this.loadError =
-			this.providerErrors.steam ??
-			this.providerErrors.epic ??
-			this.providerErrors.gamepass ??
-			this.providerErrors.steamFriends ??
-			this.providerErrors.epicFriends ??
-			null;
-	}
-
-	private maybeTriggerRecommendations(force = false): void {
-		if (this.isAnyLibraryLoading || !sessionStore.canBeginMatching) {
-			return;
-		}
-		const tags = getTopPlayedTags(this.allUserGames, 6);
-		const signature = tags.join(',');
-		if (
-			!force &&
-			signature === this.loadedRecommendationsSignature &&
-			this.catalogCandidates.length > 0
-		) {
-			return;
-		}
-		this.loadedRecommendationsSignature = signature;
-		void this.loadCatalogRecommendations(tags);
-	}
-
-	private async loadSteam(steamId: string, seq: number): Promise<void> {
-		this.loadingSteam = true;
-		this.loadingSteamFriends = true;
-		this.steamIndexingProgress = null;
-		this.providerErrors.steam = null;
-		this.providerErrors.steamFriends = null;
-		this.syncLoadError();
-
-		const steamLibTask = queryClient
-			.fetchQuery({
-				queryKey: queryKeys.steamLibrary(steamId),
-				queryFn: () =>
-					apiClient.steamLibrary(steamId, {
-						onProgress: (progress) => {
-							if (seq !== this.steamSeq) return;
-							this.steamIndexingProgress = progress;
-						}
-					}),
-				staleTime: 10 * 60_000
-			})
-			.then((res) => {
-				if (seq !== this.steamSeq) return;
-				this.steamGames = res.games;
-				this.ownSteamPrivate = res.isPrivate;
-			})
-			.catch((err: unknown) => {
-				if (seq !== this.steamSeq) return;
-				this.steamGames = [];
-				this.ownSteamPrivate = false;
-				this.providerErrors.steam =
-					err instanceof Error ? err.message : 'Failed to load Steam library';
-				this.syncLoadError();
-			})
-			.finally(() => {
-				if (seq !== this.steamSeq) return;
-				this.loadingSteam = false;
-				this.steamIndexingProgress = null;
-				this.maybeTriggerRecommendations();
-			});
-
-		const steamFriendsTask = queryClient
-			.fetchQuery({
-				queryKey: queryKeys.steamFriends(steamId),
-				queryFn: () => apiClient.steamFriends(steamId),
-				staleTime: 10 * 60_000
-			})
-			.then((res) => {
-				if (seq !== this.steamSeq) return;
-				this.ownSteamFriendsPrivate = res.isPrivate;
-				friendsStore.setStoreFriends(
-					'steam',
-					res.friends.map((friend) =>
-						singleAccountProfile({
-							platform: 'steam',
-							accountId: friend.steamId,
-							displayName: friend.name,
-							avatar: friend.avatar,
-							isPrivate: friend.isPrivate,
-							qcoopUserId: friend.qcoopUserId ?? null,
-							qcoopUsername: friend.qcoopUsername ?? null
-						})
-					)
-				);
-			})
-			.catch((err: unknown) => {
-				if (seq !== this.steamSeq) return;
-				this.ownSteamFriendsPrivate = false;
-				friendsStore.setStoreFriends('steam', []);
-				this.providerErrors.steamFriends =
-					err instanceof Error ? err.message : 'Failed to load Steam friends';
-				this.syncLoadError();
-			})
-			.finally(() => {
-				if (seq !== this.steamSeq) return;
-				this.loadingSteamFriends = false;
-			});
-
-		await Promise.all([steamLibTask, steamFriendsTask]);
-	}
-
-	private async loadEpic(epicAccountId: string, seq: number): Promise<void> {
-		this.loadingEpic = true;
-		this.loadingEpicFriends = true;
-		this.epicIndexingProgress = null;
-		this.providerErrors.epic = null;
-		this.providerErrors.epicFriends = null;
-		this.syncLoadError();
-
-		const epicLibTask = queryClient
-			.fetchQuery({
-				queryKey: queryKeys.epicLibrary(epicAccountId),
-				queryFn: () =>
-					apiClient.epicLibrary({
-						onProgress: (progress) => {
-							if (seq !== this.epicSeq) return;
-							this.epicIndexingProgress = progress;
-						}
-					}),
-				staleTime: 10 * 60_000
-			})
-			.then((res) => {
-				if (seq !== this.epicSeq) return;
-				this.epicGames = res.synced ? res.games : [];
-			})
-			.catch((err: unknown) => {
-				if (seq !== this.epicSeq) return;
-				this.epicGames = [];
-				this.providerErrors.epic =
-					err instanceof Error ? err.message : 'Failed to load Epic library';
-				this.syncLoadError();
-			})
-			.finally(() => {
-				if (seq !== this.epicSeq) return;
-				this.loadingEpic = false;
-				this.epicIndexingProgress = null;
-				this.maybeTriggerRecommendations();
-			});
-
-		const epicFriendsTask = queryClient
-			.fetchQuery({
-				queryKey: queryKeys.epicFriends(epicAccountId),
-				queryFn: () => apiClient.epicFriends(),
-				staleTime: 10 * 60_000
-			})
-			.then((res) => {
-				if (seq !== this.epicSeq) return;
-				this.epicFriendsNeedResync = Boolean(res.synced && !res.friendsSynced);
-				friendsStore.setStoreFriends(
-					'epic',
-					(res.synced ? res.friends : []).map((friend) =>
-						singleAccountProfile({
-							platform: 'epic',
-							accountId: friend.accountId,
-							displayName: friend.displayName,
-							avatar: null,
-							qcoopUserId: friend.qcoopUserId,
-							qcoopUsername: friend.qcoopUsername
-						})
-					)
-				);
-			})
-			.catch((err: unknown) => {
-				if (seq !== this.epicSeq) return;
-				friendsStore.setStoreFriends('epic', []);
-				this.providerErrors.epicFriends =
-					err instanceof Error ? err.message : 'Failed to load Epic friends';
-				this.syncLoadError();
-			})
-			.finally(() => {
-				if (seq !== this.epicSeq) return;
-				this.loadingEpicFriends = false;
-			});
-
-		await Promise.all([epicLibTask, epicFriendsTask]);
-	}
-
-	private async loadGamePass(seq: number): Promise<void> {
-		this.loadingGamePass = true;
-		this.providerErrors.gamepass = null;
-		this.syncLoadError();
-
-		try {
-			const res = await queryClient.fetchQuery({
-				queryKey: queryKeys.gamepass,
-				queryFn: () => apiClient.gamePassCatalog(),
-				staleTime: 30 * 60_000
-			});
-			if (seq !== this.gamePassSeq) return;
-			this.gamePassGames = res.games;
-		} catch (err: unknown) {
-			if (seq !== this.gamePassSeq) return;
-			this.gamePassGames = [];
-			this.providerErrors.gamepass =
-				err instanceof Error ? err.message : 'Failed to load Game Pass catalog';
-			this.syncLoadError();
-		} finally {
-			if (seq === this.gamePassSeq) {
-				this.loadingGamePass = false;
-				this.maybeTriggerRecommendations();
-			}
-		}
-	}
-
-	/**
-	 * Reloads the libraries whenever the session's accounts change. Call it inside a page's
-	 * `$effect`: it reads the session fields that matter so the effect re-runs on their change.
-	 */
-	followSession(): void {
-		const localReady = sessionStore.localReady;
-		void sessionStore.hydrated;
-		void sessionStore.user?.id;
-		void sessionStore.steamId;
-		void sessionStore.epicAccountId;
-		void sessionStore.epicLastSyncedAt;
-		void sessionStore.hasGamePass;
-		void sessionStore.importedGames.length;
-
-		if (!localReady) return;
-		untrack(() => {
-			void this.loadAll();
-		});
-	}
-
-	async loadAll(force = false): Promise<void> {
-		if (!sessionStore.localReady) {
-			return;
-		}
-
-		const resetSeq = this.resetSeq;
-		const steamId = sessionStore.steamId;
-		const epicAccountId = sessionStore.hydrated ? sessionStore.epicAccountId : null;
-		const epicKey = epicAccountId
-			? `${sessionStore.user?.id ?? 'guest'}:${epicAccountId}:${sessionStore.epicLastSyncedAt ?? 0}`
-			: null;
-		const hasGamePass = sessionStore.hasGamePass;
-
-		if (force) {
-			friendsStore.forgetLibraries();
-			this.providerErrors = {
-				steam: null,
-				epic: null,
-				gamepass: null,
-				steamFriends: null,
-				epicFriends: null
-			};
-			this.loadError = null;
-			this.loadedSteamId = null;
-			this.loadedEpicKey = null;
-			this.loadedGamePass = false;
-			this.loadedRecommendationsSignature = '';
-
-			await Promise.all([
-				steamId ? queryClient.invalidateQueries({ queryKey: ['steam'] }) : Promise.resolve(),
-				epicAccountId ? queryClient.invalidateQueries({ queryKey: ['epic'] }) : Promise.resolve(),
-				hasGamePass
-					? queryClient.invalidateQueries({ queryKey: queryKeys.gamepass })
-					: Promise.resolve()
-			]);
-			if (resetSeq !== this.resetSeq) return;
-		}
-
-		const tasks: Array<Promise<void>> = [];
-
-		// Steam: start immediately once localReady without waiting for /api/me
-		if (!steamId) {
-			if (
-				this.loadedSteamId !== null ||
-				this.loadingSteam ||
-				this.loadingSteamFriends ||
-				this.steamGames.length > 0 ||
-				friendsStore.hasStoreFriends('steam')
-			) {
-				this.steamSeq += 1;
-				this.loadedSteamId = null;
-				this.steamGames = [];
-				this.ownSteamPrivate = false;
-				this.ownSteamFriendsPrivate = false;
-				this.loadingSteam = false;
-				this.loadingSteamFriends = false;
-				this.steamIndexingProgress = null;
-				this.providerErrors.steam = null;
-				this.providerErrors.steamFriends = null;
-				this.syncLoadError();
-				friendsStore.setStoreFriends('steam', []);
-			}
-		} else if (
-			force ||
-			steamId !== this.loadedSteamId ||
-			(!this.loadingSteam && this.providerErrors.steam !== null) ||
-			(!this.loadingSteamFriends && this.providerErrors.steamFriends !== null)
-		) {
-			this.loadedSteamId = steamId;
-			const seq = ++this.steamSeq;
-			tasks.push(this.loadSteam(steamId, seq));
-		}
-
-		// Game Pass: start immediately once localReady without waiting for /api/me
-		if (!hasGamePass) {
-			if (this.loadedGamePass || this.loadingGamePass || this.gamePassGames.length > 0) {
-				this.gamePassSeq += 1;
-				this.loadedGamePass = false;
-				this.gamePassGames = [];
-				this.loadingGamePass = false;
-				this.providerErrors.gamepass = null;
-				this.syncLoadError();
-			}
-		} else if (
-			force ||
-			!this.loadedGamePass ||
-			(!this.loadingGamePass && this.providerErrors.gamepass !== null)
-		) {
-			this.loadedGamePass = true;
-			const seq = ++this.gamePassSeq;
-			tasks.push(this.loadGamePass(seq));
-		}
-
-		// Epic: wait for /api/me hydration so stale localStorage IDs never trigger 401s
-		if (sessionStore.hydrated) {
-			if (!epicKey || !epicAccountId) {
-				if (
-					this.loadedEpicKey !== null ||
-					this.loadingEpic ||
-					this.loadingEpicFriends ||
-					this.epicGames.length > 0 ||
-					friendsStore.hasStoreFriends('epic')
-				) {
-					this.epicSeq += 1;
-					this.loadedEpicKey = null;
-					this.epicGames = [];
-					this.epicFriendsNeedResync = false;
-					this.loadingEpic = false;
-					this.loadingEpicFriends = false;
-					this.epicIndexingProgress = null;
-					this.providerErrors.epic = null;
-					this.providerErrors.epicFriends = null;
-					this.syncLoadError();
-					friendsStore.setStoreFriends('epic', []);
-				}
-			} else if (
-				force ||
-				epicKey !== this.loadedEpicKey ||
-				(!this.loadingEpic && this.providerErrors.epic !== null) ||
-				(!this.loadingEpicFriends && this.providerErrors.epicFriends !== null)
-			) {
-				if (epicKey !== this.loadedEpicKey) friendsStore.forgetLibraries('epic');
-				this.loadedEpicKey = epicKey;
-				const seq = ++this.epicSeq;
-				tasks.push(this.loadEpic(epicAccountId, seq));
-			}
-		}
-
-		if (tasks.length === 0) {
-			this.maybeTriggerRecommendations(force);
-			return;
-		}
-
-		await Promise.all(tasks);
-	}
-
-	async loadCatalogRecommendations(tags: string[]): Promise<void> {
-		this.loadingRecommendations = true;
-		try {
-			const res = await queryClient.fetchQuery({
-				queryKey: queryKeys.recommendations(tags),
-				queryFn: () => apiClient.catalogRecommendations(tags),
-				staleTime: 10 * 60_000
-			});
-			this.catalogCandidates = res.candidates;
-		} catch {
-			// Recommendations are supplementary — keep owned picks without blocking
-		} finally {
-			this.loadingRecommendations = false;
-		}
-	}
+	recommendedGames = $derived(
+		buildUserRecommendations(libraryStore.allUserGames, libraryStore.catalogCandidates)
+	);
 
 	toggleCategory(category: string): void {
 		const normalized = category.trim().toLowerCase();
