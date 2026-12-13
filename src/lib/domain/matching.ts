@@ -84,7 +84,6 @@ function mergeGamePair(existing: GameCard, incoming: GameCard): GameCard {
 		tags: mergeUniqueStrings(primary.tags, secondary.tags),
 		coopModes: mergeUniqueStrings(primary.coopModes, secondary.coopModes),
 		rating: primary.rating ?? secondary.rating,
-		players: primary.players ?? secondary.players,
 		description: primary.description || secondary.description || null,
 		price: primary.price ?? secondary.price ?? null,
 		requirements: primary.requirements ?? secondary.requirements ?? null,

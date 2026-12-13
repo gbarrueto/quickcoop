@@ -152,7 +152,6 @@ function toBasicSteamCard(game: SteamOwnedGame): GameCard {
 		platform: 'steam',
 		tags: [],
 		rating: null,
-		players: null,
 		playtimeMinutes: game.playtime_forever ?? 0
 	};
 }

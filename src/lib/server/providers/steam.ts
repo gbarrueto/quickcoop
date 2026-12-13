@@ -590,14 +590,8 @@ export async function fetchTrendingMultiplayer(): Promise<{
 				)
 				.slice(0, 12);
 
-			const games: TrendingGame[] = multiplayer.map(({ entry, info }) => ({
-				appId: info.appId,
+			const games: TrendingGame[] = multiplayer.map(({ info }) => ({
 				name: info.name,
-				category: info.tags[0] ?? 'Multiplayer',
-				playersNow: entry.peak_in_game
-					? `${entry.peak_in_game.toLocaleString('en-US')} peak`
-					: `#${entry.rank} on Steam`,
-				trendLabel: `#${entry.rank} Most Played`,
 				stores: ['Steam'],
 				imageUrl: info.imageUrl
 			}));

@@ -1147,7 +1147,6 @@ describe('Turso/libSQL persistence & Hono API', () => {
 			const unrated = loaded.find((g) => g.appId === 999);
 			expect(portal?.rating).toBe(95);
 			expect(unrated?.rating).toBe(84);
-			expect(unrated?.players).toBe('Up to 4 players');
 			expect(unrated?.tags).toEqual(expect.arrayContaining(['Action', 'Online Co-op', 'Indie']));
 		} finally {
 			globalThis.fetch = originalFetch;
