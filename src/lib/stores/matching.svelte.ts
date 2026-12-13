@@ -32,7 +32,6 @@ import {
 import { sessionStore } from '$lib/stores/session.svelte';
 import type {
 	CategoryFilterMode,
-	ConnectedAccounts,
 	FriendLibrarySnapshot,
 	FriendProfile,
 	GameCard,
@@ -58,17 +57,6 @@ export function getProfileAvatar(profile: FriendProfile): string | null {
 		if (id.avatar) return id.avatar;
 	}
 	return null;
-}
-
-function deriveConnectionsFromIdentities(
-	identities: IdentityRef[],
-	hasGamePass = false
-): ConnectedAccounts {
-	return {
-		steamId: identities.find((id) => id.platform === 'steam')?.accountId ?? null,
-		epicAccountId: identities.find((id) => id.platform === 'epic')?.accountId ?? null,
-		hasGamePass
-	};
 }
 
 const NEW_GAMES_NOTICE_THRESHOLD = 5;
@@ -241,7 +229,7 @@ class MatchingStore {
 	selectedProfiles = $derived(this.friends.filter((friend) => friend.selected));
 
 	selectedLibrarySets = $derived(
-		buildSelectedLibrarySets(this.selectedProfiles, this.identityLibraries, this.gamePassGames)
+		buildSelectedLibrarySets(this.selectedProfiles, this.identityLibraries)
 	);
 
 	sharedGames = $derived(filterSharedGames(this.allUserGames, this.selectedLibrarySets));
@@ -276,9 +264,6 @@ class MatchingStore {
 				if (library && (identity.platform === 'steam' || identity.platform === 'epic')) {
 					sources.push({ source: identity.platform, library });
 				}
-			}
-			if (profile.connections.hasGamePass) {
-				sources.push({ source: 'gamepass', library: this.gamePassSnapshot });
 			}
 			counts[profile.profileId] = countGamesBySource(this.sharedGames, sources);
 		}
@@ -452,7 +437,6 @@ class MatchingStore {
 					return {
 						profileId: `steam:${friend.steamId}`,
 						identities: [identity],
-						connections: deriveConnectionsFromIdentities([identity]),
 						selected: false
 					};
 				});
@@ -534,7 +518,6 @@ class MatchingStore {
 					return {
 						profileId: `epic:${friend.accountId}`,
 						identities: [identity],
-						connections: deriveConnectionsFromIdentities([identity]),
 						selected: false
 					};
 				});
@@ -895,10 +878,6 @@ class MatchingStore {
 				profileId:
 					profileOwner(source) && !profileOwner(target) ? source.profileId : target.profileId,
 				identities,
-				connections: deriveConnectionsFromIdentities(
-					identities,
-					source.connections.hasGamePass || target.connections.hasGamePass
-				),
 				selected: source.selected || target.selected
 			};
 			linkedIds.add(sourceId);
@@ -933,13 +912,11 @@ class MatchingStore {
 				target.profileId === `${account.platform}:${account.accountId}`
 					? `${remaining[0].platform}:${remaining[0].accountId}`
 					: target.profileId,
-			identities: remaining,
-			connections: deriveConnectionsFromIdentities(remaining, target.connections.hasGamePass)
+			identities: remaining
 		};
 		const split: FriendProfile = {
 			profileId: `${account.platform}:${account.accountId}`,
 			identities: [account],
-			connections: deriveConnectionsFromIdentities([account]),
 			selected: false
 		};
 

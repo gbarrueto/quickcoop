@@ -1,6 +1,5 @@
 import type {
 	AuthUser,
-	ConnectedAccounts,
 	GameCard,
 	ParsedRequirements,
 	PlayerSystemSpecs,
@@ -110,7 +109,7 @@ export const apiClient = {
 	getMe: () =>
 		fetchJson<{
 			user: AuthUser | null;
-			accounts: Pick<ConnectedAccounts, 'steamId' | 'epicAccountId'> & {
+			accounts: { steamId: string | null; epicAccountId: string | null } & {
 				epicDisplayName?: string | null;
 				epicLastSyncedAt?: number | null;
 				epicNeedsResync?: boolean;
