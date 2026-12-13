@@ -1,9 +1,13 @@
+import { readFileSync } from 'node:fs';
 import { createClient, type Client } from '@libsql/client';
 import { count, eq } from 'drizzle-orm';
 import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { api } from '../src/lib/server/api';
 import { getCachedListings, upsertListings } from '../src/lib/server/db/catalog';
 import { __setTestDbClient, ensureDbSchema, getDb } from '../src/lib/server/db/client';
+import { runMigrations } from '../src/lib/server/db/migrate';
+import { renormalizeGameNames } from '../src/lib/server/db/renormalize';
+import { normalizeGameName } from '../src/lib/domain/matching';
 import {
 	DuplicateAccountLinkError,
 	saveExternalAccount
@@ -57,6 +61,33 @@ describe('Turso/libSQL persistence & Hono API', () => {
 
 	afterAll(() => {
 		__setTestDbClient(null);
+	});
+
+	it('finds games saved under the old name normalizer once their names are recomputed', async () => {
+		// Saved before the catalog used normalizeGameName: the apostrophe became a space.
+		await client.execute(
+			"INSERT INTO games (id, normalized_name, name, kind, created_at, updated_at) VALUES ('g-ac', 'assassin s creed', 'Assassin''s Creed', 'game', 0, 0)"
+		);
+
+		const report = await renormalizeGameNames(client, normalizeGameName);
+		await upsertListings('epic', [
+			{
+				storeGameId: 'epic-ac',
+				title: "Assassin's Creed",
+				description: null,
+				images: [],
+				requirements: null,
+				tags: [],
+				price: null,
+				providerMeta: {},
+				kind: 'game'
+			}
+		]);
+
+		expect(report).toEqual({ updated: 1, collisions: [] });
+		expect((await getCachedListings('epic', ['epic-ac'])).get('epic-ac')?.gameId).toBe('g-ac');
+		const [{ value: gameCount }] = await getDb().select({ value: count() }).from(games);
+		expect(gameCount).toBe(1);
 	});
 
 	it('kv-cache expires TTL entries and cleans them up on read', async () => {
@@ -827,16 +858,12 @@ describe('Turso/libSQL persistence & Hono API', () => {
 				killedBeforeDup + 1
 			);
 
-			// Verify ZERO tokens stored in external_accounts
 			const db = getDb();
 			const aliceRow = await db
 				.select()
 				.from(externalAccounts)
 				.where(eq(externalAccounts.userId, userA.userId))
 				.get();
-			expect(aliceRow?.encryptedAccessToken).toBeNull();
-			expect(aliceRow?.encryptedRefreshToken).toBeNull();
-			expect(aliceRow?.tokenExpiresAt).toBeNull();
 			expect(aliceRow?.lastSyncedAt).toBe(syncA1Body.lastSyncedAt);
 
 			// GET /api/epic/library serves all 40 base games (none dropped past 35) without using any user token
@@ -960,8 +987,6 @@ describe('Turso/libSQL persistence & Hono API', () => {
 				.where(eq(externalAccounts.userId, userC.userId))
 				.get();
 			expect(carolRow?.providerAccountId).toBe('epic-guest');
-			expect(carolRow?.encryptedAccessToken).toBeNull();
-			expect(carolRow?.encryptedRefreshToken).toBeNull();
 
 			const carolLib = await api.request('http://localhost:5173/api/epic/library', {
 				headers: { cookie: userC.cookie }
@@ -1042,5 +1067,32 @@ describe('Turso/libSQL persistence & Hono API', () => {
 			if (originalSteamKey === undefined) delete process.env.STEAM_API_KEY;
 			else process.env.STEAM_API_KEY = originalSteamKey;
 		}
+	});
+});
+
+describe('database migrations', () => {
+	it('upgrades a database created before migrations without recreating its tables', async () => {
+		const legacy = createClient({ url: ':memory:' });
+		const baselineSql = readFileSync('drizzle/0000_baseline.sql', 'utf8');
+		await legacy.executeMultiple(baselineSql.replaceAll('--> statement-breakpoint', ''));
+		// Databases from before `friends_json` lack the column the old startup code added later.
+		await legacy.execute('ALTER TABLE external_accounts DROP COLUMN friends_json');
+		await legacy.execute(
+			"INSERT INTO user (id, name, email, created_at, updated_at) VALUES ('u1', 'Ana', 'ana@example.com', 0, 0)"
+		);
+
+		await runMigrations(legacy);
+		await runMigrations(legacy);
+
+		const columns = await legacy.execute('PRAGMA table_info(external_accounts)');
+		expect(columns.rows.map((row) => row.name)).toContain('friends_json');
+		const users = await legacy.execute('SELECT name FROM user');
+		expect(users.rows.map((row) => row.name)).toEqual(['Ana']);
+		const journal = JSON.parse(readFileSync('drizzle/meta/_journal.json', 'utf8')) as {
+			entries: unknown[];
+		};
+		const history = await legacy.execute('SELECT COUNT(*) AS n FROM "__drizzle_migrations"');
+		expect(Number(history.rows[0].n)).toBe(journal.entries.length);
+		legacy.close();
 	});
 });

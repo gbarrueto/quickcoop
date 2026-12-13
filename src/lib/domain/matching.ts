@@ -1,6 +1,5 @@
 import type {
 	CategoryFilterMode,
-	ConnectedAccounts,
 	FriendLibrarySnapshot,
 	FriendProfile,
 	GameCard,
@@ -151,27 +150,6 @@ export function identityKey(identity: Pick<IdentityRef, 'platform' | 'accountId'
 	return `${identity.platform}:${identity.accountId.trim().toLowerCase()}`;
 }
 
-function deriveConnections(
-	identities: IdentityRef[],
-	...fallbacks: Array<Partial<ConnectedAccounts> | undefined>
-): ConnectedAccounts {
-	const steamIdentity = identities.find((id) => id.platform === 'steam');
-	const epicIdentity = identities.find((id) => id.platform === 'epic');
-
-	let steamId: string | null = steamIdentity?.accountId ?? null;
-	let epicAccountId: string | null = epicIdentity?.accountId ?? null;
-	let hasGamePass = false;
-
-	for (const fb of fallbacks) {
-		if (!fb) continue;
-		if (!steamId && fb.steamId) steamId = fb.steamId;
-		if (!epicAccountId && fb.epicAccountId) epicAccountId = fb.epicAccountId;
-		if (fb.hasGamePass) hasGamePass = true;
-	}
-
-	return { steamId, epicAccountId, hasGamePass };
-}
-
 function mergeIdentityEntry(base: IdentityRef, incoming: IdentityRef): IdentityRef {
 	return {
 		...base,
@@ -235,8 +213,7 @@ export function combineFriendProfiles(
 		owned.set(owner, {
 			...(current ?? profile),
 			profileId: current ? `qcoop:${owner}` : profile.profileId,
-			identities,
-			connections: deriveConnections(identities, current?.connections, profile.connections)
+			identities
 		});
 		for (const id of profile.identities) ownerByKey.set(identityKey(id), owner);
 	}
@@ -270,7 +247,7 @@ export function combineFriendProfiles(
 			emitted.add(owner);
 			const friend = owned.get(owner)!;
 			const identities = [...friend.identities, ...(extraByOwner.get(owner) ?? [])];
-			result.push({ ...friend, identities, connections: deriveConnections(identities) });
+			result.push({ ...friend, identities });
 			continue;
 		}
 		const key = identityKey(profile.identities[0]);
@@ -281,7 +258,7 @@ export function combineFriendProfiles(
 		const group = groupByKey.get(key);
 		if (!group || emitted.has(group)) continue;
 		emitted.add(group);
-		result.push({ ...profile, identities: group, connections: deriveConnections(group) });
+		result.push({ ...profile, identities: group });
 	}
 	return result;
 }
@@ -378,13 +355,8 @@ export function toLibrarySnapshot(
 
 export function buildSelectedLibrarySets(
 	selectedProfiles: FriendProfile[],
-	identityLibraries: Record<string, FriendLibrarySnapshot>,
-	gamePassGames: GameCard[]
+	identityLibraries: Record<string, FriendLibrarySnapshot>
 ): FriendLibrarySnapshot[] {
-	const needsGamePass =
-		gamePassGames.length > 0 && selectedProfiles.some((p) => p.connections.hasGamePass);
-	const gamePassSnapshot = needsGamePass ? toLibrarySnapshot(gamePassGames) : null;
-
 	return selectedProfiles.map((profile) => {
 		const appIds = new Set<number>();
 		const nameKeys = new Set<string>();
@@ -394,11 +366,6 @@ export function buildSelectedLibrarySets(
 			if (!snapshot || !isIdentityReadable(identity, identityLibraries)) continue;
 			for (const id of snapshot.appIds) appIds.add(id);
 			for (const key of snapshot.nameKeys) nameKeys.add(key);
-		}
-
-		if (profile.connections.hasGamePass && gamePassSnapshot) {
-			for (const id of gamePassSnapshot.appIds) appIds.add(id);
-			for (const key of gamePassSnapshot.nameKeys) nameKeys.add(key);
 		}
 
 		return isFriendExcluded(profile, identityLibraries)

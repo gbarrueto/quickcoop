@@ -8,7 +8,7 @@ import {
 } from 'drizzle-orm/sqlite-core';
 
 // ---------------------------------------------------------------------------
-// Better Auth core tables (with anonymous plugin support)
+// Better Auth core tables
 // ---------------------------------------------------------------------------
 export const user = sqliteTable('user', {
 	id: text('id').primaryKey(),
@@ -16,7 +16,6 @@ export const user = sqliteTable('user', {
 	email: text('email').notNull().unique(),
 	emailVerified: integer('email_verified', { mode: 'boolean' }).notNull().default(false),
 	image: text('image'),
-	isAnonymous: integer('is_anonymous', { mode: 'boolean' }).notNull().default(false),
 	playerSpecsJson: text('player_specs_json'),
 	createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
 	updatedAt: integer('updated_at', { mode: 'timestamp_ms' }).notNull()
@@ -75,11 +74,7 @@ export const externalAccounts = sqliteTable(
 		provider: text('provider').notNull(), // 'steam' | 'epic'
 		providerAccountId: text('provider_account_id').notNull(),
 		displayName: text('display_name'),
-		avatarUrl: text('avatar_url'),
 		friendsJson: text('friends_json'),
-		encryptedAccessToken: text('encrypted_access_token'),
-		encryptedRefreshToken: text('encrypted_refresh_token'),
-		tokenExpiresAt: integer('token_expires_at'), // epoch ms
 		lastSyncedAt: integer('last_synced_at'),
 		createdAt: integer('created_at').notNull()
 	},

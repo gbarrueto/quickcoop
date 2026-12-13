@@ -1,7 +1,7 @@
 import { hasRequirementDetails } from '$lib/domain/specs';
 import { and, desc, eq, inArray } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
-import { hashIdFromString } from '$lib/domain/matching';
+import { hashIdFromString, normalizeGameName } from '$lib/domain/matching';
 import { ensureDbSchema, getDb, getLibsqlClient } from './client';
 import { gameListings, games, userGames } from './schema';
 import type { GamePrice, ParsedRequirements, RecommendedGame } from '$lib/types';
@@ -42,14 +42,6 @@ export type UpsertListingInput = {
 	isNsfw?: boolean;
 	parentStoreGameId?: string | null;
 };
-
-function normalizeName(value: string): string {
-	return value
-		.toLowerCase()
-		.replace(/[^a-z0-9]+/g, ' ')
-		.trim()
-		.replace(/\s+/g, ' ');
-}
 
 function safeParse<T>(raw: string | null | undefined, fallback: T): T {
 	if (!raw) return fallback;
@@ -154,7 +146,7 @@ export async function upsertListings(
 		...new Set(
 			ordered
 				.filter((i) => !existing.has(i.storeGameId) && i.kind === 'game')
-				.map((i) => normalizeName(i.title))
+				.map((i) => normalizeGameName(i.title))
 				.filter(Boolean)
 		)
 	];
@@ -187,7 +179,7 @@ export async function upsertListings(
 
 	for (const input of ordered) {
 		const prev = existing.get(input.storeGameId);
-		const norm = normalizeName(input.title);
+		const norm = normalizeGameName(input.title);
 		const mergedTags = [...new Set([...(prev?.tags ?? []), ...input.tags])];
 		const mergedCoop = [...new Set([...(prev?.coopModes ?? []), ...(input.coopModes ?? [])])];
 		const mergedImages = input.images.length > 0 ? input.images : (prev?.images ?? []);

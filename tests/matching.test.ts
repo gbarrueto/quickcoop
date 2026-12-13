@@ -40,11 +40,6 @@ function makeProfile(overrides: Partial<FriendProfile> = {}): FriendProfile {
 				displayName: 'Alice'
 			}
 		],
-		connections: {
-			steamId: '76561198000000001',
-			epicAccountId: null,
-			hasGamePass: false
-		},
 		selected: false,
 		...overrides
 	};
@@ -138,7 +133,7 @@ describe('matching domain logic', () => {
 
 		it('does not count a friend who is only an Epic account off QuickCoop', () => {
 			const friend = makeProfile({ identities: [epicOffQcoop], selected: true });
-			const sets = buildSelectedLibrarySets([friend], {}, []);
+			const sets = buildSelectedLibrarySets([friend], {});
 
 			expect(getFriendStatus(friend, {})).toBe('unlinked');
 			expect(filterSharedGames(userGames, sets).map((g) => g.name)).toEqual([
@@ -155,7 +150,7 @@ describe('matching domain logic', () => {
 
 			expect(getFriendStatus(friend, libraries)).toBe('ready');
 			expect(
-				filterSharedGames(userGames, buildSelectedLibrarySets([friend], libraries, [])).map(
+				filterSharedGames(userGames, buildSelectedLibrarySets([friend], libraries)).map(
 					(g) => g.name
 				)
 			).toEqual(['Portal 2']);
@@ -251,8 +246,7 @@ describe('matching domain logic', () => {
 					qcoopUserId: 'user-42',
 					qcoopUsername: 'alice_q'
 				}
-			],
-			connections: { steamId: null, epicAccountId: 'epic-acc-1', hasGamePass: false }
+			]
 		});
 
 		it('links two Steam accounts of the same person', () => {
@@ -292,8 +286,7 @@ describe('matching domain logic', () => {
 		describe('combineFriendProfiles', () => {
 			const epicBob = makeProfile({
 				profileId: 'epic:epic-bob',
-				identities: [{ platform: 'epic', accountId: 'epic-bob', displayName: 'Bob' }],
-				connections: { steamId: null, epicAccountId: 'epic-bob', hasGamePass: false }
+				identities: [{ platform: 'epic', accountId: 'epic-bob', displayName: 'Bob' }]
 			});
 
 			it('shows the Steam and Epic accounts of one QuickCoop user as one friend with fixed accounts', () => {

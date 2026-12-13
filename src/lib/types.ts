@@ -75,16 +75,9 @@ export type IdentityRef = {
 	isPrivate?: boolean;
 };
 
-export type ConnectedAccounts = {
-	steamId: string | null;
-	epicAccountId: string | null;
-	hasGamePass: boolean;
-};
-
 export type FriendProfile = {
 	profileId: string;
 	identities: IdentityRef[];
-	connections: ConnectedAccounts;
 	selected: boolean;
 };
 
@@ -114,7 +107,6 @@ export type AuthUser = {
 	id: string;
 	name: string;
 	email: string;
-	isAnonymous?: boolean;
 };
 
 export type ImportedGame = {
