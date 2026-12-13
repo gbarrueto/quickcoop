@@ -38,8 +38,37 @@ export const HARDWARE_TIER_PRESETS: Record<'low' | 'mid' | 'high', PlayerSystemS
 	}
 };
 
+/** Allowed range of each hardware field, shared by the forms, the browser copy and the server. */
+export const SPEC_LIMITS = {
+	tier: { min: 1, max: 5 },
+	ramGb: { min: 2, max: 256 },
+	vramGb: { min: 1, max: 64 },
+	storageGb: { min: 10, max: 8000 }
+} as const;
+
+function clampTo(value: number, { min, max }: { min: number; max: number }): number {
+	return Math.max(min, Math.min(max, Math.round(value)));
+}
+
 function clampTier(tier: number): number {
-	return Math.max(1, Math.min(5, Math.round(tier)));
+	return clampTo(tier, SPEC_LIMITS.tier);
+}
+
+/** Reads hardware specs from untrusted input, rounding and clamping every number into range. */
+export function sanitizePlayerSpecs(value: unknown): PlayerSystemSpecs | null {
+	if (typeof value !== 'object' || value === null) return null;
+	const { os, cpuTier, gpuTier, ramGb, vramGb, storageGb } = value as Record<string, unknown>;
+	const numbers = [cpuTier, gpuTier, ramGb, vramGb, storageGb];
+	if (typeof os !== 'string' || !os.trim()) return null;
+	if (!numbers.every((n): n is number => typeof n === 'number' && Number.isFinite(n))) return null;
+	return {
+		os,
+		cpuTier: clampTier(cpuTier as number),
+		gpuTier: clampTier(gpuTier as number),
+		ramGb: clampTo(ramGb as number, SPEC_LIMITS.ramGb),
+		vramGb: clampTo(vramGb as number, SPEC_LIMITS.vramGb),
+		storageGb: clampTo(storageGb as number, SPEC_LIMITS.storageGb)
+	};
 }
 
 function splitAlternatives(text: string): string[] {

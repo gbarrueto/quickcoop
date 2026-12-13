@@ -19,7 +19,8 @@
 		HARDWARE_TIER_PRESETS,
 		inferCpuTier,
 		inferGpuTier,
-		OS_OPTIONS
+		OS_OPTIONS,
+		SPEC_LIMITS
 	} from '$lib/domain/specs';
 	import { getProfileDisplayName, matchingStore } from '$lib/stores/matching.svelte';
 	import type { GameCard, PlayerSystemSpecs, RequirementsParticipant } from '$lib/types';
@@ -373,8 +374,8 @@
 												<span class="text-[11px] text-muted-foreground">CPU Tier (1-5)</span>
 												<input
 													type="number"
-													min="1"
-													max="5"
+													min={SPEC_LIMITS.tier.min}
+													max={SPEC_LIMITS.tier.max}
 													value={specs.cpuTier}
 													onchange={(e) =>
 														patchSpecs(participant.id, {
@@ -388,8 +389,8 @@
 												<span class="text-[11px] text-muted-foreground">GPU Tier (1-5)</span>
 												<input
 													type="number"
-													min="1"
-													max="5"
+													min={SPEC_LIMITS.tier.min}
+													max={SPEC_LIMITS.tier.max}
 													value={specs.gpuTier}
 													onchange={(e) =>
 														patchSpecs(participant.id, {
@@ -403,8 +404,8 @@
 												<span class="text-[11px] text-muted-foreground">RAM (GB)</span>
 												<input
 													type="number"
-													min="2"
-													max="256"
+													min={SPEC_LIMITS.ramGb.min}
+													max={SPEC_LIMITS.ramGb.max}
 													value={specs.ramGb}
 													onchange={(e) =>
 														patchSpecs(participant.id, {
@@ -418,8 +419,8 @@
 												<span class="text-[11px] text-muted-foreground">VRAM (GB)</span>
 												<input
 													type="number"
-													min="1"
-													max="64"
+													min={SPEC_LIMITS.vramGb.min}
+													max={SPEC_LIMITS.vramGb.max}
 													value={specs.vramGb}
 													onchange={(e) =>
 														patchSpecs(participant.id, {
@@ -433,8 +434,8 @@
 												<span class="text-[11px] text-muted-foreground">Storage (GB)</span>
 												<input
 													type="number"
-													min="10"
-													max="8000"
+													min={SPEC_LIMITS.storageGb.min}
+													max={SPEC_LIMITS.storageGb.max}
 													value={specs.storageGb}
 													onchange={(e) =>
 														patchSpecs(participant.id, {

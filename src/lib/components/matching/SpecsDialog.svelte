@@ -1,7 +1,12 @@
 <script lang="ts">
 	import { Cpu, Gauge, HardDrive, MemoryStick, Monitor, Save } from '@lucide/svelte';
 	import Modal from '$lib/components/Modal.svelte';
-	import { DEFAULT_PLAYER_SPECS, HARDWARE_TIER_PRESETS, OS_OPTIONS } from '$lib/domain/specs';
+	import {
+		DEFAULT_PLAYER_SPECS,
+		HARDWARE_TIER_PRESETS,
+		OS_OPTIONS,
+		SPEC_LIMITS
+	} from '$lib/domain/specs';
 	import { matchingStore } from '$lib/stores/matching.svelte';
 	import type { PlayerSystemSpecs } from '$lib/types';
 
@@ -182,8 +187,8 @@
 					</span>
 					<input
 						type="number"
-						min="2"
-						max="256"
+						min={SPEC_LIMITS.ramGb.min}
+						max={SPEC_LIMITS.ramGb.max}
 						step="2"
 						bind:value={draft.ramGb}
 						class="w-full rounded-lg border border-border bg-input px-3 py-1.5 text-sm text-foreground focus:border-primary focus:outline-none"
@@ -197,8 +202,8 @@
 					</span>
 					<input
 						type="number"
-						min="1"
-						max="64"
+						min={SPEC_LIMITS.vramGb.min}
+						max={SPEC_LIMITS.vramGb.max}
 						step="1"
 						bind:value={draft.vramGb}
 						class="w-full rounded-lg border border-border bg-input px-3 py-1.5 text-sm text-foreground focus:border-primary focus:outline-none"
@@ -212,8 +217,8 @@
 					</span>
 					<input
 						type="number"
-						min="10"
-						max="8000"
+						min={SPEC_LIMITS.storageGb.min}
+						max={SPEC_LIMITS.storageGb.max}
 						step="10"
 						bind:value={draft.storageGb}
 						class="w-full rounded-lg border border-border bg-input px-3 py-1.5 text-sm text-foreground focus:border-primary focus:outline-none"

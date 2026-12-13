@@ -1,4 +1,5 @@
 import { goto } from '$app/navigation';
+import { sanitizePlayerSpecs } from '$lib/domain/specs';
 import { browser } from '$app/environment';
 import { apiClient, type PendingGuestConnections } from '$lib/api-client';
 import { getAuthClient } from '$lib/auth-client';
@@ -76,7 +77,8 @@ class SessionStore {
 			this.epicLastSyncedAt = me.accounts.epicLastSyncedAt ?? null;
 			this.epicNeedsResync = Boolean(me.accounts.epicNeedsResync);
 			if (me.user) this.steamId = me.accounts.steamId;
-			if (me.playerSpecs) this.playerSpecs = me.playerSpecs;
+			const specs = sanitizePlayerSpecs(me.playerSpecs);
+			if (specs) this.playerSpecs = specs;
 
 			saveLocalState({
 				steamId: this.steamId,

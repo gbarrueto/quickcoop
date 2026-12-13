@@ -27,7 +27,8 @@ import { buildUserRecommendations, getTopPlayedTags } from '$lib/domain/recommen
 import {
 	DEFAULT_PLAYER_SPECS,
 	HARDWARE_TIER_PRESETS,
-	hasRequirementDetails
+	hasRequirementDetails,
+	sanitizePlayerSpecs
 } from '$lib/domain/specs';
 import { sessionStore } from '$lib/stores/session.svelte';
 import type {
@@ -998,14 +999,8 @@ class MatchingStore {
 	}
 
 	updateParticipantSpecs(participantId: string, specs: PlayerSystemSpecs): void {
-		const cleanSpecs: PlayerSystemSpecs = {
-			os: specs.os,
-			cpuTier: Math.max(1, Math.min(5, Math.round(specs.cpuTier))),
-			gpuTier: Math.max(1, Math.min(5, Math.round(specs.gpuTier))),
-			ramGb: Math.max(2, Math.round(specs.ramGb)),
-			vramGb: Math.max(1, Math.round(specs.vramGb)),
-			storageGb: Math.max(10, Math.round(specs.storageGb))
-		};
+		const cleanSpecs = sanitizePlayerSpecs(specs);
+		if (!cleanSpecs) return;
 		if (participantId === 'self') {
 			sessionStore.setPlayerSpecs(cleanSpecs);
 			return;
