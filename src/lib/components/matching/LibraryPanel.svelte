@@ -10,6 +10,7 @@
 		Star,
 		Users
 	} from '@lucide/svelte';
+	import { SvelteSet } from 'svelte/reactivity';
 	import PlatformBadge from '$lib/components/PlatformBadge.svelte';
 	import { formatGamePrice } from '$lib/domain/matching';
 	import { matchingStore } from '$lib/stores/matching.svelte';
@@ -33,7 +34,8 @@
 		onSelectGame: (game: GameCard) => void;
 	} = $props();
 
-	let brokenImages = $state<Record<string, boolean>>({});
+	/** Cards whose cover failed to load, by `platform:storeGameId`. */
+	const brokenImages = new SvelteSet<string>();
 
 	let selectedFriendsCount = $derived(matchingStore.selectedProfiles.length);
 	let activeCategoriesCount = $derived(matchingStore.selectedCategories.length);
@@ -68,7 +70,7 @@
 </script>
 
 <section
-	class="flex h-full min-h-0 flex-col rounded-2xl border border-border/70 bg-card/50 shadow-xl backdrop-blur-md"
+	class="flex h-full min-h-0 flex-col rounded-2xl border border-border/70 bg-card/85 shadow-xl"
 >
 	<header
 		class="flex flex-wrap items-center justify-between gap-3 border-b border-border/60 px-4 py-3 sm:px-5"
@@ -286,22 +288,21 @@
 				{#each matchingStore.visibleGames as game (`${game.platform}-${game.storeGameId}-${game.appId}`)}
 					{@const formattedPrice = formatGamePrice(game.price)}
 					{@const displayTags = getDisplayTags(game)}
-					{@const imageFailed = brokenImages[game.storeGameId]}
+					{@const imageKey = `${game.platform}:${game.storeGameId}`}
 					<button
 						type="button"
 						onclick={() => onSelectGame(game)}
-						class="group flex flex-col overflow-hidden rounded-xl border border-border/70 bg-background/55 text-left transition-all hover:-translate-y-0.5 hover:border-primary/70 hover:bg-background/80 hover:shadow-lg hover:shadow-primary/15 focus-visible:outline-2 focus-visible:outline-ring"
+						class="group flex flex-col overflow-hidden rounded-xl border border-border/70 bg-background/55 text-left transition-colors [contain:layout_paint_style] hover:border-primary/70 hover:bg-background/80 focus-visible:outline-2 focus-visible:outline-ring"
 					>
 						<div class="relative aspect-[16/9] w-full overflow-hidden bg-muted/40">
-							{#if game.imageUrl && !imageFailed}
+							{#if game.imageUrl && !brokenImages.has(imageKey)}
 								<img
 									src={game.imageUrl}
 									alt={game.name}
 									loading="lazy"
-									onerror={() => {
-										brokenImages = { ...brokenImages, [game.storeGameId]: true };
-									}}
-									class="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+									decoding="async"
+									onerror={() => brokenImages.add(imageKey)}
+									class="h-full w-full object-cover"
 								/>
 							{:else}
 								<div class="flex h-full w-full items-center justify-center bg-muted/50 text-muted-foreground">
@@ -317,7 +318,7 @@
 
 							{#if game.rating !== null}
 								<div
-									class="absolute top-2 right-2 inline-flex items-center gap-1 rounded-full border border-secondary/40 bg-black/70 px-1.5 py-0.5 text-[10px] font-semibold text-secondary backdrop-blur-xs"
+									class="absolute top-2 right-2 inline-flex items-center gap-1 rounded-full border border-secondary/40 bg-black/80 px-1.5 py-0.5 text-[10px] font-semibold text-secondary"
 									title="Review score"
 								>
 									<Star class="h-2.5 w-2.5 fill-secondary text-secondary" />
@@ -327,7 +328,7 @@
 
 							{#if formattedPrice}
 								<span
-									class="absolute right-2 bottom-1.5 rounded-md bg-black/70 px-1.5 py-0.5 text-[10px] font-medium text-foreground backdrop-blur-xs"
+									class="absolute right-2 bottom-1.5 rounded-md bg-black/80 px-1.5 py-0.5 text-[10px] font-medium text-foreground"
 								>
 									{formattedPrice}
 								</span>
