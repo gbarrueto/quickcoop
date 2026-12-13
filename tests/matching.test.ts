@@ -25,7 +25,6 @@ function makeGame(overrides: Partial<GameCard> = {}): GameCard {
 		platform: 'steam',
 		tags: ['Action'],
 		rating: 85,
-		players: 'Up to 4 players',
 		...overrides
 	};
 }

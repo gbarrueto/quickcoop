@@ -93,19 +93,11 @@ function toGameCard(product: DisplayCatalogProduct): GameCard | null {
 		.filter(Boolean);
 
 	const coopSet = new Set<string>();
-	let maxPlayersCount = 0;
 
 	for (const attr of product.Properties?.Attributes ?? []) {
 		if (!attr.Name) continue;
 		const mapped = CAPABILITY_LABELS[attr.Name];
 		if (mapped) coopSet.add(mapped);
-		if (
-			typeof attr.Maximum === 'number' &&
-			attr.Maximum > maxPlayersCount &&
-			/coop|multiplayer/i.test(attr.Name)
-		) {
-			maxPlayersCount = attr.Maximum;
-		}
 	}
 
 	const usage = product.MarketProperties?.[0]?.UsageData?.find(
@@ -129,7 +121,6 @@ function toGameCard(product: DisplayCatalogProduct): GameCard | null {
 		tags,
 		coopModes,
 		rating,
-		players: maxPlayersCount > 1 ? `Up to ${maxPlayersCount} players` : null,
 		description
 	};
 }

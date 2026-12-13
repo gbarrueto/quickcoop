@@ -180,8 +180,7 @@ class MatchingStore {
 				imageUrl: item.imageUrl ?? '',
 				platform: 'import',
 				tags: item.tags ?? [],
-				rating: null,
-				players: null
+				rating: null
 			};
 		})
 	);

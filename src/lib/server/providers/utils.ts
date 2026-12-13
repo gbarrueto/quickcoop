@@ -34,7 +34,6 @@ export function listingToGameCard(
 		tags: source.tags,
 		coopModes: source.coopModes ?? [],
 		rating: source.rating ?? null,
-		players: source.maxPlayers ?? null,
 		description: source.description,
 		price: source.price,
 		requirements: hasRequirementDetails(source.requirements) ? source.requirements : null,
