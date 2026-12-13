@@ -92,7 +92,7 @@ type ResolvedEpicCaller =
 type ApiEnv = {
 	Variables: {
 		userId: string | null;
-		user: { id: string; email: string; name: string; isAnonymous?: boolean } | null;
+		user: { id: string; email: string; name: string } | null;
 	};
 };
 
@@ -371,8 +371,7 @@ api.use('*', async (c, next) => {
 				c.set('user', {
 					id: session.user.id,
 					email: session.user.email,
-					name: session.user.name,
-					isAnonymous: (session.user as { isAnonymous?: boolean }).isAnonymous ?? false
+					name: session.user.name
 				});
 			}
 		} catch {

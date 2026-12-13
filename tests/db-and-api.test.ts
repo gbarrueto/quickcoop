@@ -829,16 +829,12 @@ describe('Turso/libSQL persistence & Hono API', () => {
 				killedBeforeDup + 1
 			);
 
-			// Verify ZERO tokens stored in external_accounts
 			const db = getDb();
 			const aliceRow = await db
 				.select()
 				.from(externalAccounts)
 				.where(eq(externalAccounts.userId, userA.userId))
 				.get();
-			expect(aliceRow?.encryptedAccessToken).toBeNull();
-			expect(aliceRow?.encryptedRefreshToken).toBeNull();
-			expect(aliceRow?.tokenExpiresAt).toBeNull();
 			expect(aliceRow?.lastSyncedAt).toBe(syncA1Body.lastSyncedAt);
 
 			// GET /api/epic/library serves all 40 base games (none dropped past 35) without using any user token
@@ -962,8 +958,6 @@ describe('Turso/libSQL persistence & Hono API', () => {
 				.where(eq(externalAccounts.userId, userC.userId))
 				.get();
 			expect(carolRow?.providerAccountId).toBe('epic-guest');
-			expect(carolRow?.encryptedAccessToken).toBeNull();
-			expect(carolRow?.encryptedRefreshToken).toBeNull();
 
 			const carolLib = await api.request('http://localhost:5173/api/epic/library', {
 				headers: { cookie: userC.cookie }

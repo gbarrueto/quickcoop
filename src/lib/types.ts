@@ -114,7 +114,6 @@ export type AuthUser = {
 	id: string;
 	name: string;
 	email: string;
-	isAnonymous?: boolean;
 };
 
 export type ImportedGame = {

@@ -74,16 +74,7 @@ export async function saveExternalAccount(
 	userId: string,
 	provider: ExternalProvider,
 	providerAccountId: string,
-	fields: Partial<
-		Pick<
-			ExternalAccountRow,
-			| 'displayName'
-			| 'friendsJson'
-			| 'encryptedAccessToken'
-			| 'encryptedRefreshToken'
-			| 'tokenExpiresAt'
-		>
-	> = {},
+	fields: Partial<Pick<ExternalAccountRow, 'displayName' | 'friendsJson'>> = {},
 	syncedAt = Date.now()
 ): Promise<string> {
 	const { byAccount, forUser } = await getExternalAccountRows(userId, provider, providerAccountId);

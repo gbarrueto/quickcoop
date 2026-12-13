@@ -278,13 +278,7 @@ export async function saveEpicSnapshot(
 		userId,
 		'epic',
 		input.accountId,
-		{
-			displayName,
-			friendsJson,
-			encryptedAccessToken: null,
-			encryptedRefreshToken: null,
-			tokenExpiresAt: null
-		},
+		{ displayName, friendsJson },
 		now
 	);
 
