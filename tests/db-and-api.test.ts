@@ -1052,6 +1052,8 @@ describe('database migrations', () => {
 		const legacy = createClient({ url: ':memory:' });
 		const baselineSql = readFileSync('drizzle/0000_baseline.sql', 'utf8');
 		await legacy.executeMultiple(baselineSql.replaceAll('--> statement-breakpoint', ''));
+		// Databases from before `friends_json` lack the column the old startup code added later.
+		await legacy.execute('ALTER TABLE external_accounts DROP COLUMN friends_json');
 		await legacy.execute(
 			"INSERT INTO user (id, name, email, created_at, updated_at) VALUES ('u1', 'Ana', 'ana@example.com', 0, 0)"
 		);
@@ -1059,6 +1061,8 @@ describe('database migrations', () => {
 		await runMigrations(legacy);
 		await runMigrations(legacy);
 
+		const columns = await legacy.execute('PRAGMA table_info(external_accounts)');
+		expect(columns.rows.map((row) => row.name)).toContain('friends_json');
 		const users = await legacy.execute('SELECT name FROM user');
 		expect(users.rows.map((row) => row.name)).toEqual(['Ana']);
 		const journal = JSON.parse(readFileSync('drizzle/meta/_journal.json', 'utf8')) as {
