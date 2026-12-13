@@ -11,7 +11,6 @@ function makeOwned(overrides: Partial<GameCard> = {}): GameCard {
 		platform: 'steam',
 		tags: ['Action'],
 		rating: 80,
-		players: null,
 		playtimeMinutes: 60,
 		...overrides
 	};

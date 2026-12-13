@@ -1,6 +1,5 @@
 import type {
 	CategoryFilterMode,
-	ConnectedAccounts,
 	FriendLibrarySnapshot,
 	FriendProfile,
 	GameCard,
@@ -17,7 +16,12 @@ const PLATFORM_PRIORITY: Record<Platform, number> = {
 };
 
 const COOP_OR_MULTIPLAYER_PATTERN =
-	/\b(co-?op|multi-?player|online\s*pvp|lan\s*pvp|pvp|split\s*screen|shared\s*\/\s*split\s*screen|shared\s*screen|cross-?platform\s*multiplayer|massively\s*multiplayer|mmo)\b/i;
+	/\b(co-?op(?:erative)?|multi-?player|pvp|split\s*screen|shared\s*(?:\/\s*split\s*)?screen|cross-?platform\s*multiplayer|mmo|battle\s*royale)\b/i;
+
+/** Whether a store tag or game mode means the game can be played with other people. */
+export function isCoopOrMultiplayerLabel(label: string): boolean {
+	return COOP_OR_MULTIPLAYER_PATTERN.test(label);
+}
 
 export function normalizeGameName(value: string): string {
 	return value
@@ -80,7 +84,6 @@ function mergeGamePair(existing: GameCard, incoming: GameCard): GameCard {
 		tags: mergeUniqueStrings(primary.tags, secondary.tags),
 		coopModes: mergeUniqueStrings(primary.coopModes, secondary.coopModes),
 		rating: primary.rating ?? secondary.rating,
-		players: primary.players ?? secondary.players,
 		description: primary.description || secondary.description || null,
 		price: primary.price ?? secondary.price ?? null,
 		requirements: primary.requirements ?? secondary.requirements ?? null,
@@ -146,27 +149,6 @@ export function identityKey(identity: Pick<IdentityRef, 'platform' | 'accountId'
 	return `${identity.platform}:${identity.accountId.trim().toLowerCase()}`;
 }
 
-function deriveConnections(
-	identities: IdentityRef[],
-	...fallbacks: Array<Partial<ConnectedAccounts> | undefined>
-): ConnectedAccounts {
-	const steamIdentity = identities.find((id) => id.platform === 'steam');
-	const epicIdentity = identities.find((id) => id.platform === 'epic');
-
-	let steamId: string | null = steamIdentity?.accountId ?? null;
-	let epicAccountId: string | null = epicIdentity?.accountId ?? null;
-	let hasGamePass = false;
-
-	for (const fb of fallbacks) {
-		if (!fb) continue;
-		if (!steamId && fb.steamId) steamId = fb.steamId;
-		if (!epicAccountId && fb.epicAccountId) epicAccountId = fb.epicAccountId;
-		if (fb.hasGamePass) hasGamePass = true;
-	}
-
-	return { steamId, epicAccountId, hasGamePass };
-}
-
 function mergeIdentityEntry(base: IdentityRef, incoming: IdentityRef): IdentityRef {
 	return {
 		...base,
@@ -178,114 +160,158 @@ function mergeIdentityEntry(base: IdentityRef, incoming: IdentityRef): IdentityR
 	};
 }
 
-export function mergeFriendProfiles(
-	existing: FriendProfile[],
+/** The QuickCoop user whose connected store accounts form this friend, if any. */
+export function profileOwner(profile: Pick<FriendProfile, 'identities'>): string | null {
+	return profile.identities.find((id) => id.qcoopUserId)?.qcoopUserId ?? null;
+}
+
+/**
+ * Whether the player linked this account to the friend by hand. Accounts the friend connected to
+ * QuickCoop come from their own account and are fixed; every other account is local and can be
+ * unlinked.
+ */
+export function isLocalIdentity(
+	profile: Pick<FriendProfile, 'identities'>,
+	identity: Pick<IdentityRef, 'qcoopUserId'>
+): boolean {
+	const owner = profileOwner(profile);
+	return !owner || identity.qcoopUserId !== owner;
+}
+
+/** True when the friend has accounts linked by hand, which are kept in the browser. */
+export function hasLocalLinks(profile: Pick<FriendProfile, 'identities'>): boolean {
+	return (
+		profile.identities.length > 1 && profile.identities.some((id) => isLocalIdentity(profile, id))
+	);
+}
+
+/**
+ * Builds the friend list from freshly loaded friends and the links the player made by hand.
+ * Accounts that belong to the same QuickCoop user are always one friend. A manual link adds its
+ * other accounts to that friend, or joins accounts outside QuickCoop into one friend; it never
+ * joins two QuickCoop users. The incoming order is kept: a combined friend takes the place of its
+ * first account.
+ */
+export function combineFriendProfiles(
+	manualGroups: Array<Pick<FriendProfile, 'identities'>>,
 	incoming: FriendProfile[]
 ): FriendProfile[] {
-	const merged: FriendProfile[] = existing.map((profile) => ({
-		...profile,
-		identities: profile.identities.map((id) => ({ ...id })),
-		connections: deriveConnections(profile.identities, profile.connections)
-	}));
-
-	const indexByIdentity = new Map<string, number>();
-	const indexByProfileId = new Map<string, number>();
-
-	const registerProfile = (profile: FriendProfile, idx: number) => {
-		indexByProfileId.set(profile.profileId, idx);
-		for (const id of profile.identities) {
-			indexByIdentity.set(identityKey(id), idx);
-		}
-	};
-
-	merged.forEach(registerProfile);
-
-	for (const inc of incoming) {
-		let targetIndex = indexByProfileId.get(inc.profileId);
-		if (targetIndex === undefined) {
-			for (const id of inc.identities) {
-				const found = indexByIdentity.get(identityKey(id));
-				if (found !== undefined) {
-					targetIndex = found;
-					break;
-				}
-			}
-		}
-
-		if (targetIndex === undefined) {
-			const clone: FriendProfile = {
-				...inc,
-				identities: inc.identities.map((id) => ({ ...id })),
-				connections: deriveConnections(inc.identities, inc.connections)
-			};
-			const idx = merged.length;
-			merged.push(clone);
-			registerProfile(clone, idx);
-			continue;
-		}
-
-		const current = merged[targetIndex];
-		const identityMap = new Map<string, IdentityRef>(
-			current.identities.map((id) => [identityKey(id), id])
-		);
-		for (const id of inc.identities) {
-			const key = identityKey(id);
-			const prev = identityMap.get(key);
-			identityMap.set(key, prev ? mergeIdentityEntry(prev, id) : { ...id });
-		}
-
-		const nextIdentities = Array.from(identityMap.values());
-		merged[targetIndex] = {
-			...current,
-			identities: nextIdentities,
-			connections: deriveConnections(nextIdentities, current.connections, inc.connections)
-		};
-		registerProfile(merged[targetIndex], targetIndex);
+	const fresh = new Map<string, IdentityRef>();
+	for (const profile of incoming) {
+		for (const id of profile.identities) fresh.set(identityKey(id), id);
 	}
 
-	return merged;
+	// One friend per QuickCoop user, from the accounts they connected.
+	const owned = new Map<string, FriendProfile>();
+	const ownerByKey = new Map<string, string>();
+	for (const profile of incoming) {
+		const owner = profileOwner(profile);
+		if (!owner) continue;
+		const current = owned.get(owner);
+		const identities = current ? mergeProfileIdentities(profile, current) : profile.identities;
+		owned.set(owner, {
+			...(current ?? profile),
+			profileId: current ? `qcoop:${owner}` : profile.profileId,
+			identities
+		});
+		for (const id of profile.identities) ownerByKey.set(identityKey(id), owner);
+	}
+
+	// Manual links: extra accounts for a QuickCoop friend, or groups of accounts outside QuickCoop.
+	const extraByOwner = new Map<string, IdentityRef[]>();
+	const groupByKey = new Map<string, IdentityRef[]>();
+	const claimed = new Set<string>();
+	for (const group of manualGroups) {
+		const ids = group.identities.flatMap((id) => fresh.get(identityKey(id)) ?? []);
+		const owner = ids.map((id) => ownerByKey.get(identityKey(id))).find(Boolean) ?? null;
+		const local = ids.filter(
+			(id) => !ownerByKey.has(identityKey(id)) && !claimed.has(identityKey(id))
+		);
+		if (owner && local.length > 0) {
+			extraByOwner.set(owner, [...(extraByOwner.get(owner) ?? []), ...local]);
+		} else if (!owner && local.length > 1) {
+			for (const id of local) groupByKey.set(identityKey(id), local);
+		} else {
+			continue;
+		}
+		for (const id of local) claimed.add(identityKey(id));
+	}
+
+	const result: FriendProfile[] = [];
+	const emitted = new Set<string | IdentityRef[]>();
+	for (const profile of incoming) {
+		const owner = profileOwner(profile);
+		if (owner) {
+			if (emitted.has(owner)) continue;
+			emitted.add(owner);
+			const friend = owned.get(owner)!;
+			const identities = [...friend.identities, ...(extraByOwner.get(owner) ?? [])];
+			result.push({ ...friend, identities });
+			continue;
+		}
+		const key = identityKey(profile.identities[0]);
+		if (!claimed.has(key)) {
+			result.push(profile);
+			continue;
+		}
+		const group = groupByKey.get(key);
+		if (!group || emitted.has(group)) continue;
+		emitted.add(group);
+		result.push({ ...profile, identities: group });
+	}
+	return result;
+}
+
+function editDistance(a: string, b: string): number {
+	let previous = Array.from({ length: b.length + 1 }, (_, i) => i);
+	for (let i = 1; i <= a.length; i++) {
+		const current = [i];
+		for (let j = 1; j <= b.length; j++) {
+			current[j] = Math.min(
+				previous[j] + 1,
+				current[j - 1] + 1,
+				previous[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)
+			);
+		}
+		previous = current;
+	}
+	return previous[b.length];
+}
+
+function compactName(value: string): string {
+	return normalizeGameName(value).replace(/ /g, '');
+}
+
+/**
+ * Whether two store names probably belong to the same person: equal once case, spacing and
+ * punctuation are ignored, one contains the other, or they differ by a couple of characters
+ * (`MysTeRiousKoi` / `MysTeRious_Koi`, `Tallar1n` / `TaIIar1n`).
+ */
+export function isSimilarName(a: string, b: string): boolean {
+	const x = compactName(a);
+	const y = compactName(b);
+	if (x.length < 3 || y.length < 3) return false;
+	if (x.includes(y) || y.includes(x)) return true;
+	return Math.min(x.length, y.length) >= 5 && editDistance(x, y) <= 2;
 }
 
 export function canMergeProfiles(
 	source: FriendProfile,
-	target: FriendProfile,
-	connectedPlatformCount: number
+	target: FriendProfile
 ): { ok: true } | { ok: false; reason: string } {
-	if (connectedPlatformCount < 2) {
-		return {
-			ok: false,
-			reason: 'Connect at least two platforms to merge friend profiles.'
-		};
-	}
-
 	if (source.profileId === target.profileId) {
-		return { ok: false, reason: 'Cannot merge a profile with itself.' };
+		return { ok: false, reason: 'Cannot link a friend with themselves.' };
 	}
 
-	const targetPlatforms = new Map<Platform, string>();
-	const targetKeys = new Set<string>();
-	for (const id of target.identities) {
-		targetPlatforms.set(id.platform, id.accountId.trim().toLowerCase());
-		targetKeys.add(identityKey(id));
+	const sourceOwner = profileOwner(source);
+	const targetOwner = profileOwner(target);
+	if (sourceOwner && targetOwner && sourceOwner !== targetOwner) {
+		return { ok: false, reason: 'These accounts belong to two different QuickCoop users.' };
 	}
 
-	let addsNewIdentity = false;
-	for (const id of source.identities) {
-		const existingAccount = targetPlatforms.get(id.platform);
-		const normalizedAccount = id.accountId.trim().toLowerCase();
-		if (existingAccount && existingAccount !== normalizedAccount) {
-			return {
-				ok: false,
-				reason: `Both profiles already have different ${id.platform} accounts.`
-			};
-		}
-		if (!targetKeys.has(identityKey(id))) {
-			addsNewIdentity = true;
-		}
-	}
-
-	if (!addsNewIdentity) {
-		return { ok: false, reason: 'Profiles already contain the same identities.' };
+	const targetKeys = new Set(target.identities.map(identityKey));
+	if (source.identities.every((id) => targetKeys.has(identityKey(id)))) {
+		return { ok: false, reason: 'These accounts are already linked.' };
 	}
 
 	return { ok: true };
@@ -328,39 +354,75 @@ export function toLibrarySnapshot(
 
 export function buildSelectedLibrarySets(
 	selectedProfiles: FriendProfile[],
-	identityLibraries: Record<string, FriendLibrarySnapshot>,
-	gamePassGames: GameCard[]
+	identityLibraries: Record<string, FriendLibrarySnapshot>
 ): FriendLibrarySnapshot[] {
-	const needsGamePass =
-		gamePassGames.length > 0 && selectedProfiles.some((p) => p.connections.hasGamePass);
-	const gamePassSnapshot = needsGamePass ? toLibrarySnapshot(gamePassGames) : null;
-
 	return selectedProfiles.map((profile) => {
 		const appIds = new Set<number>();
 		const nameKeys = new Set<string>();
-		let hasPrivateSource = false;
 
 		for (const identity of profile.identities) {
-			if (identity.isPrivate) {
-				hasPrivateSource = true;
-			}
 			const snapshot = identityLibraries[identityKey(identity)];
-			if (!snapshot) continue;
-			if (snapshot.isPrivate) {
-				hasPrivateSource = true;
-			}
+			if (!snapshot || !isIdentityReadable(identity, identityLibraries)) continue;
 			for (const id of snapshot.appIds) appIds.add(id);
 			for (const key of snapshot.nameKeys) nameKeys.add(key);
 		}
 
-		if (profile.connections.hasGamePass && gamePassSnapshot) {
-			for (const id of gamePassSnapshot.appIds) appIds.add(id);
-			for (const key of gamePassSnapshot.nameKeys) nameKeys.add(key);
-		}
-
-		const isPrivate = hasPrivateSource && appIds.size === 0 && nameKeys.size === 0;
-		return isPrivate ? { appIds, nameKeys, isPrivate: true } : { appIds, nameKeys };
+		return isFriendExcluded(profile, identityLibraries)
+			? { appIds, nameKeys, isPrivate: true }
+			: { appIds, nameKeys };
 	});
+}
+
+export type FriendStatus = 'loading' | 'private' | 'unlinked' | 'ready';
+
+/** An account counts unless its library is hidden or it is an Epic account of someone not on QuickCoop. */
+function isIdentityReadable(
+	identity: IdentityRef,
+	identityLibraries: Record<string, FriendLibrarySnapshot>
+): boolean {
+	if (identity.isPrivate || identityLibraries[identityKey(identity)]?.isPrivate) return false;
+	return !(identity.platform === 'epic' && !identity.qcoopUserId);
+}
+
+function isFriendExcluded(
+	profile: FriendProfile,
+	identityLibraries: Record<string, FriendLibrarySnapshot>
+): boolean {
+	return (
+		profile.identities.length > 0 &&
+		!profile.identities.some((identity) => isIdentityReadable(identity, identityLibraries))
+	);
+}
+
+/**
+ * A friend is private or not on QuickCoop only when none of their accounts can be read;
+ * one readable account is enough for their games to count.
+ */
+export function getFriendStatus(
+	profile: FriendProfile,
+	identityLibraries: Record<string, FriendLibrarySnapshot>,
+	loadingIdentityKeys: Record<string, boolean> = {}
+): FriendStatus {
+	if (profile.identities.some((identity) => loadingIdentityKeys[identityKey(identity)])) {
+		return 'loading';
+	}
+	if (!isFriendExcluded(profile, identityLibraries)) return 'ready';
+	return profile.identities.every(
+		(identity) => identity.platform === 'epic' && !identity.qcoopUserId
+	)
+		? 'unlinked'
+		: 'private';
+}
+
+function libraryHasGame(
+	library: FriendLibrarySnapshot,
+	game: GameCard,
+	nameKey = gameMatchKey(game)
+): boolean {
+	return (
+		(game.appId > 0 && library.appIds.has(game.appId)) ||
+		(nameKey.length > 0 && library.nameKeys.has(nameKey))
+	);
 }
 
 export function filterSharedGames(
@@ -374,17 +436,34 @@ export function filterSharedGames(
 
 	return allUserGames.filter((game) => {
 		const nameKey = gameMatchKey(game);
-		return visibleSets.every(
-			(library) =>
-				(game.appId > 0 && library.appIds.has(game.appId)) ||
-				(nameKey.length > 0 && library.nameKeys.has(nameKey))
-		);
+		return visibleSets.every((library) => libraryHasGame(library, game, nameKey));
 	});
 }
 
-export function isCoopOrMultiplayerGame(game: Pick<GameCard, 'tags' | 'coopModes'>): boolean {
+export type LibrarySource = 'steam' | 'epic' | 'gamepass' | 'import';
+
+export type SourceLibrary = { source: LibrarySource; library: FriendLibrarySnapshot };
+
+/**
+ * Counts how a player owns each game: every game is credited to the first source
+ * (in the given priority order) whose library contains it.
+ */
+export function countGamesBySource(
+	games: GameCard[],
+	sources: SourceLibrary[]
+): Partial<Record<LibrarySource, number>> {
+	const counts: Partial<Record<LibrarySource, number>> = {};
+	for (const game of games) {
+		const nameKey = gameMatchKey(game);
+		const hit = sources.find((entry) => libraryHasGame(entry.library, game, nameKey));
+		if (hit) counts[hit.source] = (counts[hit.source] ?? 0) + 1;
+	}
+	return counts;
+}
+
+function isCoopOrMultiplayerGame(game: Pick<GameCard, 'tags' | 'coopModes'>): boolean {
 	const labels = [...game.tags, ...(game.coopModes ?? [])];
-	return labels.some((label) => COOP_OR_MULTIPLAYER_PATTERN.test(label));
+	return labels.some(isCoopOrMultiplayerLabel);
 }
 
 export function getAvailableCategories(games: GameCard[]): string[] {

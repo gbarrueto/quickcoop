@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { loadLocalState, saveLocalState } from '../src/lib/domain/local-state';
 import {
 	evaluateParticipantCompatibility,
 	HARDWARE_TIER_PRESETS,
@@ -59,6 +60,42 @@ describe('specs & hardware compatibility', () => {
 			const res = evaluateParticipantCompatibility(weakSpecs, demandingGame);
 			expect(res.allChecksPass).toBe(false);
 			expect(res.failedLabels).toEqual(['OS', 'CPU', 'GPU', 'RAM', 'VRAM', 'Storage']);
+		});
+	});
+});
+
+describe('saved hardware specs', () => {
+	afterEach(() => {
+		vi.unstubAllGlobals();
+	});
+
+	it('clamps specs saved in the browser into the ranges the form allows', () => {
+		const storage = new Map<string, string>();
+		vi.stubGlobal('window', {
+			localStorage: {
+				getItem: (key: string) => storage.get(key) ?? null,
+				setItem: (key: string, value: string) => storage.set(key, value),
+				removeItem: (key: string) => storage.delete(key)
+			}
+		});
+		saveLocalState({
+			playerSpecs: {
+				os: 'Windows 11 64-bit',
+				cpuTier: 9,
+				gpuTier: 0,
+				ramGb: 0.5,
+				vramGb: 500,
+				storageGb: 3.4
+			}
+		});
+
+		expect(loadLocalState().playerSpecs).toEqual({
+			os: 'Windows 11 64-bit',
+			cpuTier: 5,
+			gpuTier: 1,
+			ramGb: 2,
+			vramGb: 64,
+			storageGb: 10
 		});
 	});
 });

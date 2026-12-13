@@ -5,16 +5,15 @@
 	import { apiClient } from '$lib/api-client';
 	import { queryKeys } from '$lib/query-client';
 	import { sessionStore } from '$lib/stores/session.svelte';
+	import { PLATFORM_ICONS } from '$lib/platforms';
 	import BackgroundEffects from '$lib/components/landing/BackgroundEffects.svelte';
-	import SiteHeader from '$lib/components/landing/SiteHeader.svelte';
+	import AppHeader from '$lib/components/AppHeader.svelte';
 	import SiteFooter from '$lib/components/landing/SiteFooter.svelte';
 	import TrendingPanel from '$lib/components/landing/TrendingPanel.svelte';
-	import AuthDialog from '$lib/components/landing/AuthDialog.svelte';
 	import SteamConnectDialog from '$lib/components/landing/SteamConnectDialog.svelte';
 	import EpicConnectDialog from '$lib/components/landing/EpicConnectDialog.svelte';
 	import ImportGamesDialog from '$lib/components/landing/ImportGamesDialog.svelte';
 
-	let authModalOpen = $state(false);
 	let steamModalOpen = $state(false);
 	let epicModalOpen = $state(false);
 	let importModalOpen = $state(false);
@@ -26,22 +25,51 @@
 	}));
 
 	let trendingGames = $derived(trendingQuery.data?.games ?? []);
-	let isTrendingLoading = $derived(trendingQuery.isPending && !trendingQuery.data);
+
+	// Returning players with connected libraries skip onboarding; checked once so connecting
+	// an account from this page doesn't yank the user away mid-dialog.
+	let entryChecked = false;
+	$effect(() => {
+		if (entryChecked || !sessionStore.localReady) return;
+		entryChecked = true;
+		if (sessionStore.canBeginMatching) void goto('/lobby', { replaceState: true });
+	});
 
 	function beginMatching() {
 		if (!sessionStore.canBeginMatching) return;
-		void goto('/matching');
+		void goto('/lobby');
+	}
+
+	const STORE_BUTTON =
+		'flex cursor-pointer items-center justify-between gap-3 rounded-3xl border border-transparent px-6 py-2 text-sm font-medium transition-all duration-300 ease-in-out outline-none focus-visible:ring-2 focus-visible:ring-ring/60';
+
+	function storeButtonClass(connected: boolean) {
+		const state = connected
+			? 'bg-emerald-600 text-white'
+			: 'bg-primary/60 text-secondary/60 shadow-sm shadow-background hover:border-border hover:bg-primary/90 hover:text-secondary/80 active:inset-shadow-sm active:inset-shadow-background';
+		return `${STORE_BUTTON} ${state}`;
 	}
 </script>
+
+{#snippet storeButtonContent(src: string, alt: string, connected: boolean)}
+	<img class="h-10 w-10" {src} {alt} />
+	{#if connected}
+		<CircleCheckBig class="h-6 w-6" />
+	{:else}
+		<Link2Off class="h-6 w-6" />
+	{/if}
+{/snippet}
+
+<svelte:head>
+	<title>QCoop - Find Games to Play with Friends</title>
+</svelte:head>
 
 <div class="min-h-screen overflow-hidden bg-background">
 	<BackgroundEffects />
 
-	<SiteHeader
-		currentUser={sessionStore.user}
-		onLoginClick={() => (authModalOpen = true)}
-		onLogout={() => void sessionStore.logout()}
-	/>
+	<div class="absolute inset-x-0 top-0 z-30 mx-auto max-w-400 px-5 pt-7 sm:px-10 lg:px-14">
+		<AppHeader />
+	</div>
 
 	<main class="relative">
 		<section class="relative h-screen px-6 py-20 lg:px-12 lg:py-32" aria-labelledby="hero-title">
@@ -65,32 +93,26 @@
 										type="button"
 										onclick={() => (steamModalOpen = true)}
 										aria-label={sessionStore.steamId ? 'Steam connected' : 'Connect Steam'}
-										class="flex cursor-pointer items-center justify-between gap-3 rounded-3xl border border-transparent px-6 py-2 text-sm font-medium transition-all duration-300 ease-in-out outline-none focus-visible:ring-2 focus-visible:ring-ring/60 {sessionStore.steamId
-											? 'bg-emerald-600 text-white'
-											: 'bg-primary/60 text-secondary/60 shadow-sm shadow-background hover:border-border hover:bg-primary/90 hover:text-secondary/80 active:inset-shadow-sm active:inset-shadow-background'}"
+										class={storeButtonClass(Boolean(sessionStore.steamId))}
 									>
-										<img class="h-10 w-10" src="/steam-svgrepo-com.svg" alt="Steam" />
-										{#if sessionStore.steamId}
-											<CircleCheckBig class="h-6 w-6" />
-										{:else}
-											<Link2Off class="h-6 w-6" />
-										{/if}
+										{@render storeButtonContent(
+											PLATFORM_ICONS.steam.src,
+											'Steam',
+											Boolean(sessionStore.steamId)
+										)}
 									</button>
 
 									<button
 										type="button"
 										onclick={() => (epicModalOpen = true)}
 										aria-label={sessionStore.epicAccountId ? 'Epic connected' : 'Connect Epic Games'}
-										class="flex cursor-pointer items-center justify-between gap-3 rounded-3xl border border-transparent px-6 py-2 text-sm font-medium transition-all duration-300 ease-in-out outline-none focus-visible:ring-2 focus-visible:ring-ring/60 {sessionStore.epicAccountId
-											? 'bg-emerald-600 text-white'
-											: 'bg-primary/60 text-secondary/60 shadow-sm shadow-background hover:border-border hover:bg-primary/90 hover:text-secondary/80 active:inset-shadow-sm active:inset-shadow-background'}"
+										class={storeButtonClass(Boolean(sessionStore.epicAccountId))}
 									>
-										<img class="h-10 w-10" src="/epic-games-svgrepo-com.svg" alt="Epic Games" />
-										{#if sessionStore.epicAccountId}
-											<CircleCheckBig class="h-6 w-6" />
-										{:else}
-											<Link2Off class="h-6 w-6" />
-										{/if}
+										{@render storeButtonContent(
+											PLATFORM_ICONS.epic.src,
+											'Epic Games',
+											Boolean(sessionStore.epicAccountId)
+										)}
 									</button>
 
 									<button
@@ -99,22 +121,19 @@
 										aria-checked={sessionStore.hasGamePass}
 										aria-label="Toggle Xbox Game Pass"
 										onclick={() => sessionStore.toggleGamePass()}
-										class="flex cursor-pointer items-center justify-between gap-3 rounded-3xl border border-transparent px-6 py-2 text-sm font-medium transition-all duration-300 ease-in-out outline-none focus-visible:ring-2 focus-visible:ring-ring/60 {sessionStore.hasGamePass
-											? 'bg-emerald-600 text-white'
-											: 'bg-primary/60 text-secondary/60 shadow-sm shadow-background hover:border-border hover:bg-primary/90 hover:text-secondary/80 active:inset-shadow-sm active:inset-shadow-background'}"
+										class={storeButtonClass(Boolean(sessionStore.hasGamePass))}
 									>
-										<img class="h-10 w-10" src="/xbox-fill-svgrepo-com.svg" alt="Xbox Game Pass" />
-										{#if sessionStore.hasGamePass}
-											<CircleCheckBig class="h-6 w-6" />
-										{:else}
-											<Link2Off class="h-6 w-6" />
-										{/if}
+										{@render storeButtonContent(
+											PLATFORM_ICONS.xbox.src,
+											'Xbox Game Pass',
+											Boolean(sessionStore.hasGamePass)
+										)}
 									</button>
 
 									<button
 										type="button"
 										onclick={() => (importModalOpen = true)}
-										class="flex cursor-pointer items-center justify-between gap-3 rounded-3xl border border-transparent bg-tertiary/80 px-6 py-2 text-sm font-medium text-secondary/90 shadow-sm shadow-background transition-all duration-300 ease-in-out outline-none hover:border-border hover:bg-tertiary hover:text-secondary focus-visible:ring-2 focus-visible:ring-ring/60 active:inset-shadow-sm active:inset-shadow-background"
+										class="{STORE_BUTTON} bg-tertiary/80 text-secondary/90 shadow-sm shadow-background hover:border-border hover:bg-tertiary hover:text-secondary active:inset-shadow-sm active:inset-shadow-background"
 									>
 										<Upload class="h-8 w-8" />
 										<span>
@@ -153,11 +172,10 @@
 				</div>
 			</div>
 
-			<TrendingPanel games={trendingGames} isLoading={isTrendingLoading} />
+			<TrendingPanel games={trendingGames} />
 		</section>
 	</main>
 
-	<AuthDialog bind:open={authModalOpen} />
 	<SteamConnectDialog bind:open={steamModalOpen} />
 	<EpicConnectDialog bind:open={epicModalOpen} />
 	<ImportGamesDialog bind:open={importModalOpen} />

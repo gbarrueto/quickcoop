@@ -1,6 +1,5 @@
 import type {
 	AuthUser,
-	ConnectedAccounts,
 	GameCard,
 	ParsedRequirements,
 	PlayerSystemSpecs,
@@ -110,7 +109,7 @@ export const apiClient = {
 	getMe: () =>
 		fetchJson<{
 			user: AuthUser | null;
-			accounts: Pick<ConnectedAccounts, 'steamId' | 'epicAccountId'> & {
+			accounts: { steamId: string | null; epicAccountId: string | null } & {
 				epicDisplayName?: string | null;
 				epicLastSyncedAt?: number | null;
 				epicNeedsResync?: boolean;
@@ -143,13 +142,11 @@ export const apiClient = {
 		steamId: string,
 		opts?: {
 			enrich?: boolean;
-			includeNsfw?: boolean;
 			onProgress?: (progress: LibraryLoadProgress) => void;
 		}
 	) => {
 		const params = new URLSearchParams({ steamId });
 		if (opts?.enrich === false) params.set('enrich', 'false');
-		if (opts?.includeNsfw) params.set('includeNsfw', 'true');
 		if (opts?.onProgress && opts.enrich !== false) params.set('stream', '1');
 		return fetchJsonOrNdjson<{ steamId: string; isPrivate: boolean; games: GameCard[] }>(
 			`/api/steam/library?${params}`,
@@ -159,7 +156,14 @@ export const apiClient = {
 
 	steamFriends: (steamId: string) =>
 		fetchJson<{
-			friends: Array<{ steamId: string; name: string; avatar: string | null; isPrivate: boolean }>;
+			friends: Array<{
+				steamId: string;
+				name: string;
+				avatar: string | null;
+				isPrivate: boolean;
+				qcoopUserId: string | null;
+				qcoopUsername: string | null;
+			}>;
 			isPrivate: boolean;
 		}>(`/api/steam/friends?steamId=${encodeURIComponent(steamId)}`),
 

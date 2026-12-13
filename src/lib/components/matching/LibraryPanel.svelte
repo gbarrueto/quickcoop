@@ -7,10 +7,13 @@
 		Loader2,
 		RefreshCw,
 		Sparkles,
-		Star,
 		Users
 	} from '@lucide/svelte';
+	import { tick, untrack } from 'svelte';
+	import { SvelteSet } from 'svelte/reactivity';
+	import { createVirtualizer } from '@tanstack/svelte-virtual';
 	import PlatformBadge from '$lib/components/PlatformBadge.svelte';
+	import GameCover from '$lib/components/GameCover.svelte';
 	import { formatGamePrice } from '$lib/domain/matching';
 	import { matchingStore } from '$lib/stores/matching.svelte';
 	import type { GameCard } from '$lib/types';
@@ -33,7 +36,97 @@
 		onSelectGame: (game: GameCard) => void;
 	} = $props();
 
-	let brokenImages = $state<Record<string, boolean>>({});
+	/** Cards whose cover failed to load, by `platform:storeGameId`. */
+
+	/** Cover width for one card; `sizes` follows the grid's 2 / 3 / 4 / 5 columns. */
+	const COVER_WIDTH = 480;
+	const COVER_SIZES = '(min-width: 1536px) 20vw, (min-width: 1280px) 25vw, (min-width: 640px) 33vw, 50vw';
+
+	let innerWidth = $state(0);
+	let scrollEl = $state<HTMLDivElement | null>(null);
+	let listEl = $state<HTMLDivElement | null>(null);
+
+	/** Same breakpoints as the grid classes: 2 / sm 3 / xl 4 / 2xl 5 columns. */
+	let columns = $derived(innerWidth >= 1536 ? 5 : innerWidth >= 1280 ? 4 : innerWidth >= 640 ? 3 : 2);
+
+	/** Only the visible rows of cards are mounted; large libraries stay light to scroll. */
+	let rows = $derived.by(() => {
+		const games = matchingStore.visibleGames;
+		const result: GameCard[][] = [];
+		for (let i = 0; i < games.length; i += columns) result.push(games.slice(i, i + columns));
+		return result;
+	});
+
+	// Every card has the same height (two-line title, one-line tags), so every row does too:
+	// one row is measured whenever the width changes, instead of each row as it mounts, which
+	// would force a layout on every scroll step.
+	let listWidth = $state(0);
+	let rowHeight = $state(280);
+
+	// Covers are decoded only once the scroll slows down: a fast flick through a big library
+	// would otherwise decode and upload every cover it passes. Rows mounted meanwhile show a
+	// skeleton, and a row that leaves the screen loses its cover again.
+	const FAST_SCROLL_PX_PER_S = 2500;
+	const SETTLE_MS = 150;
+	let fastScroll = $state(false);
+	let lastOffset = 0;
+	let lastTime = 0;
+	let settleTimer: ReturnType<typeof setTimeout> | undefined;
+	const rowsWithCovers = new SvelteSet<number>();
+
+	function trackScrollSpeed(offset: number) {
+		const now = performance.now();
+		const speed = (Math.abs(offset - lastOffset) / Math.max(now - lastTime, 1)) * 1000;
+		lastOffset = offset;
+		lastTime = now;
+		clearTimeout(settleTimer);
+		if (speed > FAST_SCROLL_PX_PER_S) {
+			fastScroll = true;
+			settleTimer = setTimeout(() => (fastScroll = false), SETTLE_MS);
+		} else {
+			fastScroll = false;
+		}
+	}
+
+	const virtualizer = createVirtualizer<HTMLDivElement, HTMLDivElement>({
+		count: 0,
+		getScrollElement: () => scrollEl,
+		estimateSize: () => rowHeight,
+		overscan: 3,
+		onChange: (instance) => trackScrollSpeed(instance.scrollOffset ?? 0)
+	});
+
+	$effect(() => {
+		const mounted = new Set($virtualizer.getVirtualItems().map((row) => row.index));
+		const showCovers = !fastScroll;
+		untrack(() => {
+			for (const index of rowsWithCovers) if (!mounted.has(index)) rowsWithCovers.delete(index);
+			if (showCovers) for (const index of mounted) rowsWithCovers.add(index);
+		});
+	});
+
+	$effect(() => () => clearTimeout(settleTimer));
+
+	$effect(() => {
+		const options = {
+			count: rows.length,
+			estimateSize: () => rowHeight,
+			scrollMargin: listEl?.offsetTop ?? 0
+		};
+		// Read the store untracked: setOptions republishes it, which would rerun this effect.
+		const instance = untrack(() => $virtualizer);
+		instance.setOptions(options);
+		instance.measure();
+	});
+
+	$effect(() => {
+		if (!listWidth || rows.length === 0) return;
+		void columns;
+		void tick().then(() => {
+			const height = listEl?.querySelector<HTMLElement>('[data-index]')?.offsetHeight;
+			if (height && height !== rowHeight) rowHeight = height;
+		});
+	});
 
 	let selectedFriendsCount = $derived(matchingStore.selectedProfiles.length);
 	let activeCategoriesCount = $derived(matchingStore.selectedCategories.length);
@@ -68,7 +161,7 @@
 </script>
 
 <section
-	class="flex h-full min-h-0 flex-col rounded-2xl border border-border/70 bg-card/50 shadow-xl backdrop-blur-md"
+	class="flex h-full min-h-0 flex-col rounded-2xl border border-border/70 bg-card/85 shadow-xl"
 >
 	<header
 		class="flex flex-wrap items-center justify-between gap-3 border-b border-border/60 px-4 py-3 sm:px-5"
@@ -219,7 +312,7 @@
 		{/if}
 	</div>
 
-	<div class="min-h-0 flex-1 overflow-y-auto p-4 sm:p-5">
+	<div bind:this={scrollEl} class="min-h-0 flex-1 overflow-y-auto p-4 sm:p-5">
 		{#if matchingStore.loadingLibraries}
 			<div class="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
 				{#each Array.from({ length: 10 }) as _, idx (idx)}
@@ -282,81 +375,70 @@
 				</div>
 			</div>
 		{:else}
-			<div class="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
-				{#each matchingStore.visibleGames as game (`${game.platform}-${game.storeGameId}-${game.appId}`)}
+			<div
+				bind:this={listEl}
+				bind:clientWidth={listWidth}
+				class="relative w-full"
+				style:height="{$virtualizer.getTotalSize()}px"
+			>
+				{#each $virtualizer.getVirtualItems() as row (row.key)}
+					{@const showCover = rowsWithCovers.has(row.index)}
+					<div
+						data-index={row.index}
+						class="absolute top-0 left-0 grid w-full gap-3 pb-3"
+						style:grid-template-columns="repeat({columns}, minmax(0, 1fr))"
+						style:transform="translateY({row.start - $virtualizer.options.scrollMargin}px)"
+					>
+				{#each rows[row.index] ?? [] as game (`${game.platform}-${game.storeGameId}-${game.appId}`)}
 					{@const formattedPrice = formatGamePrice(game.price)}
 					{@const displayTags = getDisplayTags(game)}
-					{@const imageFailed = brokenImages[game.storeGameId]}
 					<button
 						type="button"
 						onclick={() => onSelectGame(game)}
-						class="group flex flex-col overflow-hidden rounded-xl border border-border/70 bg-background/55 text-left transition-all hover:-translate-y-0.5 hover:border-primary/70 hover:bg-background/80 hover:shadow-lg hover:shadow-primary/15 focus-visible:outline-2 focus-visible:outline-ring"
+						class="group flex flex-col overflow-hidden rounded-xl border border-border/70 bg-background/55 text-left transition-colors [contain:layout_paint_style] hover:border-primary/70 hover:bg-background/80 focus-visible:outline-2 focus-visible:outline-ring"
 					>
 						<div class="relative aspect-[16/9] w-full overflow-hidden bg-muted/40">
-							{#if game.imageUrl && !imageFailed}
-								<img
-									src={game.imageUrl}
-									alt={game.name}
-									loading="lazy"
-									onerror={() => {
-										brokenImages = { ...brokenImages, [game.storeGameId]: true };
-									}}
-									class="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
-								/>
-							{:else}
-								<div class="flex h-full w-full items-center justify-center bg-muted/50 text-muted-foreground">
-									<Gamepad2 class="h-8 w-8 opacity-60" />
-								</div>
-							{/if}
-
-							<div class="pointer-events-none absolute inset-x-0 bottom-0 h-12 bg-gradient-to-t from-black/75 to-transparent"></div>
-
-							<div class="absolute top-2 left-2">
-								<PlatformBadge platform={game.platform} />
-							</div>
-
-							{#if game.rating !== null}
-								<div
-									class="absolute top-2 right-2 inline-flex items-center gap-1 rounded-full border border-secondary/40 bg-black/70 px-1.5 py-0.5 text-[10px] font-semibold text-secondary backdrop-blur-xs"
-									title="Review score"
-								>
-									<Star class="h-2.5 w-2.5 fill-secondary text-secondary" />
-									<span>{Math.round(game.rating)}%</span>
-								</div>
-							{/if}
-
-							{#if formattedPrice}
-								<span
-									class="absolute right-2 bottom-1.5 rounded-md bg-black/70 px-1.5 py-0.5 text-[10px] font-medium text-foreground backdrop-blur-xs"
-								>
-									{formattedPrice}
-								</span>
-							{/if}
+							<GameCover
+								url={game.imageUrl}
+								alt={game.name}
+								width={COVER_WIDTH}
+								sizes={COVER_SIZES}
+								deferred={!showCover}
+								rating={game.rating}
+								price={formattedPrice}
+								chipSize="sm"
+							>
+								{#snippet badge()}
+									<PlatformBadge platform={game.platform} />
+								{/snippet}
+							</GameCover>
 						</div>
 
 						<div class="flex flex-1 flex-col justify-between gap-2 p-2.5">
 							<h3
-								class="line-clamp-2 text-xs font-semibold leading-snug text-foreground group-hover:text-secondary sm:text-sm"
+								class="line-clamp-2 min-h-[2lh] text-xs font-semibold leading-snug text-foreground group-hover:text-secondary sm:text-sm"
 								title={game.name}
 							>
 								{game.name}
 							</h3>
 
-							{#if displayTags.length > 0}
-								<div class="flex flex-wrap gap-1">
-									{#each displayTags as tag (tag)}
-										<span
-											class="max-w-full truncate rounded-md border border-border/60 bg-muted/45 px-1.5 py-0.5 text-[10px] text-muted-foreground"
+							<div class="flex h-5 min-w-0 gap-1 overflow-hidden">
+								{#each displayTags as tag (tag)}
+									<span
+										class="min-w-0 truncate rounded-md border border-border/60 bg-muted/45 px-1.5 py-0.5 text-[10px] text-muted-foreground"
 										>
-											{tag}
-										</span>
-									{/each}
-								</div>
-							{/if}
+										{tag}
+									</span>
+								{/each}
+							</div>
 						</div>
 					</button>
+				{/each}
+					</div>
 				{/each}
 			</div>
 		{/if}
 	</div>
 </section>
+
+<svelte:window bind:innerWidth />

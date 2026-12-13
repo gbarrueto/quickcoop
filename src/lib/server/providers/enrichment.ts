@@ -1,5 +1,6 @@
+import { formatGamePrice, isCoopOrMultiplayerLabel, normalizeGameName } from '$lib/domain/matching';
 import type { GamePrice } from '$lib/types';
-import { getCache, setCache } from '../db/kv-cache';
+import { getOrFetchCached } from '../db/kv-cache';
 
 const TWITCH_OAUTH_URL = 'https://id.twitch.tv/oauth2/token';
 const IGDB_GAMES_URL = 'https://api.igdb.com/v4/games';
@@ -11,8 +12,6 @@ const ITAD_SHOP_IDS: Record<'steam' | 'epic', number> = {
 	steam: 61,
 	epic: 16
 };
-
-let inFlightIgdbToken: Promise<string | null> | null = null;
 
 export function hasIgdbConfig(): boolean {
 	return Boolean(process.env.IGDB_CLIENT_ID?.trim() && process.env.IGDB_CLIENT_SECRET?.trim());
@@ -29,6 +28,39 @@ export type EnrichedMetadata = {
 	maxPlayers: string | null;
 	price: GamePrice | null;
 };
+
+export type MergeableListingMetadata = {
+	tags: string[];
+	coopModes?: string[];
+	rating?: number | null;
+	maxPlayers?: string | null;
+	price?: GamePrice | null;
+};
+
+/**
+ * Merges external enrichment metadata into a listing in place: appends unique tags and co-op
+ * modes, and fills rating, maxPlayers, and price only when missing.
+ */
+export function mergeEnrichedMetadata(
+	target: MergeableListingMetadata,
+	enriched: Partial<EnrichedMetadata>
+): void {
+	if (enriched.tags && enriched.tags.length > 0) {
+		target.tags = [...new Set([...target.tags, ...enriched.tags])];
+	}
+	if (enriched.coopModes && enriched.coopModes.length > 0) {
+		target.coopModes = [...new Set([...(target.coopModes ?? []), ...enriched.coopModes])];
+	}
+	if (enriched.rating != null) {
+		target.rating = target.rating ?? enriched.rating;
+	}
+	if (enriched.maxPlayers != null) {
+		target.maxPlayers = target.maxPlayers ?? enriched.maxPlayers;
+	}
+	if (enriched.price != null) {
+		target.price = target.price ?? enriched.price;
+	}
+}
 
 type IgdbGameRecord = {
 	name?: string;
@@ -61,70 +93,36 @@ type ItadPriceEntry = {
 	}>;
 };
 
-function normalizeTitle(value: string): string {
-	return value
-		.toLowerCase()
-		.replace(/[^a-z0-9]+/g, ' ')
-		.trim();
-}
-
-function formatCurrency(cents: number, currency: string): string {
-	if (cents <= 0) return 'Free';
-	try {
-		return new Intl.NumberFormat('en-US', {
-			style: 'currency',
-			currency: currency || 'USD'
-		}).format(cents / 100);
-	} catch {
-		return `$${(cents / 100).toFixed(2)}`;
-	}
-}
-
 async function getIgdbAccessToken(clientId: string, clientSecret: string): Promise<string | null> {
-	try {
-		const cached = await getCache<string>(IGDB_TOKEN_CACHE_KEY);
-		if (cached) return cached;
-	} catch {
-		// Fall through to live token request if cache is unavailable
-	}
+	let ttlSeconds = 3300;
+	const { value } = await getOrFetchCached<string | null>(
+		IGDB_TOKEN_CACHE_KEY,
+		async () => {
+			const url = new URL(TWITCH_OAUTH_URL);
+			url.searchParams.set('client_id', clientId);
+			url.searchParams.set('client_secret', clientSecret);
+			url.searchParams.set('grant_type', 'client_credentials');
 
-	if (inFlightIgdbToken) {
-		return inFlightIgdbToken;
-	}
+			const res = await fetch(url, {
+				method: 'POST',
+				signal: AbortSignal.timeout(ENRICH_TIMEOUT_MS)
+			});
+			if (!res.ok) return null;
 
-	const run = (async (): Promise<string | null> => {
-		const url = new URL(TWITCH_OAUTH_URL);
-		url.searchParams.set('client_id', clientId);
-		url.searchParams.set('client_secret', clientSecret);
-		url.searchParams.set('grant_type', 'client_credentials');
+			const data = (await res.json()) as { access_token?: string; expires_in?: number };
+			if (!data.access_token) return null;
 
-		const res = await fetch(url, {
-			method: 'POST',
-			signal: AbortSignal.timeout(ENRICH_TIMEOUT_MS)
-		});
-		if (!res.ok) return null;
-
-		const data = (await res.json()) as { access_token?: string; expires_in?: number };
-		if (!data.access_token) return null;
-
-		const ttl = Math.max(60, (data.expires_in ?? 3600) - 300);
-		try {
-			await setCache(IGDB_TOKEN_CACHE_KEY, data.access_token, ttl);
-		} catch {
-			// Non-fatal if cache write fails
+			ttlSeconds = Math.max(60, (data.expires_in ?? 3600) - 300);
+			return data.access_token;
+		},
+		{
+			ttlSeconds: () => ttlSeconds,
+			isValidCached: (token) => Boolean(token),
+			shouldCache: (token) => Boolean(token),
+			ignoreCacheErrors: true
 		}
-
-		return data.access_token;
-	})();
-
-	inFlightIgdbToken = run;
-	try {
-		return await run;
-	} finally {
-		if (inFlightIgdbToken === run) {
-			inFlightIgdbToken = null;
-		}
-	}
+	);
+	return value;
 }
 
 export async function fetchIgdbMetadata(
@@ -161,9 +159,9 @@ export async function fetchIgdbMetadata(
 		const records = (await res.json()) as IgdbGameRecord[];
 		if (!Array.isArray(records) || records.length === 0) return null;
 
-		const targetNorm = normalizeTitle(title);
+		const targetNorm = normalizeGameName(title);
 		const match =
-			records.find((r) => r.name && normalizeTitle(r.name) === targetNorm) ?? records[0];
+			records.find((r) => r.name && normalizeGameName(r.name) === targetNorm) ?? records[0];
 
 		const genreTags = (match.genres ?? [])
 			.map((g) => g.name?.trim())
@@ -178,7 +176,7 @@ export async function fetchIgdbMetadata(
 		let maxOnline = 0;
 
 		for (const mode of modeNames) {
-			if (/co-?op|multiplayer|split|mmo|battle/i.test(mode)) {
+			if (isCoopOrMultiplayerLabel(mode)) {
 				coopSet.add(mode);
 			}
 		}
@@ -217,7 +215,7 @@ export async function fetchIgdbMetadata(
 	}
 }
 
-export async function fetchItadPrice(
+async function fetchItadPrice(
 	title: string,
 	provider: 'steam' | 'epic'
 ): Promise<GamePrice | null> {
@@ -278,12 +276,16 @@ export async function fetchItadPrice(
 					? Math.max(0, Math.round(((initialCents - finalCents) / initialCents) * 100))
 					: 0;
 
-		return {
+		const basePrice: GamePrice = {
 			currency,
 			initial: initialCents,
 			final: finalCents,
 			discountPercent,
-			formatted: formatCurrency(finalCents, currency)
+			formatted: ''
+		};
+		return {
+			...basePrice,
+			formatted: formatGamePrice(basePrice) ?? ''
 		};
 	} catch {
 		return null;

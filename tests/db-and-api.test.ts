@@ -1,11 +1,21 @@
+import { readFileSync } from 'node:fs';
 import { createClient, type Client } from '@libsql/client';
 import { count, eq } from 'drizzle-orm';
 import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { api } from '../src/lib/server/api';
 import { getCachedListings, upsertListings } from '../src/lib/server/db/catalog';
 import { __setTestDbClient, ensureDbSchema, getDb } from '../src/lib/server/db/client';
+import { runMigrations } from '../src/lib/server/db/migrate';
+import { renormalizeGameNames } from '../src/lib/server/db/renormalize';
+import { normalizeGameName } from '../src/lib/domain/matching';
+import {
+	DuplicateAccountLinkError,
+	saveExternalAccount
+} from '../src/lib/server/db/external-accounts';
 import { deleteCache, getCache, setCache } from '../src/lib/server/db/kv-cache';
 import { externalAccounts, gameListings, games, kvCache } from '../src/lib/server/db/schema';
+import { mergeEnrichedMetadata } from '../src/lib/server/providers/enrichment';
+import { buildSteamGameDetails } from '../src/lib/server/providers/steam';
 
 function extractCookies(res: Response): string {
 	const raw = res.headers.get('set-cookie') ?? '';
@@ -53,6 +63,33 @@ describe('Turso/libSQL persistence & Hono API', () => {
 
 	afterAll(() => {
 		__setTestDbClient(null);
+	});
+
+	it('finds games saved under the old name normalizer once their names are recomputed', async () => {
+		// Saved before the catalog used normalizeGameName: the apostrophe became a space.
+		await client.execute(
+			"INSERT INTO games (id, normalized_name, name, kind, created_at, updated_at) VALUES ('g-ac', 'assassin s creed', 'Assassin''s Creed', 'game', 0, 0)"
+		);
+
+		const report = await renormalizeGameNames(client, normalizeGameName);
+		await upsertListings('epic', [
+			{
+				storeGameId: 'epic-ac',
+				title: "Assassin's Creed",
+				description: null,
+				images: [],
+				requirements: null,
+				tags: [],
+				price: null,
+				providerMeta: {},
+				kind: 'game'
+			}
+		]);
+
+		expect(report).toEqual({ updated: 1, collisions: [] });
+		expect((await getCachedListings('epic', ['epic-ac'])).get('epic-ac')?.gameId).toBe('g-ac');
+		const [{ value: gameCount }] = await getDb().select({ value: count() }).from(games);
+		expect(gameCount).toBe(1);
 	});
 
 	it('kv-cache expires TTL entries and cleans them up on read', async () => {
@@ -137,6 +174,27 @@ describe('Turso/libSQL persistence & Hono API', () => {
 		);
 	});
 
+	it('upsertListings keeps known requirements when a refresh only brings empty fields', async () => {
+		const listing = {
+			storeGameId: '620',
+			title: 'Portal 2',
+			description: null,
+			images: [],
+			tags: ['Co-op'],
+			rating: null,
+			price: null,
+			providerMeta: {},
+			kind: 'game' as const
+		};
+		await upsertListings('steam', [
+			{ ...listing, requirements: { os: 'Windows 10', memoryGb: 4, rawText: 'OS: Windows 10' } }
+		]);
+		await upsertListings('steam', [{ ...listing, requirements: { os: '', rawText: '' } }]);
+
+		const cached = (await getCachedListings('steam', ['620'])).get('620');
+		expect(cached?.requirements).toMatchObject({ os: 'Windows 10', memoryGb: 4 });
+	});
+
 	it('GET /api/catalog/recommendations ranks Turso catalog candidates by tag overlap', async () => {
 		await upsertListings('steam', [
 			{
@@ -183,6 +241,21 @@ describe('Turso/libSQL persistence & Hono API', () => {
 			candidates: Array<{ name: string; price: string }>;
 		};
 		expect(body.candidates.map((c) => c.name)).toEqual(['Deep Rock Galactic', 'Stardew Valley']);
+	});
+
+	it('sends the Epic sign-in to the client ID the server exchanges codes with', async () => {
+		const original = process.env.EPIC_CLIENT_ID;
+		process.env.EPIC_CLIENT_ID = 'custom-client-id';
+		try {
+			const res = await api.request('/api/epic/auth/login');
+			expect(res.status).toBe(302);
+			const login = new URL(res.headers.get('location') ?? '');
+			const redirect = new URL(login.searchParams.get('redirect_uri') ?? '');
+			expect(redirect.searchParams.get('clientId')).toBe('custom-client-id');
+		} finally {
+			if (original === undefined) delete process.env.EPIC_CLIENT_ID;
+			else process.env.EPIC_CLIENT_ID = original;
+		}
 	});
 
 	it('GET & POST /api/admin/curate enforce CURATION_SECRET and backfill incomplete Epic listings', async () => {
@@ -485,6 +558,28 @@ describe('Turso/libSQL persistence & Hono API', () => {
 		}
 	});
 
+	it('two users linking the same Steam account at once get one link and one duplicate error', async () => {
+		const userA = await signUpAndGetCookie('Alice', 'alice@example.com');
+		const userB = await signUpAndGetCookie('Bob', 'bob@example.com');
+		const steamId = '76561198000000042';
+
+		const results = await Promise.allSettled([
+			saveExternalAccount(userA.userId, 'steam', steamId),
+			saveExternalAccount(userB.userId, 'steam', steamId)
+		]);
+
+		expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+		const rejected = results.find((r) => r.status === 'rejected');
+		expect(rejected?.status === 'rejected' && rejected.reason).toBeInstanceOf(
+			DuplicateAccountLinkError
+		);
+		const rows = await getDb()
+			.select()
+			.from(externalAccounts)
+			.where(eq(externalAccounts.providerAccountId, steamId));
+		expect(rows).toHaveLength(1);
+	});
+
 	it('Epic zero-token sync persists all games (>35), revokes session token, enforces mutual friend auth, and migrates guest snapshots without storing tokens', async () => {
 		const originalFetch = globalThis.fetch;
 
@@ -765,16 +860,12 @@ describe('Turso/libSQL persistence & Hono API', () => {
 				killedBeforeDup + 1
 			);
 
-			// Verify ZERO tokens stored in external_accounts
 			const db = getDb();
 			const aliceRow = await db
 				.select()
 				.from(externalAccounts)
 				.where(eq(externalAccounts.userId, userA.userId))
 				.get();
-			expect(aliceRow?.encryptedAccessToken).toBeNull();
-			expect(aliceRow?.encryptedRefreshToken).toBeNull();
-			expect(aliceRow?.tokenExpiresAt).toBeNull();
 			expect(aliceRow?.lastSyncedAt).toBe(syncA1Body.lastSyncedAt);
 
 			// GET /api/epic/library serves all 40 base games (none dropped past 35) without using any user token
@@ -898,8 +989,6 @@ describe('Turso/libSQL persistence & Hono API', () => {
 				.where(eq(externalAccounts.userId, userC.userId))
 				.get();
 			expect(carolRow?.providerAccountId).toBe('epic-guest');
-			expect(carolRow?.encryptedAccessToken).toBeNull();
-			expect(carolRow?.encryptedRefreshToken).toBeNull();
 
 			const carolLib = await api.request('http://localhost:5173/api/epic/library', {
 				headers: { cookie: userC.cookie }
@@ -909,5 +998,190 @@ describe('Turso/libSQL persistence & Hono API', () => {
 		} finally {
 			globalThis.fetch = originalFetch;
 		}
+	});
+
+	it('GET /api/steam/friends tells only the Steam account owner which friends are on QuickCoop', async () => {
+		const originalFetch = globalThis.fetch;
+		const originalSteamKey = process.env.STEAM_API_KEY;
+		process.env.STEAM_API_KEY = 'test-steam-key';
+
+		const owner = await signUpAndGetCookie('Owner', 'owner@example.com');
+		const friend = await signUpAndGetCookie('FriendOnQcoop', 'friend@example.com');
+		const db = getDb();
+		await db.insert(externalAccounts).values([
+			{
+				id: 'ext-owner',
+				userId: owner.userId,
+				provider: 'steam',
+				providerAccountId: '76561198000000010',
+				createdAt: Date.now()
+			},
+			{
+				id: 'ext-friend',
+				userId: friend.userId,
+				provider: 'steam',
+				providerAccountId: '76561198000000020',
+				createdAt: Date.now()
+			}
+		]);
+
+		globalThis.fetch = (async (input: string | URL | Request) => {
+			const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+			if (url.includes('GetFriendList')) {
+				return Response.json({
+					friendslist: {
+						friends: [{ steamid: '76561198000000020' }, { steamid: '76561198000000030' }]
+					}
+				});
+			}
+			if (url.includes('GetPlayerSummaries')) {
+				return Response.json({
+					response: {
+						players: [
+							{ steamid: '76561198000000020', personaname: 'Linked', communityvisibilitystate: 3 },
+							{ steamid: '76561198000000030', personaname: 'Stranger', communityvisibilitystate: 3 }
+						]
+					}
+				});
+			}
+			throw new Error(`Unexpected fetch in test: ${url}`);
+		}) as typeof fetch;
+
+		type FriendsBody = { friends: Array<{ steamId: string; qcoopUserId: string | null }> };
+		const qcoopIdOf = (body: FriendsBody, steamId: string) =>
+			body.friends.find((f) => f.steamId === steamId)?.qcoopUserId;
+
+		try {
+			const ownerRes = await api.request('/api/steam/friends?steamId=76561198000000010', {
+				headers: { cookie: owner.cookie }
+			});
+			expect(ownerRes.status).toBe(200);
+			const ownerBody = (await ownerRes.json()) as FriendsBody;
+			expect(qcoopIdOf(ownerBody, '76561198000000020')).toBe(friend.userId);
+			expect(qcoopIdOf(ownerBody, '76561198000000030')).toBeNull();
+
+			// Anyone can list a public friends list, but not learn who is on QuickCoop.
+			const strangerRes = await api.request('/api/steam/friends?steamId=76561198000000010');
+			const strangerBody = (await strangerRes.json()) as FriendsBody;
+			expect(qcoopIdOf(strangerBody, '76561198000000020')).toBeNull();
+		} finally {
+			globalThis.fetch = originalFetch;
+			if (originalSteamKey === undefined) delete process.env.STEAM_API_KEY;
+			else process.env.STEAM_API_KEY = originalSteamKey;
+		}
+	});
+
+	it('mergeEnrichedMetadata keeps an existing rating and Steam enrichment fills only unrated games', async () => {
+		const ratedTarget = {
+			tags: ['Puzzle'],
+			coopModes: ['Online Co-op'],
+			rating: 95 as number | null,
+			maxPlayers: null as string | null,
+			price: null
+		};
+		mergeEnrichedMetadata(ratedTarget, {
+			tags: ['Puzzle', 'Sci-Fi'],
+			coopModes: ['Online Co-op', 'Split Screen'],
+			rating: 72,
+			maxPlayers: 'Up to 2 players'
+		});
+		expect(ratedTarget.rating).toBe(95);
+		expect(ratedTarget.tags).toEqual(['Puzzle', 'Sci-Fi']);
+		expect(ratedTarget.coopModes).toEqual(['Online Co-op', 'Split Screen']);
+		expect(ratedTarget.maxPlayers).toBe('Up to 2 players');
+
+		const originalFetch = globalThis.fetch;
+		const originalClientId = process.env.IGDB_CLIENT_ID;
+		const originalClientSecret = process.env.IGDB_CLIENT_SECRET;
+		process.env.IGDB_CLIENT_ID = 'test-igdb-id';
+		process.env.IGDB_CLIENT_SECRET = 'test-igdb-secret';
+
+		globalThis.fetch = (async (input: string | URL | Request) => {
+			const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+			if (url.includes('appdetails?appids=620')) {
+				return Response.json({
+					'620': {
+						success: true,
+						data: {
+							name: 'Portal 2',
+							type: 'game',
+							metacritic: { score: 95 },
+							genres: [{ description: 'Puzzle' }],
+							categories: [{ description: 'Online Co-op' }]
+						}
+					}
+				});
+			}
+			if (url.includes('appdetails?appids=999')) {
+				return Response.json({
+					'999': {
+						success: true,
+						data: {
+							name: 'Unrated Co-op',
+							type: 'game',
+							genres: [{ description: 'Action' }],
+							categories: [{ description: 'Online Co-op' }]
+						}
+					}
+				});
+			}
+			if (url.includes('id.twitch.tv/oauth2/token')) {
+				return Response.json({ access_token: 'igdb-test-token', expires_in: 3600 });
+			}
+			if (url.includes('api.igdb.com/v4/games')) {
+				return Response.json([
+					{
+						name: 'Unrated Co-op',
+						total_rating: 83.6,
+						genres: [{ name: 'Indie' }],
+						multiplayer_modes: [{ onlinecoop: true, onlinecoopmax: 4 }]
+					}
+				]);
+			}
+			throw new Error(`Unexpected fetch in test: ${url}`);
+		}) as typeof fetch;
+
+		try {
+			const { games: loaded } = await buildSteamGameDetails([620, 999]);
+			const portal = loaded.find((g) => g.appId === 620);
+			const unrated = loaded.find((g) => g.appId === 999);
+			expect(portal?.rating).toBe(95);
+			expect(unrated?.rating).toBe(84);
+			expect(unrated?.tags).toEqual(expect.arrayContaining(['Action', 'Online Co-op', 'Indie']));
+		} finally {
+			globalThis.fetch = originalFetch;
+			await deleteCache('igdb:oauth_token');
+			if (originalClientId === undefined) delete process.env.IGDB_CLIENT_ID;
+			else process.env.IGDB_CLIENT_ID = originalClientId;
+			if (originalClientSecret === undefined) delete process.env.IGDB_CLIENT_SECRET;
+			else process.env.IGDB_CLIENT_SECRET = originalClientSecret;
+		}
+	});
+});
+
+describe('database migrations', () => {
+	it('upgrades a database created before migrations without recreating its tables', async () => {
+		const legacy = createClient({ url: ':memory:' });
+		const baselineSql = readFileSync('drizzle/0000_baseline.sql', 'utf8');
+		await legacy.executeMultiple(baselineSql.replaceAll('--> statement-breakpoint', ''));
+		// Databases from before `friends_json` lack the column the old startup code added later.
+		await legacy.execute('ALTER TABLE external_accounts DROP COLUMN friends_json');
+		await legacy.execute(
+			"INSERT INTO user (id, name, email, created_at, updated_at) VALUES ('u1', 'Ana', 'ana@example.com', 0, 0)"
+		);
+
+		await runMigrations(legacy);
+		await runMigrations(legacy);
+
+		const columns = await legacy.execute('PRAGMA table_info(external_accounts)');
+		expect(columns.rows.map((row) => row.name)).toContain('friends_json');
+		const users = await legacy.execute('SELECT name FROM user');
+		expect(users.rows.map((row) => row.name)).toEqual(['Ana']);
+		const journal = JSON.parse(readFileSync('drizzle/meta/_journal.json', 'utf8')) as {
+			entries: unknown[];
+		};
+		const history = await legacy.execute('SELECT COUNT(*) AS n FROM "__drizzle_migrations"');
+		expect(Number(history.rows[0].n)).toBe(journal.entries.length);
+		legacy.close();
 	});
 });

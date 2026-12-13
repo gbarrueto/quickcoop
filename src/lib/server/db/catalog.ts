@@ -1,6 +1,7 @@
+import { hasRequirementDetails } from '$lib/domain/specs';
 import { and, desc, eq, inArray } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
-import { hashIdFromString } from '$lib/domain/matching';
+import { hashIdFromString, normalizeGameName } from '$lib/domain/matching';
 import { ensureDbSchema, getDb, getLibsqlClient } from './client';
 import { gameListings, games, userGames } from './schema';
 import type { GamePrice, ParsedRequirements, RecommendedGame } from '$lib/types';
@@ -42,14 +43,6 @@ export type UpsertListingInput = {
 	parentStoreGameId?: string | null;
 };
 
-function normalizeName(value: string): string {
-	return value
-		.toLowerCase()
-		.replace(/[^a-z0-9]+/g, ' ')
-		.trim()
-		.replace(/\s+/g, ' ');
-}
-
 function safeParse<T>(raw: string | null | undefined, fallback: T): T {
 	if (!raw) return fallback;
 	try {
@@ -57,10 +50,6 @@ function safeParse<T>(raw: string | null | undefined, fallback: T): T {
 	} catch {
 		return fallback;
 	}
-}
-
-function hasRealReqs(req: ParsedRequirements | null | undefined): req is ParsedRequirements {
-	return Boolean(req && Object.keys(req).length > 0);
 }
 
 export function primaryImageUrl(images: { type: string; url: string }[]): string | null {
@@ -157,7 +146,7 @@ export async function upsertListings(
 		...new Set(
 			ordered
 				.filter((i) => !existing.has(i.storeGameId) && i.kind === 'game')
-				.map((i) => normalizeName(i.title))
+				.map((i) => normalizeGameName(i.title))
 				.filter(Boolean)
 		)
 	];
@@ -190,14 +179,14 @@ export async function upsertListings(
 
 	for (const input of ordered) {
 		const prev = existing.get(input.storeGameId);
-		const norm = normalizeName(input.title);
+		const norm = normalizeGameName(input.title);
 		const mergedTags = [...new Set([...(prev?.tags ?? []), ...input.tags])];
 		const mergedCoop = [...new Set([...(prev?.coopModes ?? []), ...(input.coopModes ?? [])])];
 		const mergedImages = input.images.length > 0 ? input.images : (prev?.images ?? []);
 		const mergedDesc = input.description ?? prev?.description ?? null;
-		const mergedReqs = hasRealReqs(input.requirements)
+		const mergedReqs = hasRequirementDetails(input.requirements)
 			? input.requirements
-			: hasRealReqs(prev?.requirements)
+			: hasRequirementDetails(prev?.requirements)
 				? prev.requirements
 				: (input.requirements ?? prev?.requirements ?? null);
 		const mergedPrice = input.price ?? prev?.price ?? null;
@@ -345,29 +334,6 @@ export async function upsertListings(
 	return listingIdByStoreId;
 }
 
-export async function linkUserGames(
-	userId: string,
-	entries: Array<{ listingId: string; playtimeMinutes?: number }>
-): Promise<void> {
-	if (entries.length === 0) return;
-	await ensureDbSchema();
-	const client = getLibsqlClient();
-	const now = Date.now();
-
-	const statements = entries.map((entry) => ({
-		sql: `INSERT INTO user_games (user_id, listing_id, playtime_minutes, last_synced_at)
-			VALUES (?, ?, ?, ?)
-			ON CONFLICT(user_id, listing_id) DO UPDATE SET
-				playtime_minutes = excluded.playtime_minutes,
-				last_synced_at = excluded.last_synced_at`,
-		args: [userId, entry.listingId, entry.playtimeMinutes ?? 0, now]
-	}));
-
-	for (let i = 0; i < statements.length; i += 80) {
-		await client.batch(statements.slice(i, i + 80), 'write');
-	}
-}
-
 export async function replaceUserGamesByProvider(
 	userId: string,
 	provider: string,
@@ -430,43 +396,29 @@ export async function deleteUserGamesByProvider(userId: string, provider: string
 	});
 }
 
-export async function getUserLibraryByProvider(userId: string, provider?: string) {
+export async function getUserLibraryByProvider(userId: string, provider: string) {
 	await ensureDbSchema();
 	const db = getDb();
 
 	const rows = await db
 		.select({
-			playtimeMinutes: userGames.playtimeMinutes,
-			listing: gameListings,
-			game: games
+			storeGameId: gameListings.storeGameId,
+			title: gameListings.title,
+			parentListingId: gameListings.parentListingId,
+			kind: games.kind,
+			providerMetaJson: gameListings.providerMetaJson
 		})
 		.from(userGames)
 		.innerJoin(gameListings, eq(userGames.listingId, gameListings.id))
 		.innerJoin(games, eq(gameListings.gameId, games.id))
-		.where(
-			provider
-				? and(eq(userGames.userId, userId), eq(gameListings.provider, provider))
-				: eq(userGames.userId, userId)
-		);
+		.where(and(eq(userGames.userId, userId), eq(gameListings.provider, provider)));
 
-	return rows.map(({ listing, game, playtimeMinutes }) => ({
-		listingId: listing.id,
-		gameId: game.id,
-		provider: listing.provider,
-		storeGameId: listing.storeGameId,
-		parentListingId: listing.parentListingId,
-		kind: game.kind,
-		title: listing.title,
-		description: listing.description ?? game.description,
-		images: safeParse<{ type: string; url: string }[]>(listing.imagesJson, []),
-		tags: safeParse<string[]>(listing.tagsJson, []),
-		coopModes: safeParse<string[]>(game.coopModesJson, []),
-		rating: game.rating,
-		maxPlayers: game.maxPlayers,
-		price: safeParse<GamePrice | null>(listing.priceJson, null),
-		requirements: safeParse<ParsedRequirements | null>(listing.requirementsJson, null),
-		providerMeta: safeParse<Record<string, unknown>>(listing.providerMetaJson, {}),
-		playtimeMinutes
+	return rows.map((row) => ({
+		storeGameId: row.storeGameId,
+		title: row.title,
+		parentListingId: row.parentListingId,
+		kind: row.kind,
+		providerMeta: safeParse<Record<string, unknown>>(row.providerMetaJson, {})
 	}));
 }
 

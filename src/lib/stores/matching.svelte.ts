@@ -1,25 +1,37 @@
+import { untrack } from 'svelte';
 import { apiClient, ApiError, type LibraryLoadProgress } from '$lib/api-client';
 import { loadLocalState, saveLocalState, type MergedFriendGroup } from '$lib/domain/local-state';
 import { queryClient, queryKeys } from '$lib/query-client';
 import {
 	buildSelectedLibrarySets,
 	canMergeProfiles,
+	combineFriendProfiles,
+	countGamesBySource,
 	dedupeGameCards,
 	filterGamesByCategories,
 	filterSharedGames,
 	getAvailableCategories,
+	getFriendStatus,
 	hashIdFromString,
 	identityKey,
-	mergeFriendProfiles,
+	hasLocalLinks,
+	isLocalIdentity,
 	mergeProfileIdentities,
-	toLibrarySnapshot
+	profileOwner,
+	toLibrarySnapshot,
+	type FriendStatus,
+	type LibrarySource,
+	type SourceLibrary
 } from '$lib/domain/matching';
 import { buildUserRecommendations, getTopPlayedTags } from '$lib/domain/recommendations';
-import { DEFAULT_PLAYER_SPECS, HARDWARE_TIER_PRESETS } from '$lib/domain/specs';
+import {
+	DEFAULT_PLAYER_SPECS,
+	hasRequirementDetails,
+	sanitizePlayerSpecs
+} from '$lib/domain/specs';
 import { sessionStore } from '$lib/stores/session.svelte';
 import type {
 	CategoryFilterMode,
-	ConnectedAccounts,
 	FriendLibrarySnapshot,
 	FriendProfile,
 	GameCard,
@@ -33,37 +45,18 @@ export function getProfileDisplayName(profile: FriendProfile): string {
 	return profile.identities[0]?.displayName || 'Unknown player';
 }
 
+export function getInitials(name: string): string {
+	const parts = name.trim().split(/\s+/).filter(Boolean);
+	if (parts.length === 0) return '?';
+	if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+	return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
+}
+
 export function getProfileAvatar(profile: FriendProfile): string | null {
 	for (const id of profile.identities) {
 		if (id.avatar) return id.avatar;
 	}
 	return null;
-}
-
-function hasRequirementDetails(
-	req: ParsedRequirements | null | undefined
-): req is ParsedRequirements {
-	if (!req) return false;
-	return Boolean(
-		req.os ||
-		req.processor ||
-		req.graphics ||
-		req.memoryGb ||
-		req.storageGb ||
-		req.vramGb ||
-		req.rawText
-	);
-}
-
-function deriveConnectionsFromIdentities(
-	identities: IdentityRef[],
-	hasGamePass = false
-): ConnectedAccounts {
-	return {
-		steamId: identities.find((id) => id.platform === 'steam')?.accountId ?? null,
-		epicAccountId: identities.find((id) => id.platform === 'epic')?.accountId ?? null,
-		hasGamePass
-	};
 }
 
 const NEW_GAMES_NOTICE_THRESHOLD = 5;
@@ -187,19 +180,10 @@ class MatchingStore {
 				imageUrl: item.imageUrl ?? '',
 				platform: 'import',
 				tags: item.tags ?? [],
-				rating: null,
-				players: null
+				rating: null
 			};
 		})
 	);
-
-	connectedPlatformCount = $derived(
-		(sessionStore.steamId ? 1 : 0) +
-			(sessionStore.epicAccountId ? 1 : 0) +
-			(sessionStore.hasGamePass ? 1 : 0)
-	);
-
-	canMergePlatforms = $derived(Boolean(sessionStore.steamId && sessionStore.epicAccountId));
 
 	allUserGames = $derived(
 		dedupeGameCards([
@@ -244,10 +228,46 @@ class MatchingStore {
 	selectedProfiles = $derived(this.friends.filter((friend) => friend.selected));
 
 	selectedLibrarySets = $derived(
-		buildSelectedLibrarySets(this.selectedProfiles, this.identityLibraries, this.gamePassGames)
+		buildSelectedLibrarySets(this.selectedProfiles, this.identityLibraries)
 	);
 
 	sharedGames = $derived(filterSharedGames(this.allUserGames, this.selectedLibrarySets));
+
+	/** Status of every friend, keyed by profileId; private and unlinked friends don't narrow the shared games. */
+	friendStatuses = $derived(
+		new Map<string, FriendStatus>(
+			this.friends.map((profile) => [
+				profile.profileId,
+				getFriendStatus(profile, this.identityLibraries, this.loadingFriendIds)
+			])
+		)
+	);
+
+	private gamePassSnapshot = $derived(toLibrarySnapshot(this.gamePassGames));
+
+	/** How each party member owns the shared games, keyed by profileId ('self' for the user). */
+	partySourceCounts = $derived.by<Record<string, Partial<Record<LibrarySource, number>>>>(() => {
+		const own: SourceLibrary[] = [
+			{ source: 'steam', library: toLibrarySnapshot(this.steamGames) },
+			{ source: 'epic', library: toLibrarySnapshot(this.epicGames) },
+			{ source: 'import', library: toLibrarySnapshot(this.importedGameCards) },
+			{ source: 'gamepass', library: this.gamePassSnapshot }
+		];
+		const counts: Record<string, Partial<Record<LibrarySource, number>>> = {
+			self: countGamesBySource(this.sharedGames, own)
+		};
+		for (const profile of this.selectedProfiles) {
+			const sources: SourceLibrary[] = [];
+			for (const identity of profile.identities) {
+				const library = this.identityLibraries[identityKey(identity)];
+				if (library && (identity.platform === 'steam' || identity.platform === 'epic')) {
+					sources.push({ source: identity.platform, library });
+				}
+			}
+			counts[profile.profileId] = countGamesBySource(this.sharedGames, sources);
+		}
+		return counts;
+	});
 
 	availableCategories = $derived(getAvailableCategories(this.sharedGames));
 
@@ -273,24 +293,23 @@ class MatchingStore {
 			const notices: Array<{ profileId: string; name: string; message: string }> = [];
 			for (const profile of this.selectedProfiles) {
 				const name = getProfileDisplayName(profile);
+				const status = this.friendStatuses.get(profile.profileId);
+				if (status === 'private') {
+					notices.push({
+						profileId: profile.profileId,
+						name,
+						message: 'Private Steam profile — game library is hidden.'
+					});
+				} else if (status === 'unlinked') {
+					notices.push({
+						profileId: profile.profileId,
+						name,
+						message: 'Not on QuickCoop yet — ask them to sign in to share their Epic library.'
+					});
+				}
 				for (const id of profile.identities) {
-					const key = identityKey(id);
-					const explicit = this.friendNotices[key];
-					if (explicit) {
-						notices.push({ profileId: profile.profileId, name, message: explicit });
-					} else if (id.platform === 'steam' && id.isPrivate) {
-						notices.push({
-							profileId: profile.profileId,
-							name,
-							message: 'Private Steam profile — game library is hidden.'
-						});
-					} else if (id.platform === 'epic' && !id.qcoopUserId) {
-						notices.push({
-							profileId: profile.profileId,
-							name,
-							message: 'Has not joined QuickCoop yet — Epic library cannot be matched.'
-						});
-					}
+					const error = this.friendNotices[identityKey(id)];
+					if (error) notices.push({ profileId: profile.profileId, name, message: error });
 				}
 			}
 			return notices;
@@ -309,45 +328,12 @@ class MatchingStore {
 
 	private rebuildFriends(): void {
 		const incomingFriends = [...this.loadedSteamFriends, ...this.loadedEpicFriends];
-		const incomingKeys = new Set<string>();
-		for (const profile of incomingFriends) {
-			for (const id of profile.identities) {
-				incomingKeys.add(identityKey(id));
-			}
-		}
+		// Links made by hand; accounts that are no longer loaded are skipped when combining.
+		const restoredGroups = loadLocalState().mergedFriendGroups;
 
-		const connectedFriendPlatforms = new Set<'steam' | 'epic'>();
-		if (sessionStore.steamId) connectedFriendPlatforms.add('steam');
-		if (sessionStore.epicAccountId) connectedFriendPlatforms.add('epic');
-
-		// Restore persisted cross-platform merged friend groups that match current connected platforms
-		const local = loadLocalState();
-		const restoredGroups: FriendProfile[] = local.mergedFriendGroups
-			.map((group) => ({
-				profileId: group.profileId,
-				identities: group.identities.filter(
-					(id) =>
-						(id.platform === 'steam' || id.platform === 'epic') &&
-						connectedFriendPlatforms.has(id.platform)
-				)
-			}))
-			.filter(
-				(group) =>
-					group.identities.length > 1 &&
-					group.identities.some((id) => incomingKeys.has(identityKey(id)))
-			)
-			.map((group) => ({
-				profileId: group.profileId,
-				identities: group.identities,
-				connections: deriveConnectionsFromIdentities(group.identities),
-				selected: false,
-				expanded: false
-			}));
-
-		// Preserve selection and expansion state across progressive provider arrivals and reloads
+		// Preserve selection state across progressive provider arrivals and reloads
 		const previouslySelectedProfiles = new Set<string>();
 		const previouslySelectedIdentities = new Set<string>();
-		const previouslyExpandedProfiles = new Set<string>();
 		for (const friend of this.friends) {
 			if (friend.selected) {
 				previouslySelectedProfiles.add(friend.profileId);
@@ -355,17 +341,13 @@ class MatchingStore {
 					previouslySelectedIdentities.add(identityKey(id));
 				}
 			}
-			if (friend.expanded) {
-				previouslyExpandedProfiles.add(friend.profileId);
-			}
 		}
 
-		this.friends = mergeFriendProfiles(restoredGroups, incomingFriends).map((profile) => ({
+		this.friends = combineFriendProfiles(restoredGroups, incomingFriends).map((profile) => ({
 			...profile,
 			selected:
 				previouslySelectedProfiles.has(profile.profileId) ||
-				profile.identities.some((id) => previouslySelectedIdentities.has(identityKey(id))),
-			expanded: previouslyExpandedProfiles.has(profile.profileId)
+				profile.identities.some((id) => previouslySelectedIdentities.has(identityKey(id)))
 		}));
 
 		for (const profile of this.friends) {
@@ -447,14 +429,14 @@ class MatchingStore {
 						accountId: friend.steamId,
 						displayName: friend.name,
 						avatar: friend.avatar,
-						isPrivate: friend.isPrivate
+						isPrivate: friend.isPrivate,
+						qcoopUserId: friend.qcoopUserId ?? null,
+						qcoopUsername: friend.qcoopUsername ?? null
 					};
 					return {
 						profileId: `steam:${friend.steamId}`,
 						identities: [identity],
-						connections: deriveConnectionsFromIdentities([identity]),
-						selected: false,
-						expanded: false
+						selected: false
 					};
 				});
 				this.rebuildFriends();
@@ -535,9 +517,7 @@ class MatchingStore {
 					return {
 						profileId: `epic:${friend.accountId}`,
 						identities: [identity],
-						connections: deriveConnectionsFromIdentities([identity]),
-						selected: false,
-						expanded: false
+						selected: false
 					};
 				});
 				this.rebuildFriends();
@@ -583,6 +563,26 @@ class MatchingStore {
 				this.maybeTriggerRecommendations();
 			}
 		}
+	}
+
+	/**
+	 * Reloads the libraries whenever the session's accounts change. Call it inside a page's
+	 * `$effect`: it reads the session fields that matter so the effect re-runs on their change.
+	 */
+	followSession(): void {
+		const localReady = sessionStore.localReady;
+		void sessionStore.hydrated;
+		void sessionStore.user?.id;
+		void sessionStore.steamId;
+		void sessionStore.epicAccountId;
+		void sessionStore.epicLastSyncedAt;
+		void sessionStore.hasGamePass;
+		void sessionStore.importedGames.length;
+
+		if (!localReady) return;
+		untrack(() => {
+			void this.loadAll();
+		});
 	}
 
 	async loadAll(force = false): Promise<void> {
@@ -730,8 +730,7 @@ class MatchingStore {
 		await Promise.all(tasks);
 	}
 
-	async loadCatalogRecommendations(tagsArg?: string[]): Promise<void> {
-		const tags = tagsArg ?? getTopPlayedTags(this.allUserGames, 6);
+	async loadCatalogRecommendations(tags: string[]): Promise<void> {
 		this.loadingRecommendations = true;
 		try {
 			const res = await queryClient.fetchQuery({
@@ -761,12 +760,6 @@ class MatchingStore {
 		}
 	}
 
-	toggleFriendExpanded(profileId: string): void {
-		this.friends = this.friends.map((profile) =>
-			profile.profileId === profileId ? { ...profile, expanded: !profile.expanded } : profile
-		);
-	}
-
 	clearSelectedFriends(): void {
 		this.friends = this.friends.map((profile) =>
 			profile.selected ? { ...profile, selected: false } : profile
@@ -794,12 +787,9 @@ class MatchingStore {
 				const snapshot = toLibrarySnapshot(res.games);
 				if (res.isPrivate) {
 					snapshot.isPrivate = true;
-					this.friendNotices = {
-						...this.friendNotices,
-						[key]: 'Private Steam profile — game library is hidden.'
-					};
 					this.markIdentityPrivate(key);
-				} else if (this.friendNotices[key]) {
+				}
+				if (this.friendNotices[key]) {
 					const nextNotices = { ...this.friendNotices };
 					delete nextNotices[key];
 					this.friendNotices = nextNotices;
@@ -819,17 +809,7 @@ class MatchingStore {
 		}
 
 		if (identity.platform === 'epic') {
-			if (!identity.qcoopUserId) {
-				this.friendNotices = {
-					...this.friendNotices,
-					[key]: 'Not on QuickCoop yet — ask them to sign in to share their Epic library.'
-				};
-				this.identityLibraries = {
-					...this.identityLibraries,
-					[key]: { appIds: new Set(), nameKeys: new Set() }
-				};
-				return;
-			}
+			if (!identity.qcoopUserId) return;
 
 			this.loadingFriendIds = { ...this.loadingFriendIds, [key]: true };
 			try {
@@ -877,71 +857,73 @@ class MatchingStore {
 		});
 	}
 
-	mergeFriends(sourceProfileId: string, targetProfileId: string): boolean {
-		const source = this.friends.find((f) => f.profileId === sourceProfileId);
-		const target = this.friends.find((f) => f.profileId === targetProfileId);
-		if (!source || !target) return false;
+	/** Links the accounts of the source friends to the target friend, so they count as one player. */
+	linkAccounts(targetProfileId: string, sourceProfileIds: string[]): boolean {
+		let target = this.friends.find((f) => f.profileId === targetProfileId);
+		if (!target) return false;
 
-		if (!this.canMergePlatforms) {
-			this.mergeNotice = 'Connect both Steam and Epic Games to merge friend profiles.';
-			return false;
+		const linkedIds = new Set<string>();
+		for (const sourceId of sourceProfileIds) {
+			const source = this.friends.find((f) => f.profileId === sourceId);
+			if (!source) continue;
+			const check = canMergeProfiles(source, target);
+			if (!check.ok) {
+				this.mergeNotice = check.reason;
+				return false;
+			}
+			const identities = mergeProfileIdentities(source, target);
+			target = {
+				// A QuickCoop friend keeps its id so its accounts stay recognizable.
+				profileId:
+					profileOwner(source) && !profileOwner(target) ? source.profileId : target.profileId,
+				identities,
+				selected: source.selected || target.selected
+			};
+			linkedIds.add(sourceId);
 		}
+		if (linkedIds.size === 0) return false;
 
-		const check = canMergeProfiles(source, target, 2);
-		if (!check.ok) {
-			this.mergeNotice = check.reason;
-			return false;
+		const merged = target;
+		const next: FriendProfile[] = [];
+		for (const profile of this.friends) {
+			if (profile.profileId === targetProfileId) next.push(merged);
+			else if (!linkedIds.has(profile.profileId)) next.push(profile);
 		}
-
-		const mergedIdentities = mergeProfileIdentities(source, target);
-		const mergedProfile: FriendProfile = {
-			profileId: target.profileId,
-			identities: mergedIdentities,
-			connections: deriveConnectionsFromIdentities(
-				mergedIdentities,
-				source.connections.hasGamePass || target.connections.hasGamePass
-			),
-			selected: source.selected || target.selected,
-			expanded: true
-		};
-
-		this.friends = this.friends
-			.filter((profile) => profile.profileId !== sourceProfileId)
-			.map((profile) => (profile.profileId === targetProfileId ? mergedProfile : profile));
-
+		this.friends = next;
 		this.persistMergedGroups();
-		this.mergeNotice = `Merged ${getProfileDisplayName(source)} into ${getProfileDisplayName(target)}.`;
+		this.mergeNotice = `Linked ${linkedIds.size} ${linkedIds.size === 1 ? 'account' : 'accounts'} to ${getProfileDisplayName(merged)}.`;
 
-		if (mergedProfile.selected) {
-			void this.ensureFriendLibrariesLoaded(mergedProfile);
-		}
+		if (merged.selected) void this.ensureFriendLibrariesLoaded(merged);
 		return true;
 	}
 
-	unmergeFriend(profileId: string): void {
+	/** Splits one account the player linked by hand back into its own friend. */
+	unlinkAccount(profileId: string, accountKey: string): void {
 		const target = this.friends.find((f) => f.profileId === profileId);
-		if (!target || target.identities.length <= 1) return;
+		const account = target?.identities.find((id) => identityKey(id) === accountKey);
+		if (!target || !account || target.identities.length <= 1) return;
+		if (!isLocalIdentity(target, account)) return;
 
-		const splitProfiles: FriendProfile[] = target.identities.map((id) => ({
-			profileId: `${id.platform}:${id.accountId}`,
-			identities: [{ ...id }],
-			connections: deriveConnectionsFromIdentities([id]),
-			selected: false,
-			expanded: false
-		}));
+		const remaining = target.identities.filter((id) => identityKey(id) !== accountKey);
+		const kept: FriendProfile = {
+			...target,
+			profileId:
+				target.profileId === `${account.platform}:${account.accountId}`
+					? `${remaining[0].platform}:${remaining[0].accountId}`
+					: target.profileId,
+			identities: remaining
+		};
+		const split: FriendProfile = {
+			profileId: `${account.platform}:${account.accountId}`,
+			identities: [account],
+			selected: false
+		};
 
-		const next: FriendProfile[] = [];
-		for (const profile of this.friends) {
-			if (profile.profileId === profileId) {
-				next.push(...splitProfiles);
-			} else {
-				next.push(profile);
-			}
-		}
-
-		this.friends = next;
+		this.friends = this.friends.flatMap((profile) =>
+			profile.profileId === profileId ? [kept, split] : [profile]
+		);
 		this.persistMergedGroups();
-		this.mergeNotice = 'Merged profile split back into separate accounts.';
+		this.mergeNotice = `Unlinked ${account.displayName} from ${getProfileDisplayName(kept)}.`;
 	}
 
 	clearMergeNotice(): void {
@@ -949,8 +931,9 @@ class MatchingStore {
 	}
 
 	private persistMergedGroups(): void {
+		// Account links are rebuilt from QuickCoop accounts on every load; only manual links are kept.
 		const mergedFriendGroups: MergedFriendGroup[] = this.friends
-			.filter((profile) => profile.identities.length > 1)
+			.filter((profile) => hasLocalLinks(profile))
 			.map((profile) => ({
 				profileId: profile.profileId,
 				identities: profile.identities
@@ -991,14 +974,8 @@ class MatchingStore {
 	}
 
 	updateParticipantSpecs(participantId: string, specs: PlayerSystemSpecs): void {
-		const cleanSpecs: PlayerSystemSpecs = {
-			os: specs.os,
-			cpuTier: Math.max(1, Math.min(5, Math.round(specs.cpuTier))),
-			gpuTier: Math.max(1, Math.min(5, Math.round(specs.gpuTier))),
-			ramGb: Math.max(2, Math.round(specs.ramGb)),
-			vramGb: Math.max(1, Math.round(specs.vramGb)),
-			storageGb: Math.max(10, Math.round(specs.storageGb))
-		};
+		const cleanSpecs = sanitizePlayerSpecs(specs);
+		if (!cleanSpecs) return;
 		if (participantId === 'self') {
 			sessionStore.setPlayerSpecs(cleanSpecs);
 			return;
@@ -1007,10 +984,6 @@ class MatchingStore {
 			...this.playerSpecsById,
 			[participantId]: cleanSpecs
 		};
-	}
-
-	applyHardwarePreset(tier: 'low' | 'mid' | 'high', participantId = 'self'): void {
-		this.updateParticipantSpecs(participantId, { ...HARDWARE_TIER_PRESETS[tier] });
 	}
 
 	getCachedRequirements(game: GameCard): ParsedRequirements | null {

@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { and, eq, inArray } from 'drizzle-orm';
 import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import type { GameCard } from '$lib/types';
-import { getAuth } from '../auth';
+import { getAuth, getAuthSecret } from '../auth';
 import { ensureDbSchema, getDb } from '../db/client';
 import {
 	getCachedListings,
@@ -15,6 +15,7 @@ import {
 	replaceUserGamesByProvider,
 	type CurationMissingFilter
 } from '../db/catalog';
+import { DuplicateAccountLinkError, saveExternalAccount } from '../db/external-accounts';
 import { deleteCache, getCache, setCache } from '../db/kv-cache';
 import { externalAccounts, user as userTable } from '../db/schema';
 import {
@@ -25,20 +26,22 @@ import {
 	fetchTrendingMultiplayer,
 	getSteamGameRequirements,
 	searchSteamGames,
+	steamHeaderImageUrl,
 	verifySteamOpenIdCallback,
 	type SteamOwnedGame
 } from '../providers/steam';
 import {
+	buildEpicLoginUrl,
 	assertEpicAccountAvailable,
 	countPendingEpicPublicEnrichment,
 	deleteEpicAccount,
-	DuplicateAccountLinkError,
 	EpicAuthCodeError,
 	exchangeEpicAuthCode,
 	fetchEpicCatalogBulkForSync,
 	fetchEpicFriends,
 	fetchEpicLibraryRecords,
 	getEpicAccountSnapshot,
+	isEpicDlc,
 	loadEpicGamesFromSnapshot,
 	persistEpicBasicListings,
 	revokeEpicAccessToken,
@@ -47,9 +50,10 @@ import {
 	type EpicTokenResponse
 } from '../providers/epic';
 import { fetchGamePassCatalog } from '../providers/gamepass';
-import { enrichGameMetadata } from '../providers/enrichment';
+import { enrichGameMetadata, mergeEnrichedMetadata } from '../providers/enrichment';
 import { mapWithConcurrency } from '../providers/utils';
 import { hashIdFromString } from '$lib/domain/matching';
+import { sanitizePlayerSpecs } from '$lib/domain/specs';
 
 const EPIC_SESSION_COOKIE = 'qcoop_epic_session';
 const EPIC_GUEST_SNAPSHOT_TTL = 7 * 24 * 60 * 60; // 7 days
@@ -90,7 +94,7 @@ type ResolvedEpicCaller =
 type ApiEnv = {
 	Variables: {
 		userId: string | null;
-		user: { id: string; email: string; name: string; isAnonymous?: boolean } | null;
+		user: { id: string; email: string; name: string } | null;
 	};
 };
 
@@ -144,11 +148,10 @@ function toBasicSteamCard(game: SteamOwnedGame): GameCard {
 		appId: game.appid,
 		storeGameId: String(game.appid),
 		name: game.name ?? `Steam App ${game.appid}`,
-		imageUrl: `https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/${game.appid}/header.jpg`,
+		imageUrl: steamHeaderImageUrl(game.appid),
 		platform: 'steam',
 		tags: [],
 		rating: null,
-		players: null,
 		playtimeMinutes: game.playtime_forever ?? 0
 	};
 }
@@ -157,41 +160,13 @@ async function upsertSteamExternalAccount(
 	userId: string,
 	steamId: string
 ): Promise<{ ok: true } | { ok: false; error: string }> {
-	await ensureDbSchema();
-	const db = getDb();
-
-	const conflict = await db
-		.select()
-		.from(externalAccounts)
-		.where(
-			and(eq(externalAccounts.provider, 'steam'), eq(externalAccounts.providerAccountId, steamId))
-		)
-		.get();
-
-	if (conflict && conflict.userId !== userId) {
-		return {
-			ok: false,
-			error: 'This Steam account is already linked to another QuickCoop user.'
-		};
+	try {
+		await saveExternalAccount(userId, 'steam', steamId);
+		return { ok: true };
+	} catch (err) {
+		if (err instanceof DuplicateAccountLinkError) return { ok: false, error: err.message };
+		throw err;
 	}
-
-	const now = Date.now();
-	await db
-		.insert(externalAccounts)
-		.values({
-			id: conflict?.id ?? randomUUID(),
-			userId,
-			provider: 'steam',
-			providerAccountId: steamId,
-			lastSyncedAt: now,
-			createdAt: now
-		})
-		.onConflictDoUpdate({
-			target: [externalAccounts.userId, externalAccounts.provider],
-			set: { providerAccountId: steamId, lastSyncedAt: now }
-		});
-
-	return { ok: true };
 }
 
 function safeEqualStrings(a: string, b: string): boolean {
@@ -201,19 +176,12 @@ function safeEqualStrings(a: string, b: string): boolean {
 	return timingSafeEqual(bufA, bufB);
 }
 
-function getProofSigningSecret(): string {
-	const secret = process.env.BETTER_AUTH_SECRET?.trim() || process.env.TOKEN_ENCRYPTION_KEY?.trim();
-	if (secret) return secret;
-	if (process.env.NODE_ENV === 'production') {
-		throw new Error('BETTER_AUTH_SECRET or TOKEN_ENCRYPTION_KEY must be set in production');
-	}
-	return 'dev-only-secret-change-in-production-32b';
-}
-
 function signSteamProof(steamId: string): string {
 	const expiresAt = Date.now() + STEAM_PROOF_TTL_SECONDS * 1000;
 	const payload = `${steamId}.${expiresAt}`;
-	const sig = createHmac('sha256', getProofSigningSecret()).update(payload).digest('hex');
+	const sig = createHmac('sha256', getAuthSecret({ allowTokenKeyFallback: true }))
+		.update(payload)
+		.digest('hex');
 	return `${payload}.${sig}`;
 }
 
@@ -226,7 +194,7 @@ function verifySteamProof(token: string | undefined): string | null {
 	const expiresAt = Number(expiresRaw);
 	if (!Number.isFinite(expiresAt) || Date.now() > expiresAt) return null;
 
-	const expectedSig = createHmac('sha256', getProofSigningSecret())
+	const expectedSig = createHmac('sha256', getAuthSecret({ allowTokenKeyFallback: true }))
 		.update(`${steamId}.${expiresRaw}`)
 		.digest('hex');
 	if (!safeEqualStrings(sig, expectedSig)) return null;
@@ -264,10 +232,7 @@ async function readGuestEpicSnapshot(
 async function clearGuestEpicSnapshot(c: Context<ApiEnv>): Promise<void> {
 	const sessionId = getCookie(c, EPIC_SESSION_COOKIE);
 	if (!sessionId) return;
-	await Promise.all([
-		deleteCache(`epic:snapshot:${sessionId}`),
-		deleteCache(`epic:ephemeral:${sessionId}`)
-	]);
+	await deleteCache(`epic:snapshot:${sessionId}`);
 	deleteCookie(c, EPIC_SESSION_COOKIE, { path: '/' });
 }
 
@@ -303,6 +268,50 @@ async function resolveCallerEpicSnapshot(c: Context<ApiEnv>): Promise<ResolvedEp
 	};
 }
 
+async function callerOwnsSteamId(c: Context<ApiEnv>, steamId: string): Promise<boolean> {
+	if (verifySteamProof(getCookie(c, STEAM_PROOF_COOKIE)) === steamId) return true;
+	const userId = c.get('userId');
+	if (!userId) return false;
+	await ensureDbSchema();
+	const linked = await getDb()
+		.select({ id: externalAccounts.providerAccountId })
+		.from(externalAccounts)
+		.where(and(eq(externalAccounts.userId, userId), eq(externalAccounts.provider, 'steam')))
+		.get();
+	return linked?.id === steamId;
+}
+
+/** Maps store account ids to the QuickCoop users that linked them, in chunked queries. */
+async function findQcoopUsersByAccount(
+	provider: 'steam' | 'epic',
+	accountIds: string[]
+): Promise<Map<string, { userId: string; username: string }>> {
+	const found = new Map<string, { userId: string; username: string }>();
+	if (accountIds.length === 0) return found;
+	await ensureDbSchema();
+	const db = getDb();
+	for (let i = 0; i < accountIds.length; i += 200) {
+		const matches = await db
+			.select({
+				providerAccountId: externalAccounts.providerAccountId,
+				userId: externalAccounts.userId,
+				username: userTable.name
+			})
+			.from(externalAccounts)
+			.innerJoin(userTable, eq(externalAccounts.userId, userTable.id))
+			.where(
+				and(
+					eq(externalAccounts.provider, provider),
+					inArray(externalAccounts.providerAccountId, accountIds.slice(i, i + 200))
+				)
+			);
+		for (const m of matches) {
+			found.set(m.providerAccountId, { userId: m.userId, username: m.username });
+		}
+	}
+	return found;
+}
+
 function escapeJsString(value: string): string {
 	return JSON.stringify(value).replace(/</g, '\\u003c');
 }
@@ -332,7 +341,6 @@ const PUBLIC_API_PREFIXES = [
 	'/api/trending',
 	'/api/gamepass',
 	'/api/steam/search',
-	'/api/steam/friends',
 	'/api/steam/requirements',
 	'/api/catalog/',
 	'/api/admin/'
@@ -357,8 +365,7 @@ api.use('*', async (c, next) => {
 				c.set('user', {
 					id: session.user.id,
 					email: session.user.email,
-					name: session.user.name,
-					isAnonymous: (session.user as { isAnonymous?: boolean }).isAnonymous ?? false
+					name: session.user.name
 				});
 			}
 		} catch {
@@ -458,26 +465,17 @@ api.get('/me', async (c) => {
 	return c.json({ user: currentUser, accounts, playerSpecs, pendingGuest });
 });
 
-const specsSchema = z.object({
-	os: z.string().min(1),
-	cpuTier: z.number().int().min(1).max(5),
-	gpuTier: z.number().int().min(1).max(5),
-	ramGb: z.number().positive(),
-	vramGb: z.number().nonnegative(),
-	storageGb: z.number().positive()
-});
-
 api.patch('/me/specs', async (c) => {
 	const userId = c.get('userId');
 	if (!userId) return c.json({ saved: false }, 200);
 
-	const parsed = specsSchema.safeParse(await c.req.json().catch(() => null));
-	if (!parsed.success) return c.json({ error: 'Invalid specs payload' }, 400);
+	const specs = sanitizePlayerSpecs(await c.req.json().catch(() => null));
+	if (!specs) return c.json({ error: 'Invalid specs payload' }, 400);
 
 	await ensureDbSchema();
 	await getDb()
 		.update(userTable)
-		.set({ playerSpecsJson: JSON.stringify(parsed.data), updatedAt: new Date() })
+		.set({ playerSpecsJson: JSON.stringify(specs), updatedAt: new Date() })
 		.where(eq(userTable.id, userId));
 
 	return c.json({ saved: true });
@@ -486,6 +484,8 @@ api.patch('/me/specs', async (c) => {
 // ---------------------------------------------------------------------------
 // Steam routes (unified, backed by Turso catalog cache)
 // ---------------------------------------------------------------------------
+api.get('/epic/auth/login', (c) => c.redirect(buildEpicLoginUrl()));
+
 api.get('/steam/login', (c) => {
 	const origin = getPublicOrigin(c);
 	return c.redirect(buildSteamOpenIdUrl(origin));
@@ -671,7 +671,21 @@ api.get('/steam/friends', async (c) => {
 
 	try {
 		const result = await fetchSteamFriends(steamId);
-		return c.json(result);
+		// Only the owner of this Steam account learns which friends are on QuickCoop.
+		const qcoopBySteamId = (await callerOwnsSteamId(c, steamId))
+			? await findQcoopUsersByAccount(
+					'steam',
+					result.friends.map((f) => f.steamId)
+				)
+			: new Map<string, { userId: string; username: string }>();
+		return c.json({
+			...result,
+			friends: result.friends.map((f) => ({
+				...f,
+				qcoopUserId: qcoopBySteamId.get(f.steamId)?.userId ?? null,
+				qcoopUsername: qcoopBySteamId.get(f.steamId)?.username ?? null
+			}))
+		});
 	} catch (err) {
 		console.error('[api/steam/friends] failed:', err);
 		return c.json({ error: 'Failed to load Steam friends' }, 502);
@@ -815,10 +829,7 @@ async function handleEpicSync(c: Context<ApiEnv>) {
 			friendsResult.ok || Boolean(sameGuestAccount && prevGuest?.friendsSynced);
 
 		if (prevSessionId) {
-			await Promise.all([
-				deleteCache(`epic:snapshot:${prevSessionId}`),
-				deleteCache(`epic:ephemeral:${prevSessionId}`)
-			]);
+			await deleteCache(`epic:snapshot:${prevSessionId}`);
 		}
 
 		const sessionId = randomUUID();
@@ -1014,35 +1025,10 @@ api.get('/epic/friends', async (c) => {
 		}
 
 		const friends = caller.friends;
-		const ids = friends.map((f) => f.accountId);
-
-		// Cross-reference QCoop registered Epic users in chunked queries
-		const qcoopByEpicId = new Map<string, { userId: string; username: string }>();
-		if (ids.length > 0) {
-			await ensureDbSchema();
-			const db = getDb();
-			for (let i = 0; i < ids.length; i += 200) {
-				const chunk = ids.slice(i, i + 200);
-				const matches = await db
-					.select({
-						providerAccountId: externalAccounts.providerAccountId,
-						userId: externalAccounts.userId,
-						username: userTable.name
-					})
-					.from(externalAccounts)
-					.innerJoin(userTable, eq(externalAccounts.userId, userTable.id))
-					.where(
-						and(
-							eq(externalAccounts.provider, 'epic'),
-							inArray(externalAccounts.providerAccountId, chunk)
-						)
-					);
-
-				for (const m of matches) {
-					qcoopByEpicId.set(m.providerAccountId, { userId: m.userId, username: m.username });
-				}
-			}
-		}
+		const qcoopByEpicId = await findQcoopUsersByAccount(
+			'epic',
+			friends.map((f) => f.accountId)
+		);
 
 		return c.json({
 			accountId: caller.accountId,
@@ -1099,9 +1085,7 @@ api.get('/epic/friend-library/:userId', async (c) => {
 
 		const rows = await getUserLibraryByProvider(friendUserId, 'epic');
 		const games = rows
-			.filter(
-				(row) => row.kind !== 'dlc' && !row.parentListingId && row.providerMeta?.kind !== 'dlc'
-			)
+			.filter((row) => !isEpicDlc(row))
 			.map((row) => ({
 				appId: hashIdFromString(row.storeGameId),
 				name: row.title
@@ -1194,13 +1178,16 @@ const VALID_CURATE_MISSING = new Set<CurationMissingFilter>([
 	'any'
 ]);
 
-api.get('/admin/curate', async (c) => {
+api.use('/admin/curate', async (c, next) => {
 	const expectedSecret = process.env.CURATION_SECRET?.trim();
 	const providedSecret = c.req.header('x-curation-secret') ?? '';
 	if (!expectedSecret || !safeEqualStrings(providedSecret, expectedSecret)) {
 		return c.json({ error: 'Unauthorized' }, 401);
 	}
+	await next();
+});
 
+api.get('/admin/curate', async (c) => {
 	const rawProvider = c.req.query('provider')?.trim() || 'epic';
 	const provider = VALID_CURATE_PROVIDERS.has(rawProvider) ? rawProvider : 'epic';
 	const rawMissing = c.req.query('missing')?.trim() || 'price';
@@ -1218,49 +1205,36 @@ api.get('/admin/curate', async (c) => {
 });
 
 api.post('/admin/curate', async (c) => {
-	const expectedSecret = process.env.CURATION_SECRET?.trim();
-	const providedSecret = c.req.header('x-curation-secret') ?? '';
-	if (!expectedSecret || !safeEqualStrings(providedSecret, expectedSecret)) {
-		return c.json({ error: 'Unauthorized' }, 401);
-	}
-
 	const parsed = curatePayloadSchema.safeParse(await c.req.json().catch(() => null));
 	if (!parsed.success) {
 		return c.json({ error: 'Invalid curation payload', issues: parsed.error.issues }, 400);
 	}
 
 	const prepared = await mapWithConcurrency(parsed.data.items, 4, async (item) => {
-		let tags = item.tags;
-		let coopModes = item.coopModes;
-		let rating = item.rating;
-		let maxPlayers = item.maxPlayers;
-		let price = item.price;
+		const metadata = {
+			tags: item.tags,
+			coopModes: item.coopModes,
+			rating: item.rating,
+			maxPlayers: item.maxPlayers,
+			price: item.price
+		};
 
-		if (
+		const enriched =
 			item.enrichFromAdapters &&
 			item.title &&
 			(item.provider === 'steam' || item.provider === 'epic')
-		) {
-			const enriched = await enrichGameMetadata(item.title, item.provider);
-			if (enriched) {
-				tags = [...new Set([...(tags ?? []), ...enriched.tags])];
-				coopModes = [...new Set([...(coopModes ?? []), ...enriched.coopModes])];
-				rating = rating ?? enriched.rating;
-				maxPlayers = maxPlayers ?? enriched.maxPlayers;
-				price = price ?? enriched.price;
-			}
+				? await enrichGameMetadata(item.title, item.provider)
+				: null;
+		if (enriched) {
+			mergeEnrichedMetadata(Object.assign(metadata, { tags: metadata.tags ?? [] }), enriched);
 		}
 
 		return {
 			provider: item.provider,
 			storeGameId: item.storeGameId,
-			tags,
-			coopModes,
 			description: item.description,
-			rating,
-			maxPlayers,
 			images: item.images,
-			price
+			...metadata
 		};
 	});
 

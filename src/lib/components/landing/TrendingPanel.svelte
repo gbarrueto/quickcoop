@@ -1,41 +1,17 @@
 <script lang="ts">
-	import { untrack } from 'svelte';
-	import { Gamepad2 } from '@lucide/svelte';
 	import type { TrendingGame } from '$lib/types';
 	import BackgroundGames from '$lib/components/BackgroundGames.svelte';
+	import GameCover from '$lib/components/GameCover.svelte';
+	import { Rotation } from '$lib/rotation.svelte';
 
-	let {
-		games,
-		isLoading = false
-	}: {
-		games: TrendingGame[];
-		isLoading?: boolean;
-	} = $props();
+	let { games }: { games: TrendingGame[] } = $props();
 
-	let activeIndex = $state(0);
-
-	$effect(() => {
-		const count = games.length;
-		if (count === 0) {
-			activeIndex = 0;
-			return;
-		}
-		if (untrack(() => activeIndex) >= count) {
-			activeIndex = 0;
-		}
-		if (count <= 1) return;
-
-		const timer = setInterval(() => {
-			activeIndex = (untrack(() => activeIndex) + 1) % count;
-		}, 5000);
-
-		return () => clearInterval(timer);
-	});
+	const rotation = new Rotation(() => games.length, 5000);
 </script>
 
 <div class="absolute top-0 left-0 h-full w-full">
 	<div class="relative h-full w-full">
-		<BackgroundGames {games} {activeIndex} />
+		<BackgroundGames {games} activeIndex={rotation.index} />
 
 		{#if games.length > 0}
 			<aside
@@ -51,13 +27,6 @@
 						<h2 id="matched-games-title" class="text-base font-semibold">
 							Trending Multiplayer Games
 						</h2>
-						{#if isLoading}
-							<span
-								class="rounded-full bg-primary/15 px-2.5 py-0.5 text-xs font-medium text-primary"
-							>
-								Refreshing...
-							</span>
-						{/if}
 					</div>
 
 					<ul class="space-y-1">
@@ -65,30 +34,19 @@
 							<li>
 								<button
 									type="button"
-									onclick={() => (activeIndex = index)}
+									onclick={() => (rotation.index = index)}
 									class="flex w-full cursor-pointer items-center justify-between rounded-xl p-2 text-left transition-all duration-300 ease-in-out hover:bg-primary {index ===
-									activeIndex
+									rotation.index
 										? '-translate-x-[10%]'
 										: ''}"
-									aria-current={index === activeIndex ? 'true' : 'false'}
+									aria-current={index === rotation.index ? 'true' : 'false'}
 									aria-label={`Slide ${index + 1}: ${game.name}`}
 								>
 									<article class="flex w-full items-center gap-4">
 										<div
 											class="h-12 w-20 shrink-0 overflow-hidden rounded-md border border-border bg-background/60"
 										>
-											{#if game.imageUrl}
-												<img
-													src={game.imageUrl}
-													alt=""
-													class="h-full w-full object-cover"
-													loading="lazy"
-												/>
-											{:else}
-												<div class="flex h-full w-full items-center justify-center text-primary/70">
-													<Gamepad2 class="h-5 w-5" />
-												</div>
-											{/if}
+											<GameCover url={game.imageUrl} alt="" width={80} iconClass="h-5 w-5" />
 										</div>
 										<p class="max-w-44 truncate text-sm font-medium">{game.name}</p>
 									</article>

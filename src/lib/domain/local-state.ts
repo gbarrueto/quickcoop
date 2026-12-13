@@ -1,6 +1,7 @@
 import type { IdentityRef, ImportedGame, Platform, PlayerSystemSpecs } from '../types';
+import { sanitizePlayerSpecs } from './specs';
 
-export const LOCAL_STATE_STORAGE_KEY = 'qcoop:local-state:v2';
+const LOCAL_STATE_STORAGE_KEY = 'qcoop:local-state:v2';
 
 export type MergedFriendGroup = {
 	profileId: string;
@@ -51,31 +52,6 @@ function sanitizeImportedGame(value: unknown): ImportedGame | null {
 		...(imageUrl !== null ? { imageUrl } : {}),
 		...(tags ? { tags } : {})
 	};
-}
-
-function sanitizePlayerSpecs(value: unknown): PlayerSystemSpecs | null {
-	if (!isRecord(value)) return null;
-	const { os, cpuTier, gpuTier, ramGb, vramGb, storageGb } = value;
-	if (
-		typeof os !== 'string' ||
-		typeof cpuTier !== 'number' ||
-		typeof gpuTier !== 'number' ||
-		typeof ramGb !== 'number' ||
-		typeof vramGb !== 'number' ||
-		typeof storageGb !== 'number'
-	) {
-		return null;
-	}
-	if (
-		!Number.isFinite(cpuTier) ||
-		!Number.isFinite(gpuTier) ||
-		!Number.isFinite(ramGb) ||
-		!Number.isFinite(vramGb) ||
-		!Number.isFinite(storageGb)
-	) {
-		return null;
-	}
-	return { os, cpuTier, gpuTier, ramGb, vramGb, storageGb };
 }
 
 function sanitizeIdentity(value: unknown): IdentityRef | null {

@@ -34,8 +34,6 @@ export type GameCard = {
 	coopModes?: string[];
 	/** Real external rating (0-100 or null when unavailable — never fabricated) */
 	rating: number | null;
-	/** Real player count label when known, null otherwise */
-	players: string | null;
 	description?: string | null;
 	price?: GamePrice | null;
 	requirements?: ParsedRequirements | null;
@@ -54,11 +52,7 @@ export type RecommendedGame = {
 };
 
 export type TrendingGame = {
-	appId?: number;
 	name: string;
-	category: string;
-	playersNow: string;
-	trendLabel: string;
 	stores: string[];
 	imageUrl: string;
 };
@@ -75,18 +69,10 @@ export type IdentityRef = {
 	isPrivate?: boolean;
 };
 
-export type ConnectedAccounts = {
-	steamId: string | null;
-	epicAccountId: string | null;
-	hasGamePass: boolean;
-};
-
 export type FriendProfile = {
 	profileId: string;
 	identities: IdentityRef[];
-	connections: ConnectedAccounts;
 	selected: boolean;
-	expanded: boolean;
 };
 
 export type FriendLibrarySnapshot = {
@@ -115,7 +101,6 @@ export type AuthUser = {
 	id: string;
 	name: string;
 	email: string;
-	isAnonymous?: boolean;
 };
 
 export type ImportedGame = {

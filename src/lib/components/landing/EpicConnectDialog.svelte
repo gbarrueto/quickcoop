@@ -2,13 +2,10 @@
 	import { onMount } from 'svelte';
 	import { CircleCheckBig, Info, RefreshCw } from '@lucide/svelte';
 	import Modal from '$lib/components/Modal.svelte';
+	import { PLATFORM_ICONS } from '$lib/platforms';
 	import { apiClient } from '$lib/api-client';
 	import { sessionStore } from '$lib/stores/session.svelte';
-
-	const EPIC_CLIENT_ID = '34a02cf8f4414e29b15921876da36f9a';
-	const EPIC_LOGIN_URL = `https://www.epicgames.com/id/login?redirect_uri=${encodeURIComponent(
-		`https://www.epicgames.com/id/api/redirect?clientId=${EPIC_CLIENT_ID}&responseType=code`
-	)}`;
+	import { openAuthPopup, type AuthPopup } from '$lib/auth-popup';
 
 	let { open = $bindable(false) }: { open: boolean } = $props();
 
@@ -24,8 +21,7 @@
 	let epicError = $state<string | null>(null);
 	let disconnecting = $state(false);
 
-	let popupRef: Window | null = null;
-	let pollTimer: ReturnType<typeof setInterval> | null = null;
+	let popup: AuthPopup | null = null;
 	let codeReceived = false;
 	let flowSeq = 0;
 
@@ -33,26 +29,6 @@
 	let showCodeInput = $derived(
 		inSyncFlow && ((popupClosed && !extensionAvailable) || manualFallback)
 	);
-
-	let formattedLastSynced = $derived.by(() => {
-		const ts = sessionStore.epicLastSyncedAt;
-		if (!ts) return null;
-		try {
-			return new Intl.DateTimeFormat(undefined, {
-				dateStyle: 'medium',
-				timeStyle: 'short'
-			}).format(new Date(ts));
-		} catch {
-			return new Date(ts).toLocaleString();
-		}
-	});
-
-	function clearPoll() {
-		if (pollTimer) {
-			clearInterval(pollTimer);
-			pollTimer = null;
-		}
-	}
 
 	function resetFlow() {
 		flowSeq += 1;
@@ -66,8 +42,7 @@
 		manualFallback = false;
 		authCode = '';
 		codeReceived = false;
-		clearPoll();
-		if (popupRef && !popupRef.closed) popupRef.close();
+		popup?.close();
 	}
 
 	async function submitAuthCode(rawCode: string) {
@@ -121,30 +96,22 @@
 		manualFallback = false;
 		codeReceived = false;
 
-		const popup = window.open(EPIC_LOGIN_URL, 'epic-oauth-popup', 'width=560,height=680');
+		popup?.stop();
+		popup = openAuthPopup('/api/epic/auth/login', 'epic-oauth-popup', () => {
+			if (codeReceived) return;
+			isWaiting = false;
+			if (extensionAvailable) {
+				popupClosed = false;
+				retryNotice =
+					'The popup closed before the code was captured. Try again or enter the authorization code manually.';
+			} else {
+				popupClosed = true;
+			}
+		});
 		if (!popup) {
 			isWaiting = false;
 			epicError = 'Popup blocked. Please allow popups and try again.';
-			return;
 		}
-		popupRef = popup;
-
-		clearPoll();
-		pollTimer = setInterval(() => {
-			if (popupRef?.closed) {
-				clearPoll();
-				if (!codeReceived) {
-					isWaiting = false;
-					if (extensionAvailable) {
-						popupClosed = false;
-						retryNotice =
-							'The popup closed before the code was captured. Try again or enter the authorization code manually.';
-					} else {
-						popupClosed = true;
-					}
-				}
-			}
-		}, 500);
 	}
 
 	function startResync() {
@@ -178,8 +145,7 @@
 		if (data.type === 'epic-auth-code' && data.code) {
 			if (!open || !isWaiting || codeReceived) return;
 			codeReceived = true;
-			clearPoll();
-			if (popupRef && !popupRef.closed) popupRef.close();
+			popup?.close();
 			popupClosed = false;
 			void submitAuthCode(data.code);
 		}
@@ -190,7 +156,7 @@
 		window.postMessage({ type: 'epic-ext-ping' }, window.location.origin);
 		return () => {
 			window.removeEventListener('message', handleMessage);
-			clearPoll();
+			popup?.stop();
 		};
 	});
 </script>
@@ -201,7 +167,7 @@
 			<div class="flex h-14 w-14 items-center justify-center rounded-2xl">
 				<img
 					class="h-10 w-10 rounded-full bg-primary/10 shadow-lg shadow-primary/15"
-					src="/epic-games-svgrepo-com.svg"
+					src={PLATFORM_ICONS.epic.src}
 					alt="Epic Games logo"
 				/>
 			</div>
@@ -225,9 +191,9 @@
 					<span class="font-mono text-xs text-muted-foreground">
 						Account ID: {sessionStore.epicAccountId}
 					</span>
-					{#if formattedLastSynced}
+					{#if sessionStore.epicLastSyncedLabel}
 						<span class="text-xs text-muted-foreground">
-							Last synced: {formattedLastSynced}
+							Last synced: {sessionStore.epicLastSyncedLabel}
 						</span>
 					{/if}
 				</div>
