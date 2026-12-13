@@ -12,8 +12,10 @@ import {
 	getAvailableCategories,
 	hashIdFromString,
 	identityKey,
-	isAccountLinked,
+	hasLocalLinks,
+	isLocalIdentity,
 	mergeProfileIdentities,
+	profileOwner,
 	toLibrarySnapshot,
 	type LibrarySource,
 	type SourceLibrary
@@ -210,8 +212,6 @@ class MatchingStore {
 			(sessionStore.hasGamePass ? 1 : 0)
 	);
 
-	canMergePlatforms = $derived(Boolean(sessionStore.steamId && sessionStore.epicAccountId));
-
 	allUserGames = $derived(
 		dedupeGameCards([
 			...this.steamGames,
@@ -358,39 +358,8 @@ class MatchingStore {
 
 	private rebuildFriends(): void {
 		const incomingFriends = [...this.loadedSteamFriends, ...this.loadedEpicFriends];
-		const incomingKeys = new Set<string>();
-		for (const profile of incomingFriends) {
-			for (const id of profile.identities) {
-				incomingKeys.add(identityKey(id));
-			}
-		}
-
-		const connectedFriendPlatforms = new Set<'steam' | 'epic'>();
-		if (sessionStore.steamId) connectedFriendPlatforms.add('steam');
-		if (sessionStore.epicAccountId) connectedFriendPlatforms.add('epic');
-
-		// Restore persisted cross-platform merged friend groups that match current connected platforms
-		const local = loadLocalState();
-		const restoredGroups: FriendProfile[] = local.mergedFriendGroups
-			.map((group) => ({
-				profileId: group.profileId,
-				identities: group.identities.filter(
-					(id) =>
-						(id.platform === 'steam' || id.platform === 'epic') &&
-						connectedFriendPlatforms.has(id.platform)
-				)
-			}))
-			.filter(
-				(group) =>
-					group.identities.length > 1 &&
-					group.identities.some((id) => incomingKeys.has(identityKey(id)))
-			)
-			.map((group) => ({
-				profileId: group.profileId,
-				identities: group.identities,
-				connections: deriveConnectionsFromIdentities(group.identities),
-				selected: false
-			}));
+		// Links made by hand; accounts that are no longer loaded are skipped when combining.
+		const restoredGroups = loadLocalState().mergedFriendGroups;
 
 		// Preserve selection state across progressive provider arrivals and reloads
 		const previouslySelectedProfiles = new Set<string>();
@@ -914,69 +883,79 @@ class MatchingStore {
 		});
 	}
 
-	mergeFriends(sourceProfileId: string, targetProfileId: string): boolean {
-		const source = this.friends.find((f) => f.profileId === sourceProfileId);
-		const target = this.friends.find((f) => f.profileId === targetProfileId);
-		if (!source || !target) return false;
+	/** Links the accounts of the source friends to the target friend, so they count as one player. */
+	linkAccounts(targetProfileId: string, sourceProfileIds: string[]): boolean {
+		let target = this.friends.find((f) => f.profileId === targetProfileId);
+		if (!target) return false;
 
-		if (!this.canMergePlatforms) {
-			this.mergeNotice = 'Connect both Steam and Epic Games to link friend accounts.';
-			return false;
+		const linkedIds = new Set<string>();
+		for (const sourceId of sourceProfileIds) {
+			const source = this.friends.find((f) => f.profileId === sourceId);
+			if (!source) continue;
+			const check = canMergeProfiles(source, target);
+			if (!check.ok) {
+				this.mergeNotice = check.reason;
+				return false;
+			}
+			const identities = mergeProfileIdentities(source, target);
+			target = {
+				// A QuickCoop friend keeps its id so its accounts stay recognizable.
+				profileId:
+					profileOwner(source) && !profileOwner(target) ? source.profileId : target.profileId,
+				identities,
+				connections: deriveConnectionsFromIdentities(
+					identities,
+					source.connections.hasGamePass || target.connections.hasGamePass
+				),
+				selected: source.selected || target.selected
+			};
+			linkedIds.add(sourceId);
 		}
+		if (linkedIds.size === 0) return false;
 
-		const check = canMergeProfiles(source, target, 2);
-		if (!check.ok) {
-			this.mergeNotice = check.reason;
-			return false;
+		const merged = target;
+		const next: FriendProfile[] = [];
+		for (const profile of this.friends) {
+			if (profile.profileId === targetProfileId) next.push(merged);
+			else if (!linkedIds.has(profile.profileId)) next.push(profile);
 		}
-
-		const mergedIdentities = mergeProfileIdentities(source, target);
-		const mergedProfile: FriendProfile = {
-			profileId: target.profileId,
-			identities: mergedIdentities,
-			connections: deriveConnectionsFromIdentities(
-				mergedIdentities,
-				source.connections.hasGamePass || target.connections.hasGamePass
-			),
-			selected: source.selected || target.selected
-		};
-
-		this.friends = this.friends
-			.filter((profile) => profile.profileId !== sourceProfileId)
-			.map((profile) => (profile.profileId === targetProfileId ? mergedProfile : profile));
-
+		this.friends = next;
 		this.persistMergedGroups();
-		this.mergeNotice = `Linked ${getProfileDisplayName(source)} with ${getProfileDisplayName(target)}.`;
+		this.mergeNotice = `Linked ${linkedIds.size} ${linkedIds.size === 1 ? 'account' : 'accounts'} to ${getProfileDisplayName(merged)}.`;
 
-		if (mergedProfile.selected) {
-			void this.ensureFriendLibrariesLoaded(mergedProfile);
-		}
+		if (merged.selected) void this.ensureFriendLibrariesLoaded(merged);
 		return true;
 	}
 
-	unmergeFriend(profileId: string): void {
+	/** Splits one account the player linked by hand back into its own friend. */
+	unlinkAccount(profileId: string, accountKey: string): void {
 		const target = this.friends.find((f) => f.profileId === profileId);
-		if (!target || target.identities.length <= 1 || isAccountLinked(target)) return;
+		const account = target?.identities.find((id) => identityKey(id) === accountKey);
+		if (!target || !account || target.identities.length <= 1) return;
+		if (!isLocalIdentity(target, account)) return;
 
-		const splitProfiles: FriendProfile[] = target.identities.map((id) => ({
-			profileId: `${id.platform}:${id.accountId}`,
-			identities: [{ ...id }],
-			connections: deriveConnectionsFromIdentities([id]),
+		const remaining = target.identities.filter((id) => identityKey(id) !== accountKey);
+		const kept: FriendProfile = {
+			...target,
+			profileId:
+				target.profileId === `${account.platform}:${account.accountId}`
+					? `${remaining[0].platform}:${remaining[0].accountId}`
+					: target.profileId,
+			identities: remaining,
+			connections: deriveConnectionsFromIdentities(remaining, target.connections.hasGamePass)
+		};
+		const split: FriendProfile = {
+			profileId: `${account.platform}:${account.accountId}`,
+			identities: [account],
+			connections: deriveConnectionsFromIdentities([account]),
 			selected: false
-		}));
+		};
 
-		const next: FriendProfile[] = [];
-		for (const profile of this.friends) {
-			if (profile.profileId === profileId) {
-				next.push(...splitProfiles);
-			} else {
-				next.push(profile);
-			}
-		}
-
-		this.friends = next;
+		this.friends = this.friends.flatMap((profile) =>
+			profile.profileId === profileId ? [kept, split] : [profile]
+		);
 		this.persistMergedGroups();
-		this.mergeNotice = `Unlinked ${getProfileDisplayName(target)}'s accounts.`;
+		this.mergeNotice = `Unlinked ${account.displayName} from ${getProfileDisplayName(kept)}.`;
 	}
 
 	clearMergeNotice(): void {
@@ -986,7 +965,7 @@ class MatchingStore {
 	private persistMergedGroups(): void {
 		// Account links are rebuilt from QuickCoop accounts on every load; only manual links are kept.
 		const mergedFriendGroups: MergedFriendGroup[] = this.friends
-			.filter((profile) => profile.identities.length > 1 && !isAccountLinked(profile))
+			.filter((profile) => hasLocalLinks(profile))
 			.map((profile) => ({
 				profileId: profile.profileId,
 				identities: profile.identities

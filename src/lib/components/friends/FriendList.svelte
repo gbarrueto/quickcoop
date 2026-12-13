@@ -1,14 +1,14 @@
 <script lang="ts">
-	import { Link2, Loader2, Lock, Search, Unlink, UserPlus, Users, X } from '@lucide/svelte';
+	import { Link2, Loader2, Lock, Search, UserPlus, Users, X } from '@lucide/svelte';
 	import FriendAvatar from '$lib/components/friends/FriendAvatar.svelte';
 	import LinkAccountDialog from '$lib/components/friends/LinkAccountDialog.svelte';
 	import { PLATFORM_ICONS } from '$lib/components/lobby/PartyCarousel.svelte';
-	import { identityKey, isAccountLinked } from '$lib/domain/matching';
+	import { identityKey } from '$lib/domain/matching';
 	import { getProfileDisplayName, matchingStore } from '$lib/stores/matching.svelte';
 	import type { FriendProfile } from '$lib/types';
 
 	let searchQuery = $state('');
-	let linking = $state<FriendProfile | null>(null);
+	let linkingKey = $state<string | null>(null);
 
 	let filteredFriends = $derived.by(() => {
 		const q = searchQuery.trim().toLowerCase();
@@ -34,23 +34,6 @@
 		return profile.identities.some((id) => Boolean(matchingStore.loadingFriendIds[identityKey(id)]));
 	}
 
-	/** Stores that still have friends with a single account, i.e. something to link to. */
-	let linkablePlatforms = $derived(
-		new Set(
-			matchingStore.friends
-				.filter((profile) => profile.identities.length === 1)
-				.map((profile) => profile.identities[0].platform)
-		)
-	);
-
-	/** A friend with one store account can be linked to a friend's account on the other store. */
-	function canLink(profile: FriendProfile): boolean {
-		const [only] = profile.identities;
-		if (!matchingStore.canMergePlatforms || profile.identities.length !== 1) return false;
-		if (only.platform === 'steam') return linkablePlatforms.has('epic');
-		if (only.platform === 'epic') return linkablePlatforms.has('steam');
-		return false;
-	}
 </script>
 
 <div class="flex min-h-0 flex-1 flex-col gap-3">
@@ -106,7 +89,6 @@
 				{@const name = getProfileDisplayName(profile)}
 				{@const state = friendState(profile)}
 				{@const qcoopUsername = profile.identities.find((id) => id.qcoopUsername)?.qcoopUsername}
-				{@const manuallyLinked = profile.identities.length > 1 && !isAccountLinked(profile)}
 				<div
 					class="flex items-center gap-3 rounded-2xl py-2 pr-1.5 pl-2 transition-colors hover:bg-foreground/5"
 				>
@@ -142,25 +124,15 @@
 							</span>
 						{/if}
 					</div>
-					{#if canLink(profile)}
+					{#if matchingStore.friends.length > 1}
 						<button
 							type="button"
-							onclick={() => (linking = profile)}
-							aria-label={`Link ${name}'s ${profile.identities[0].platform === 'steam' ? 'Epic Games' : 'Steam'} account`}
-							title="Link account"
+							onclick={() => (linkingKey = identityKey(profile.identities[0]))}
+							aria-label={`Link accounts for ${name}`}
+							title="Link accounts"
 							class="icon-btn"
 						>
 							<Link2 class="h-4 w-4" />
-						</button>
-					{:else if manuallyLinked}
-						<button
-							type="button"
-							onclick={() => matchingStore.unmergeFriend(profile.profileId)}
-							aria-label={`Unlink ${name}'s accounts`}
-							title="Unlink accounts"
-							class="icon-btn"
-						>
-							<Unlink class="h-4 w-4" />
 						</button>
 					{/if}
 					<button
@@ -184,7 +156,7 @@
 	</div>
 </div>
 
-<LinkAccountDialog bind:profile={linking} />
+<LinkAccountDialog bind:accountKey={linkingKey} />
 
 <style>
 	.friend-list {

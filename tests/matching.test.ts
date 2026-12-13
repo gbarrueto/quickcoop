@@ -5,7 +5,8 @@ import {
 	dedupeGameCards,
 	filterGamesByCategories,
 	filterSharedGames,
-	isAccountLinked,
+	hasLocalLinks,
+	isLocalIdentity,
 	isSimilarName,
 	mergeProfileIdentities,
 	toLibrarySnapshot
@@ -44,6 +45,10 @@ function makeProfile(overrides: Partial<FriendProfile> = {}): FriendProfile {
 		selected: false,
 		...overrides
 	};
+}
+
+function onQcoop(profile: FriendProfile, qcoopUserId: string): FriendProfile {
+	return { ...profile, identities: profile.identities.map((id) => ({ ...id, qcoopUserId })) };
 }
 
 describe('matching domain logic', () => {
@@ -193,25 +198,32 @@ describe('matching domain logic', () => {
 			connections: { steamId: null, epicAccountId: 'epic-acc-1', hasGamePass: false }
 		});
 
-		it('rejects merging profiles with conflicting accounts on the same platform', () => {
-			const otherSteam = makeProfile({
-				profileId: 'steam-bob',
-				identities: [{ platform: 'steam', accountId: '76561198000000099', displayName: 'Bob' }]
+		it('links two Steam accounts of the same person', () => {
+			const secondSteam = makeProfile({
+				profileId: 'steam-alice-alt',
+				identities: [{ platform: 'steam', accountId: '76561198000000099', displayName: 'AliceAlt' }]
 			});
-			const result = canMergeProfiles(otherSteam, steamFriend, 2);
-			expect(result.ok).toBe(false);
+			expect(canMergeProfiles(secondSteam, steamFriend)).toEqual({ ok: true });
+			expect(mergeProfileIdentities(secondSteam, steamFriend)).toHaveLength(2);
 		});
 
-		it('merges complementary Steam + Epic identities while preserving QCoop metadata', () => {
-			expect(canMergeProfiles(epicFriend, steamFriend, 2)).toEqual({ ok: true });
-
-			const mergedIds = mergeProfileIdentities(epicFriend, steamFriend);
-			expect(mergedIds).toHaveLength(2);
-			expect(mergedIds.find((i) => i.platform === 'epic')).toMatchObject({
-				accountId: 'epic-acc-1',
-				qcoopUserId: 'user-42',
-				qcoopUsername: 'alice_q'
+		it('never links two different QuickCoop users into one friend', () => {
+			const alice = {
+				...epicFriend,
+				identities: [{ ...epicFriend.identities[0], qcoopUserId: 'user-42' }]
+			};
+			const bob = makeProfile({
+				profileId: 'steam-bob',
+				identities: [
+					{
+						platform: 'steam',
+						accountId: '76561198000000077',
+						displayName: 'Bob',
+						qcoopUserId: 'user-7'
+					}
+				]
 			});
+			expect(canMergeProfiles(bob, alice).ok).toBe(false);
 		});
 
 		it('suggests store names that differ only in punctuation or a lookalike letter', () => {
@@ -221,57 +233,52 @@ describe('matching domain logic', () => {
 		});
 
 		describe('combineFriendProfiles', () => {
-			const onQcoop = (profile: FriendProfile, qcoopUserId: string): FriendProfile => ({
-				...profile,
-				identities: profile.identities.map((id) => ({ ...id, qcoopUserId }))
+			const epicBob = makeProfile({
+				profileId: 'epic:epic-bob',
+				identities: [{ platform: 'epic', accountId: 'epic-bob', displayName: 'Bob' }],
+				connections: { steamId: null, epicAccountId: 'epic-bob', hasGamePass: false }
 			});
 
-			it('shows the Steam and Epic accounts of one QuickCoop user as one friend that cannot be split', () => {
+			it('shows the Steam and Epic accounts of one QuickCoop user as one friend with fixed accounts', () => {
 				const friends = combineFriendProfiles(
 					[],
 					[onQcoop(steamFriend, 'user-42'), onQcoop(epicFriend, 'user-42')]
 				);
 
 				expect(friends).toHaveLength(1);
-				expect(friends[0].identities.map((id) => id.platform).sort()).toEqual(['epic', 'steam']);
-				expect(isAccountLinked(friends[0])).toBe(true);
+				expect(friends[0].identities.map((id) => id.platform).toSorted()).toEqual([
+					'epic',
+					'steam'
+				]);
+				expect(hasLocalLinks(friends[0])).toBe(false);
 			});
 
-			it('drops a manual link that conflicts with a QuickCoop account link', () => {
-				const otherEpic = makeProfile({
-					profileId: 'epic-bob',
-					identities: [{ platform: 'epic', accountId: 'epic-bob', displayName: 'Bob' }],
-					connections: { steamId: null, epicAccountId: 'epic-bob', hasGamePass: false }
-				});
-				const staleManualLink = makeProfile({
-					profileId: 'steam-alice',
-					identities: [...steamFriend.identities, ...otherEpic.identities]
-				});
+			it('adds an account linked by hand to a QuickCoop friend as a removable account', () => {
+				const manualLink = { identities: [...steamFriend.identities, ...epicBob.identities] };
 
 				const friends = combineFriendProfiles(
-					[staleManualLink],
-					[onQcoop(steamFriend, 'user-42'), onQcoop(epicFriend, 'user-42'), otherEpic]
+					[manualLink],
+					[onQcoop(steamFriend, 'user-42'), onQcoop(epicFriend, 'user-42'), epicBob]
 				);
 
-				expect(friends).toHaveLength(2);
-				const bob = friends.find((f) => f.identities.some((id) => id.accountId === 'epic-bob'));
-				expect(bob?.identities).toHaveLength(1);
+				expect(friends).toHaveLength(1);
+				const bobAccount = friends[0].identities.find((id) => id.accountId === 'epic-bob')!;
+				const aliceSteam = friends[0].identities.find((id) => id.platform === 'steam')!;
+				expect(isLocalIdentity(friends[0], bobAccount)).toBe(true);
+				expect(isLocalIdentity(friends[0], aliceSteam)).toBe(false);
 			});
 
-			it('keeps a manual link between friends who are not on QuickCoop', () => {
-				const manualLink = makeProfile({
-					profileId: 'steam-alice',
-					identities: [...steamFriend.identities, ...epicFriend.identities].map((id) => ({
-						...id,
-						qcoopUserId: null
-					}))
+			it('keeps a manual link between friends who are not on QuickCoop, in list order', () => {
+				const manualLink = { identities: [...steamFriend.identities, ...epicBob.identities] };
+				const carol = makeProfile({
+					profileId: 'steam:carol',
+					identities: [{ platform: 'steam', accountId: '76561198000000055', displayName: 'Carol' }]
 				});
-				const plainEpic = { ...epicFriend, identities: manualLink.identities.slice(1) };
 
-				const friends = combineFriendProfiles([manualLink], [steamFriend, plainEpic]);
+				const friends = combineFriendProfiles([manualLink], [carol, steamFriend, epicBob]);
 
-				expect(friends).toHaveLength(1);
-				expect(isAccountLinked(friends[0])).toBe(false);
+				expect(friends.map((f) => f.identities.length)).toEqual([1, 2]);
+				expect(hasLocalLinks(friends[1])).toBe(true);
 			});
 		});
 	});
