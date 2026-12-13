@@ -264,10 +264,7 @@ async function readGuestEpicSnapshot(
 async function clearGuestEpicSnapshot(c: Context<ApiEnv>): Promise<void> {
 	const sessionId = getCookie(c, EPIC_SESSION_COOKIE);
 	if (!sessionId) return;
-	await Promise.all([
-		deleteCache(`epic:snapshot:${sessionId}`),
-		deleteCache(`epic:ephemeral:${sessionId}`)
-	]);
+	await deleteCache(`epic:snapshot:${sessionId}`);
 	deleteCookie(c, EPIC_SESSION_COOKIE, { path: '/' });
 }
 
@@ -872,10 +869,7 @@ async function handleEpicSync(c: Context<ApiEnv>) {
 			friendsResult.ok || Boolean(sameGuestAccount && prevGuest?.friendsSynced);
 
 		if (prevSessionId) {
-			await Promise.all([
-				deleteCache(`epic:snapshot:${prevSessionId}`),
-				deleteCache(`epic:ephemeral:${prevSessionId}`)
-			]);
+			await deleteCache(`epic:snapshot:${prevSessionId}`);
 		}
 
 		const sessionId = randomUUID();

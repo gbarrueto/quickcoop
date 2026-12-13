@@ -206,12 +206,6 @@ class MatchingStore {
 		})
 	);
 
-	connectedPlatformCount = $derived(
-		(sessionStore.steamId ? 1 : 0) +
-			(sessionStore.epicAccountId ? 1 : 0) +
-			(sessionStore.hasGamePass ? 1 : 0)
-	);
-
 	allUserGames = $derived(
 		dedupeGameCards([
 			...this.steamGames,
