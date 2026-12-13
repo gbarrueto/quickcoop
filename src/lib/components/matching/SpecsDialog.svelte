@@ -67,12 +67,7 @@
 
 	function handleSave(event: SubmitEvent) {
 		event.preventDefault();
-		const matchingTier = PRESET_CARDS.find((preset) => matchesPreset(preset.id))?.id;
-		if (matchingTier) {
-			matchingStore.applyHardwarePreset(matchingTier, participantId);
-		} else {
-			matchingStore.updateParticipantSpecs(participantId, draft);
-		}
+		matchingStore.updateParticipantSpecs(participantId, draft);
 		open = false;
 	}
 </script>

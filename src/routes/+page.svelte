@@ -24,7 +24,6 @@
 	}));
 
 	let trendingGames = $derived(trendingQuery.data?.games ?? []);
-	let isTrendingLoading = $derived(trendingQuery.isPending && !trendingQuery.data);
 
 	// Returning players with connected libraries skip onboarding; checked once so connecting
 	// an account from this page doesn't yank the user away mid-dialog.
@@ -162,7 +161,7 @@
 				</div>
 			</div>
 
-			<TrendingPanel games={trendingGames} isLoading={isTrendingLoading} />
+			<TrendingPanel games={trendingGames} />
 		</section>
 	</main>
 

@@ -4,13 +4,7 @@
 	import type { TrendingGame } from '$lib/types';
 	import BackgroundGames from '$lib/components/BackgroundGames.svelte';
 
-	let {
-		games,
-		isLoading = false
-	}: {
-		games: TrendingGame[];
-		isLoading?: boolean;
-	} = $props();
+	let { games }: { games: TrendingGame[] } = $props();
 
 	let activeIndex = $state(0);
 
@@ -51,13 +45,6 @@
 						<h2 id="matched-games-title" class="text-base font-semibold">
 							Trending Multiplayer Games
 						</h2>
-						{#if isLoading}
-							<span
-								class="rounded-full bg-primary/15 px-2.5 py-0.5 text-xs font-medium text-primary"
-							>
-								Refreshing...
-							</span>
-						{/if}
 					</div>
 
 					<ul class="space-y-1">

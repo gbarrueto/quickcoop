@@ -70,7 +70,7 @@
 		<p class="px-1 text-xs text-amber-200">Update your Epic games to load your Epic friends.</p>
 	{/if}
 
-	<div class="friend-list -mx-2 flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto px-2">
+	<div class="-mx-2 flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto px-2">
 		{#if matchingStore.loadingFriends}
 			<div class="flex items-center justify-center gap-2 py-10 text-sm text-muted-foreground">
 				<Loader2 class="h-4 w-4 animate-spin motion-reduce:animate-none" />Loading friends
@@ -151,10 +151,6 @@
 <LinkAccountDialog bind:accountKey={linkingKey} />
 
 <style>
-	.friend-list {
-		scrollbar-width: thin;
-	}
-
 	.icon-btn {
 		display: flex;
 		height: 2.25rem;

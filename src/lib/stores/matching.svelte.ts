@@ -736,8 +736,7 @@ class MatchingStore {
 		await Promise.all(tasks);
 	}
 
-	async loadCatalogRecommendations(tagsArg?: string[]): Promise<void> {
-		const tags = tagsArg ?? getTopPlayedTags(this.allUserGames, 6);
+	async loadCatalogRecommendations(tags: string[]): Promise<void> {
 		this.loadingRecommendations = true;
 		try {
 			const res = await queryClient.fetchQuery({
