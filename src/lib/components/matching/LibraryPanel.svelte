@@ -60,12 +60,49 @@
 	let listWidth = $state(0);
 	let rowHeight = $state(280);
 
+	// Covers are decoded only once the scroll slows down: a fast flick through a big library
+	// would otherwise decode and upload every cover it passes. Rows mounted meanwhile show a
+	// skeleton, and a row that leaves the screen loses its cover again.
+	const FAST_SCROLL_PX_PER_S = 2500;
+	const SETTLE_MS = 150;
+	let fastScroll = $state(false);
+	let lastOffset = 0;
+	let lastTime = 0;
+	let settleTimer: ReturnType<typeof setTimeout> | undefined;
+	const rowsWithCovers = new SvelteSet<number>();
+
+	function trackScrollSpeed(offset: number) {
+		const now = performance.now();
+		const speed = (Math.abs(offset - lastOffset) / Math.max(now - lastTime, 1)) * 1000;
+		lastOffset = offset;
+		lastTime = now;
+		clearTimeout(settleTimer);
+		if (speed > FAST_SCROLL_PX_PER_S) {
+			fastScroll = true;
+			settleTimer = setTimeout(() => (fastScroll = false), SETTLE_MS);
+		} else {
+			fastScroll = false;
+		}
+	}
+
 	const virtualizer = createVirtualizer<HTMLDivElement, HTMLDivElement>({
 		count: 0,
 		getScrollElement: () => scrollEl,
 		estimateSize: () => rowHeight,
-		overscan: 3
+		overscan: 3,
+		onChange: (instance) => trackScrollSpeed(instance.scrollOffset ?? 0)
 	});
+
+	$effect(() => {
+		const mounted = new Set($virtualizer.getVirtualItems().map((row) => row.index));
+		const showCovers = !fastScroll;
+		untrack(() => {
+			for (const index of rowsWithCovers) if (!mounted.has(index)) rowsWithCovers.delete(index);
+			if (showCovers) for (const index of mounted) rowsWithCovers.add(index);
+		});
+	});
+
+	$effect(() => () => clearTimeout(settleTimer));
 
 	$effect(() => {
 		const options = {
@@ -342,6 +379,7 @@
 				style:height="{$virtualizer.getTotalSize()}px"
 			>
 				{#each $virtualizer.getVirtualItems() as row (row.key)}
+					{@const showCover = rowsWithCovers.has(row.index)}
 					<div
 						data-index={row.index}
 						class="absolute top-0 left-0 grid w-full gap-3 pb-3"
@@ -358,7 +396,12 @@
 						class="group flex flex-col overflow-hidden rounded-xl border border-border/70 bg-background/55 text-left transition-colors [contain:layout_paint_style] hover:border-primary/70 hover:bg-background/80 focus-visible:outline-2 focus-visible:outline-ring"
 					>
 						<div class="relative aspect-[16/9] w-full overflow-hidden bg-muted/40">
-							{#if game.imageUrl && !brokenImages.has(imageKey)}
+							{#if game.imageUrl && !showCover}
+								<div
+									aria-hidden="true"
+									class="h-full w-full animate-pulse bg-muted/60 motion-reduce:animate-none"
+								></div>
+							{:else if game.imageUrl && !brokenImages.has(imageKey)}
 								<img
 									src={game.imageUrl}
 									alt={game.name}
