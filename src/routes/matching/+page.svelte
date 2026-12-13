@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
-	import { ArrowLeft, Cpu, Gamepad2, Loader2, Sparkles, User } from '@lucide/svelte';
+	import { ArrowLeft, Gamepad2, Loader2, Sparkles } from '@lucide/svelte';
+	import AppHeader from '$lib/components/AppHeader.svelte';
 	import BackgroundGames from '$lib/components/BackgroundGames.svelte';
 	import CategoryPanel from '$lib/components/matching/CategoryPanel.svelte';
 	import FriendsPanel from '$lib/components/matching/FriendsPanel.svelte';
@@ -142,102 +143,77 @@
 	</aside>
 
 	<!-- Top header -->
-	<header
-		class="relative z-10 flex shrink-0 items-center justify-between gap-3 px-4 py-3 lg:col-start-2 lg:row-start-1 lg:px-0 lg:py-0"
+	<div
+		class="relative z-10 shrink-0 px-4 py-3 lg:col-start-2 lg:row-start-1 lg:flex lg:flex-col lg:justify-center lg:px-0 lg:py-0"
 	>
-		<div class="flex min-w-0 items-center gap-3">
-			<h1 class="truncate text-xl font-bold tracking-tight text-secondary sm:text-2xl">
-				Prepare matching
-			</h1>
-		</div>
-
-		<div class="flex items-center gap-2 sm:gap-3">
-			<button
-				type="button"
-				onclick={() => (specsOpen = true)}
-				class="inline-flex items-center gap-1.5 rounded-lg border border-border/80 bg-card/70 px-3 py-1.5 text-xs font-medium text-foreground backdrop-blur-md transition-colors hover:border-secondary/60 hover:text-secondary sm:text-sm"
-			>
-				<Cpu class="h-3.5 w-3.5 text-secondary" />
-				<span>My specs</span>
-			</button>
-
-			{#if sessionStore.user}
-				<div
-					class="hidden items-center gap-1.5 rounded-full border border-border/80 bg-card/70 px-3 py-1.5 text-xs font-medium text-foreground backdrop-blur-md sm:inline-flex"
-				>
-					<User class="h-3.5 w-3.5 text-primary" />
-					<span class="max-w-32 truncate">{sessionStore.user.name}</span>
-				</div>
-			{/if}
-
-			<a
-				href="/lobby"
-				class="inline-flex items-center gap-1.5 rounded-lg border border-border/80 bg-card/70 px-3 py-1.5 text-xs font-medium text-foreground backdrop-blur-md transition-colors hover:border-primary/60 hover:bg-card sm:text-sm"
-			>
-				<ArrowLeft class="h-3.5 w-3.5" />
-				<span>Back</span>
-			</a>
-		</div>
-	</header>
+		<AppHeader>
+			{#snippet actions()}
+				<button type="button" onclick={() => (specsOpen = true)} class="nav-link">My specs</button>
+			{/snippet}
+		</AppHeader>
+	</div>
 
 	<!-- Center matching area -->
 	<main
-		class="relative z-10 min-h-0 flex-1 overflow-hidden px-4 pb-4 lg:col-start-2 lg:row-start-2 lg:px-0 lg:pb-6"
+		class="relative z-10 flex min-h-0 flex-1 flex-col gap-4 overflow-hidden px-4 pb-4 lg:col-start-2 lg:row-start-2 lg:px-0 lg:pb-6"
 	>
-		{#if !sessionStore.localReady || (!sessionStore.hydrated && !sessionStore.canBeginMatching)}
-			<div
-				class="flex h-full flex-col items-center justify-center gap-3 rounded-2xl border border-border/70 bg-card/55 backdrop-blur-md"
-			>
-				<Loader2 class="h-7 w-7 animate-spin text-primary" />
-				<p class="text-sm text-muted-foreground">Restoring your connected libraries...</p>
-			</div>
-		{:else if !sessionStore.canBeginMatching}
-			<div
-				class="flex h-full flex-col items-center justify-center gap-4 rounded-2xl border border-border/70 bg-card/60 px-6 text-center shadow-xl backdrop-blur-md"
-			>
-				<div class="rounded-full border border-primary/40 bg-primary/15 p-4">
-					<Gamepad2 class="h-9 w-9 text-secondary" />
-				</div>
-				<div class="max-w-md space-y-1.5">
-					<h2 class="text-xl font-bold text-foreground">No game libraries connected yet</h2>
-					<p class="text-sm text-muted-foreground">
-						Connect your Steam or Epic Games account, enable Xbox Game Pass, or import a game list
-						to browse shared games and match with friends.
-					</p>
-				</div>
-				<a
-					href="/"
-					class="inline-flex items-center gap-2 rounded-xl bg-primary px-5 py-2.5 text-sm font-semibold text-foreground shadow-md transition-colors hover:bg-primary/85"
+		<h1 class="text-2xl font-bold tracking-tight">Prepare matching</h1>
+		<div class="min-h-0 flex-1">
+			{#if !sessionStore.localReady || (!sessionStore.hydrated && !sessionStore.canBeginMatching)}
+				<div
+					class="flex h-full flex-col items-center justify-center gap-3 rounded-2xl border border-border/70 bg-card/55 backdrop-blur-md"
 				>
-					<ArrowLeft class="h-4 w-4" />
-					Go back and connect a platform
-				</a>
-			</div>
-		{:else}
-			<div class="relative h-full w-full overflow-hidden rounded-2xl">
-				<LibraryPanel
-					{recommendationsOpen}
-					{categoriesOpen}
-					{friendsOpen}
-					onOpenRecommendations={() => (recommendationsOpen = true)}
-					onToggleCategories={handleToggleCategories}
-					onToggleFriends={handleToggleFriends}
-					onSelectGame={(game) => (selectedGame = game)}
-				/>
+					<Loader2 class="h-7 w-7 animate-spin text-primary" />
+					<p class="text-sm text-muted-foreground">Restoring your connected libraries...</p>
+				</div>
+			{:else if !sessionStore.canBeginMatching}
+				<div
+					class="flex h-full flex-col items-center justify-center gap-4 rounded-2xl border border-border/70 bg-card/60 px-6 text-center shadow-xl backdrop-blur-md"
+				>
+					<div class="rounded-full border border-primary/40 bg-primary/15 p-4">
+						<Gamepad2 class="h-9 w-9 text-secondary" />
+					</div>
+					<div class="max-w-md space-y-1.5">
+						<h2 class="text-xl font-bold text-foreground">No game libraries connected yet</h2>
+						<p class="text-sm text-muted-foreground">
+							Connect your Steam or Epic Games account, enable Xbox Game Pass, or import a game list
+							to browse shared games and match with friends.
+						</p>
+					</div>
+					<a
+						href="/"
+						class="inline-flex items-center gap-2 rounded-xl bg-primary px-5 py-2.5 text-sm font-semibold text-foreground shadow-md transition-colors hover:bg-primary/85"
+					>
+						<ArrowLeft class="h-4 w-4" />
+						Go back and connect a platform
+					</a>
+				</div>
+			{:else}
+				<div class="relative h-full w-full overflow-hidden rounded-2xl">
+					<LibraryPanel
+						{recommendationsOpen}
+						{categoriesOpen}
+						{friendsOpen}
+						onOpenRecommendations={() => (recommendationsOpen = true)}
+						onToggleCategories={handleToggleCategories}
+						onToggleFriends={handleToggleFriends}
+						onSelectGame={(game) => (selectedGame = game)}
+					/>
 
-				{#if anyDrawerOpen}
-					<button
-						type="button"
-						aria-label="Close open panel"
-						onclick={closeDrawers}
-						class="absolute inset-0 z-20 rounded-2xl bg-black/45 backdrop-blur-[1px] transition-opacity"
-					></button>
-				{/if}
+					{#if anyDrawerOpen}
+						<button
+							type="button"
+							aria-label="Close open panel"
+							onclick={closeDrawers}
+							class="absolute inset-0 z-20 rounded-2xl bg-black/45 backdrop-blur-[1px] transition-opacity"
+						></button>
+					{/if}
 
-				<CategoryPanel open={categoriesOpen} onClose={() => (categoriesOpen = false)} />
-				<FriendsPanel open={friendsOpen} onClose={() => (friendsOpen = false)} />
-			</div>
-		{/if}
+					<CategoryPanel open={categoriesOpen} onClose={() => (categoriesOpen = false)} />
+					<FriendsPanel open={friendsOpen} onClose={() => (friendsOpen = false)} />
+				</div>
+			{/if}
+		</div>
 	</main>
 </div>
 

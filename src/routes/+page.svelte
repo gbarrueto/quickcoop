@@ -6,15 +6,13 @@
 	import { queryKeys } from '$lib/query-client';
 	import { sessionStore } from '$lib/stores/session.svelte';
 	import BackgroundEffects from '$lib/components/landing/BackgroundEffects.svelte';
-	import SiteHeader from '$lib/components/landing/SiteHeader.svelte';
+	import AppHeader from '$lib/components/AppHeader.svelte';
 	import SiteFooter from '$lib/components/landing/SiteFooter.svelte';
 	import TrendingPanel from '$lib/components/landing/TrendingPanel.svelte';
-	import AuthDialog from '$lib/components/landing/AuthDialog.svelte';
 	import SteamConnectDialog from '$lib/components/landing/SteamConnectDialog.svelte';
 	import EpicConnectDialog from '$lib/components/landing/EpicConnectDialog.svelte';
 	import ImportGamesDialog from '$lib/components/landing/ImportGamesDialog.svelte';
 
-	let authModalOpen = $state(false);
 	let steamModalOpen = $state(false);
 	let epicModalOpen = $state(false);
 	let importModalOpen = $state(false);
@@ -50,11 +48,9 @@
 <div class="min-h-screen overflow-hidden bg-background">
 	<BackgroundEffects />
 
-	<SiteHeader
-		currentUser={sessionStore.user}
-		onLoginClick={() => (authModalOpen = true)}
-		onLogout={() => void sessionStore.logout()}
-	/>
+	<div class="absolute inset-x-0 top-0 z-30 mx-auto max-w-400 px-5 pt-7 sm:px-10 lg:px-14">
+		<AppHeader />
+	</div>
 
 	<main class="relative">
 		<section class="relative h-screen px-6 py-20 lg:px-12 lg:py-32" aria-labelledby="hero-title">
@@ -170,7 +166,6 @@
 		</section>
 	</main>
 
-	<AuthDialog bind:open={authModalOpen} />
 	<SteamConnectDialog bind:open={steamModalOpen} />
 	<EpicConnectDialog bind:open={epicModalOpen} />
 	<ImportGamesDialog bind:open={importModalOpen} />
