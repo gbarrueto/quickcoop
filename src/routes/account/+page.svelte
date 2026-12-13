@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
-	import { ArrowLeft, List } from '@lucide/svelte';
+	import { List, Loader2 } from '@lucide/svelte';
+	import AppHeader from '$lib/components/AppHeader.svelte';
 	import Switch from '$lib/components/Switch.svelte';
 	import AuthDialog from '$lib/components/landing/AuthDialog.svelte';
 	import EpicConnectDialog from '$lib/components/landing/EpicConnectDialog.svelte';
@@ -74,15 +75,12 @@
 	<title>Account · QuickCoop</title>
 </svelte:head>
 
-<div class="app-screen grained min-h-screen px-5 pt-7 pb-16 text-foreground sm:px-10 lg:px-18">
-	<a
-		href="/lobby"
-		class="inline-flex min-h-11 items-center gap-2 text-sm text-foreground/80 hover:text-foreground"
-	>
-		<ArrowLeft class="h-4 w-4" />Back to lobby
-	</a>
+<div class="app-screen grained min-h-screen pt-7 pb-16 text-foreground">
+	<div class="mx-auto max-w-400 px-5 sm:px-10 lg:px-14">
+		<AppHeader />
+	</div>
 
-	<div class="mx-auto mt-10 flex max-w-230 flex-col gap-8">
+	<div class="mx-auto mt-10 flex max-w-250 flex-col gap-8 px-5 sm:px-10">
 		<h1 class="px-1 text-4xl font-bold tracking-tight">Account</h1>
 
 		<div
@@ -95,7 +93,15 @@
 				<p class="text-sm text-muted-foreground">How friends on QuickCoop see you.</p>
 			</div>
 			<div class="flex flex-[999_1_420px] flex-col gap-4">
-				{#if sessionStore.user}
+				{#if !sessionStore.hydrated}
+					<!-- Wait for the session before choosing between the profile form and the sign-in prompt. -->
+					<div class="flex min-h-11 items-center">
+						<Loader2
+							class="h-5 w-5 animate-spin text-muted-foreground motion-reduce:animate-none"
+							aria-label="Loading profile"
+						/>
+					</div>
+				{:else if sessionStore.user}
 					<form
 						class="flex flex-col gap-2"
 						onsubmit={(event) => {

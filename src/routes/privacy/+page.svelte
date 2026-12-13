@@ -1,5 +1,6 @@
 <script lang="ts">
-	import { ArrowLeft, Database, Gamepad2, HardDrive, KeyRound, Trash2 } from '@lucide/svelte';
+	import { Database, HardDrive, KeyRound, Trash2 } from '@lucide/svelte';
+	import AppHeader from '$lib/components/AppHeader.svelte';
 	import BackgroundEffects from '$lib/components/landing/BackgroundEffects.svelte';
 	import SiteFooter from '$lib/components/landing/SiteFooter.svelte';
 </script>
@@ -11,24 +12,9 @@
 <div class="relative min-h-screen bg-background text-foreground">
 	<BackgroundEffects />
 
-	<header class="relative z-10 border-b border-border bg-black/30 backdrop-blur-xs">
-		<div class="mx-auto flex max-w-4xl items-center justify-between px-6 py-4">
-			<a href="/" class="flex items-center gap-2">
-				<div class="flex h-9 w-9 items-center justify-center rounded-lg bg-primary">
-					<Gamepad2 class="h-5 w-5 text-primary-foreground" />
-				</div>
-				<span class="text-lg font-bold tracking-tight">QCoop</span>
-			</a>
-
-			<a
-				href="/"
-				class="inline-flex items-center gap-2 rounded-lg border border-border bg-background/50 px-3.5 py-1.5 text-sm font-medium transition-colors hover:bg-muted"
-			>
-				<ArrowLeft class="h-4 w-4" />
-				Back to Home
-			</a>
-		</div>
-	</header>
+	<div class="relative z-10 mx-auto max-w-400 px-5 pt-7 sm:px-10 lg:px-14">
+		<AppHeader />
+	</div>
 
 	<main class="relative z-10 mx-auto max-w-4xl space-y-8 px-6 py-12">
 		<div class="space-y-3">
