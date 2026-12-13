@@ -9,18 +9,16 @@
 	import { SOURCE_META } from '$lib/platforms';
 	import type { Platform } from '$lib/types';
 	import type { LibrarySource } from '$lib/domain/matching';
-	import {
-		getInitials,
-		getProfileAvatar,
-		getProfileDisplayName,
-		matchingStore
-	} from '$lib/stores/matching.svelte';
+	import { getInitials, getProfileAvatar, getProfileDisplayName } from '$lib/domain/friends';
+	import { friendsStore } from '$lib/stores/friends.svelte';
+	import { libraryStore } from '$lib/stores/library.svelte';
+	import { matchingStore } from '$lib/stores/matching.svelte';
 	import { sessionStore } from '$lib/stores/session.svelte';
 
 	let steamModalOpen = $state(false);
 	let epicModalOpen = $state(false);
 
-	$effect(() => matchingStore.followSession());
+	$effect(() => libraryStore.followSession());
 
 	// Nothing to compare yet: the onboarding page is where accounts get connected.
 	$effect(() => {
@@ -44,10 +42,10 @@
 			avatarUrl: null,
 			platforms: ownPlatforms,
 			counts: matchingStore.partySourceCounts.self ?? {},
-			status: matchingStore.isAnyLibraryLoading ? 'loading' : 'ready',
+			status: libraryStore.isAnyLibraryLoading ? 'loading' : 'ready',
 			removable: false
 		},
-		...matchingStore.selectedProfiles.map<PartyMember>((profile) => {
+		...friendsStore.selectedProfiles.map<PartyMember>((profile) => {
 			return {
 				id: profile.profileId,
 				name: getProfileDisplayName(profile),
@@ -57,20 +55,20 @@
 					.map((id) => id.platform)
 					.filter((platform): platform is Platform => platform === 'steam' || platform === 'epic'),
 				counts: matchingStore.partySourceCounts[profile.profileId] ?? {},
-				status: matchingStore.friendStatuses.get(profile.profileId) ?? 'ready',
+				status: friendsStore.friendStatuses.get(profile.profileId) ?? 'ready',
 				removable: true
 			};
 		})
 	]);
 
 	let comparing = $derived(
-		matchingStore.selectedProfiles.some((profile) => {
-			const status = matchingStore.friendStatuses.get(profile.profileId);
+		friendsStore.selectedProfiles.some((profile) => {
+			const status = friendsStore.friendStatuses.get(profile.profileId);
 			return status !== 'private' && status !== 'unlinked';
 		})
 	);
 	let checking = $derived(
-		matchingStore.isAnyLibraryLoading || matchingStore.isLoadingAnySelectedFriend
+		libraryStore.isAnyLibraryLoading || friendsStore.isLoadingAnySelectedFriend
 	);
 	let sharedCount = $derived(matchingStore.sharedGames.length);
 
@@ -81,7 +79,7 @@
 	);
 
 	function removeMember(id: string) {
-		matchingStore.toggleFriend(id);
+		friendsStore.toggleFriend(id);
 	}
 </script>
 
@@ -156,18 +154,18 @@
 											No games in common
 										{/if}
 									</span>
-									{#if matchingStore.loadError}
+									{#if libraryStore.loadError}
 										<span class="flex flex-wrap items-center gap-x-3 text-[13px] text-amber-200">
-											{matchingStore.loadError}
+											{libraryStore.loadError}
 											<button
 												type="button"
-												onclick={() => void matchingStore.loadAll(true)}
+												onclick={() => void libraryStore.loadAll(true)}
 												class="cursor-pointer font-semibold whitespace-nowrap text-foreground underline-offset-4 hover:underline"
 											>
 												Retry
 											</button>
 										</span>
-									{:else if matchingStore.selectedProfiles.some((profile) => matchingStore.friendStatuses.get(profile.profileId) === 'private')}
+									{:else if friendsStore.selectedProfiles.some((profile) => friendsStore.friendStatuses.get(profile.profileId) === 'private')}
 										<span class="text-[13px] text-muted-foreground">
 											Private profiles aren’t included
 										</span>
@@ -177,10 +175,10 @@
 						</div>
 
 						<div class="flex items-center gap-3">
-							{#if matchingStore.selectedProfiles.length > 0}
+							{#if friendsStore.selectedProfiles.length > 0}
 								<button
 									type="button"
-									onclick={() => matchingStore.clearSelectedFriends()}
+									onclick={() => friendsStore.clearSelectedFriends()}
 									class="h-11 cursor-pointer rounded-full px-5 text-[15px] whitespace-nowrap text-foreground/75 transition-colors hover:bg-foreground/10 hover:text-foreground active:bg-foreground/15"
 								>
 									Remove all

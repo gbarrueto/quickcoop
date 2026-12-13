@@ -2,7 +2,7 @@
 	import type { Snippet } from 'svelte';
 	import { Gamepad2 } from '@lucide/svelte';
 	import AuthDialog from '$lib/components/landing/AuthDialog.svelte';
-	import { getInitials } from '$lib/stores/matching.svelte';
+	import { getInitials } from '$lib/domain/friends';
 	import { sessionStore } from '$lib/stores/session.svelte';
 
 	let { actions }: { actions?: Snippet } = $props();

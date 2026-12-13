@@ -14,6 +14,7 @@ import {
 	mergeProfileIdentities,
 	toLibrarySnapshot
 } from '../src/lib/domain/matching';
+import { linkFriendProfiles, unlinkFriendAccount } from '../src/lib/domain/friends';
 import type { FriendProfile, GameCard } from '../src/lib/types';
 
 function makeGame(overrides: Partial<GameCard> = {}): GameCard {
@@ -255,6 +256,25 @@ describe('matching domain logic', () => {
 			});
 			expect(canMergeProfiles(secondSteam, steamFriend)).toEqual({ ok: true });
 			expect(mergeProfileIdentities(secondSteam, steamFriend)).toHaveLength(2);
+		});
+
+		it('gives the friend left behind a new id when the unlinked account owned the old one', () => {
+			const main = makeProfile({
+				profileId: 'steam:main',
+				identities: [{ platform: 'steam', accountId: 'main', displayName: 'Bob' }]
+			});
+			const alt = makeProfile({
+				profileId: 'steam:alt',
+				identities: [{ platform: 'steam', accountId: 'alt', displayName: 'BobAlt' }]
+			});
+			const linked = linkFriendProfiles([main, alt], 'steam:main', ['steam:alt']);
+			if (!linked.ok) throw new Error('link failed');
+
+			const split = unlinkFriendAccount(linked.friends, 'steam:main', 'steam:main');
+			const ids = split?.friends.map((friend) => friend.profileId);
+			expect(ids).toHaveLength(2);
+			expect(new Set(ids).size).toBe(2);
+			expect(split?.kept.identities.map((id) => id.accountId)).toEqual(['alt']);
 		});
 
 		it('never links two different QuickCoop users into one friend', () => {

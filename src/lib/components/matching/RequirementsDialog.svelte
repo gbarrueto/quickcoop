@@ -21,7 +21,9 @@
 		inferCpuTier,
 		inferGpuTier
 	} from '$lib/domain/specs';
-	import { getProfileDisplayName, matchingStore } from '$lib/stores/matching.svelte';
+	import { getProfileDisplayName } from '$lib/domain/friends';
+	import { friendsStore } from '$lib/stores/friends.svelte';
+	import { requirementsStore } from '$lib/stores/requirements.svelte';
 	import type { GameCard, PlayerSystemSpecs, RequirementsParticipant } from '$lib/types';
 
 	let {
@@ -44,7 +46,7 @@
 			editingParticipantId = null;
 			untrack(() => {
 				if (game) {
-					void matchingStore.loadRequirements(game);
+					void requirementsStore.loadRequirements(game);
 				}
 			});
 		}
@@ -54,16 +56,16 @@
 		game ? [...new Set([...game.tags, ...(game.coopModes ?? [])])].slice(0, 6) : []
 	);
 
-	let requirements = $derived(game ? matchingStore.getCachedRequirements(game) : null);
+	let requirements = $derived(game ? requirementsStore.getCachedRequirements(game) : null);
 	let isLoadingRequirements = $derived(
-		Boolean(game && matchingStore.loadingRequirementsFor === game.storeGameId)
+		Boolean(game && requirementsStore.loadingRequirementsFor === game.storeGameId)
 	);
 	let formattedPrice = $derived(game ? formatGamePrice(game.price) : null);
 	let dlcCount = $derived(game?.dlcs?.length ?? 0);
 
 	let participants = $derived.by<RequirementsParticipant[]>(() => [
 		{ id: 'self', name: 'You' },
-		...matchingStore.selectedProfiles.map((profile) => ({
+		...friendsStore.selectedProfiles.map((profile) => ({
 			id: profile.profileId,
 			name: getProfileDisplayName(profile)
 		}))
@@ -173,12 +175,12 @@
 							<Loader2 class="h-4 w-4 animate-spin text-primary" />
 							<span>Loading PC requirements...</span>
 						</div>
-					{:else if matchingStore.requirementsError}
+					{:else if requirementsStore.requirementsError}
 						<div
 							class="flex items-center gap-2 rounded-xl border border-amber-400/35 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-200"
 						>
 							<AlertTriangle class="h-4 w-4 shrink-0" />
-							<span>{matchingStore.requirementsError}</span>
+							<span>{requirementsStore.requirementsError}</span>
 						</div>
 					{:else if requirements && hasStructuredSpecs}
 						{@const cpuTierReq = inferCpuTier(requirements.processor)}
@@ -259,7 +261,7 @@
 
 					<div class="space-y-2.5">
 						{#each participants as participant (participant.id)}
-							{@const specs = matchingStore.getSpecs(participant.id)}
+							{@const specs = requirementsStore.getSpecs(participant.id)}
 							{@const evaluation = requirements
 								? evaluateParticipantCompatibility(specs, requirements)
 								: null}
@@ -328,7 +330,7 @@
 										<SpecsFields
 											compact
 											{specs}
-											onChange={(next) => matchingStore.updateParticipantSpecs(participant.id, next)}
+											onChange={(next) => requirementsStore.updateParticipantSpecs(participant.id, next)}
 										/>
 									</div>
 								{/if}

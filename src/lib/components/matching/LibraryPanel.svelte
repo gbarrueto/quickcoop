@@ -15,6 +15,8 @@
 	import PlatformBadge from '$lib/components/PlatformBadge.svelte';
 	import GameCover from '$lib/components/GameCover.svelte';
 	import { formatGamePrice } from '$lib/domain/matching';
+	import { friendsStore } from '$lib/stores/friends.svelte';
+	import { libraryStore } from '$lib/stores/library.svelte';
 	import { matchingStore } from '$lib/stores/matching.svelte';
 	import type { GameCard } from '$lib/types';
 
@@ -128,16 +130,16 @@
 		});
 	});
 
-	let selectedFriendsCount = $derived(matchingStore.selectedProfiles.length);
+	let selectedFriendsCount = $derived(friendsStore.selectedProfiles.length);
 	let activeCategoriesCount = $derived(matchingStore.selectedCategories.length);
 
 	let countSubtitle = $derived.by(() => {
-		if (matchingStore.loadingLibraries) {
+		if (libraryStore.loadingLibraries) {
 			return 'Loading your connected libraries...';
 		}
 		const visible = matchingStore.visibleGames.length;
 		const shared = matchingStore.sharedGames.length;
-		const total = matchingStore.allUserGames.length;
+		const total = libraryStore.allUserGames.length;
 
 		if (selectedFriendsCount > 0) {
 			const friendLabel =
@@ -236,8 +238,8 @@
 	</header>
 
 	<div class="flex flex-col gap-2 px-4 pt-3 sm:px-5 empty:hidden">
-		{#if matchingStore.indexingNotice}
-			{@const notice = matchingStore.indexingNotice}
+		{#if libraryStore.indexingNotice}
+			{@const notice = libraryStore.indexingNotice}
 			<div
 				role="status"
 				aria-live="polite"
@@ -261,7 +263,7 @@
 			</div>
 		{/if}
 
-		{#if matchingStore.ownSteamPrivate}
+		{#if libraryStore.ownSteamPrivate}
 			<div
 				class="flex items-start gap-2.5 rounded-xl border border-amber-400/40 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-200"
 			>
@@ -276,17 +278,17 @@
 			</div>
 		{/if}
 
-		{#if matchingStore.loadError}
+		{#if libraryStore.loadError}
 			<div
 				class="flex items-center justify-between gap-2 rounded-xl border border-destructive/40 bg-destructive/15 px-3.5 py-2 text-xs text-red-200"
 			>
 				<div class="flex items-center gap-2">
 					<AlertTriangle class="h-4 w-4 shrink-0" />
-					<span>{matchingStore.loadError}</span>
+					<span>{libraryStore.loadError}</span>
 				</div>
 				<button
 					type="button"
-					onclick={() => matchingStore.loadAll(true)}
+					onclick={() => libraryStore.loadAll(true)}
 					class="inline-flex shrink-0 items-center gap-1 rounded-md border border-red-300/30 bg-red-500/20 px-2 py-1 text-[11px] font-medium hover:bg-red-500/30"
 				>
 					<RefreshCw class="h-3 w-3" />
@@ -295,13 +297,13 @@
 			</div>
 		{/if}
 
-		{#if matchingStore.selectedFriendNotices.length > 0}
+		{#if friendsStore.selectedFriendNotices.length > 0}
 			<div
 				class="flex items-start gap-2.5 rounded-xl border border-sky-400/35 bg-sky-500/10 px-3.5 py-2 text-xs text-sky-100"
 			>
 				<Info class="mt-0.5 h-4 w-4 shrink-0 text-sky-300" />
 				<div class="space-y-0.5">
-					{#each matchingStore.selectedFriendNotices as notice (`${notice.profileId}-${notice.message}`)}
+					{#each friendsStore.selectedFriendNotices as notice (`${notice.profileId}-${notice.message}`)}
 						<p>
 							<span class="font-semibold">{notice.name}:</span>
 							{notice.message}
@@ -313,7 +315,7 @@
 	</div>
 
 	<div bind:this={scrollEl} class="min-h-0 flex-1 overflow-y-auto p-4 sm:p-5">
-		{#if matchingStore.loadingLibraries}
+		{#if libraryStore.loadingLibraries}
 			<div class="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
 				{#each Array.from({ length: 10 }) as _, idx (idx)}
 					<div
@@ -321,7 +323,7 @@
 					></div>
 				{/each}
 			</div>
-		{:else if matchingStore.isLoadingAnySelectedFriend}
+		{:else if friendsStore.isLoadingAnySelectedFriend}
 			<div class="flex h-full min-h-48 flex-col items-center justify-center gap-2 text-muted-foreground">
 				<Loader2 class="h-7 w-7 animate-spin text-primary" />
 				<p class="text-sm font-medium text-foreground">Loading selected friend libraries...</p>
@@ -333,10 +335,10 @@
 					<Gamepad2 class="h-7 w-7 text-muted-foreground" />
 				</div>
 				<div class="max-w-md space-y-1">
-					{#if matchingStore.allUserGames.length === 0}
+					{#if libraryStore.allUserGames.length === 0}
 						<h3 class="text-base font-semibold text-foreground">No games loaded yet</h3>
 						<p class="text-xs text-muted-foreground">
-							{matchingStore.ownSteamPrivate
+							{libraryStore.ownSteamPrivate
 								? 'Your Steam game details are private, so no Steam titles could be retrieved.'
 								: 'No games were returned from your connected accounts yet.'}
 						</p>
@@ -366,7 +368,7 @@
 					{#if selectedFriendsCount > 0}
 						<button
 							type="button"
-							onclick={() => matchingStore.clearSelectedFriends()}
+							onclick={() => friendsStore.clearSelectedFriends()}
 							class="rounded-lg border border-border bg-muted/40 px-3 py-1.5 text-xs font-medium text-foreground hover:bg-muted/70"
 						>
 							Clear selected friends
