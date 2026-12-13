@@ -404,43 +404,29 @@ export async function deleteUserGamesByProvider(userId: string, provider: string
 	});
 }
 
-export async function getUserLibraryByProvider(userId: string, provider?: string) {
+export async function getUserLibraryByProvider(userId: string, provider: string) {
 	await ensureDbSchema();
 	const db = getDb();
 
 	const rows = await db
 		.select({
-			playtimeMinutes: userGames.playtimeMinutes,
-			listing: gameListings,
-			game: games
+			storeGameId: gameListings.storeGameId,
+			title: gameListings.title,
+			parentListingId: gameListings.parentListingId,
+			kind: games.kind,
+			providerMetaJson: gameListings.providerMetaJson
 		})
 		.from(userGames)
 		.innerJoin(gameListings, eq(userGames.listingId, gameListings.id))
 		.innerJoin(games, eq(gameListings.gameId, games.id))
-		.where(
-			provider
-				? and(eq(userGames.userId, userId), eq(gameListings.provider, provider))
-				: eq(userGames.userId, userId)
-		);
+		.where(and(eq(userGames.userId, userId), eq(gameListings.provider, provider)));
 
-	return rows.map(({ listing, game, playtimeMinutes }) => ({
-		listingId: listing.id,
-		gameId: game.id,
-		provider: listing.provider,
-		storeGameId: listing.storeGameId,
-		parentListingId: listing.parentListingId,
-		kind: game.kind,
-		title: listing.title,
-		description: listing.description ?? game.description,
-		images: safeParse<{ type: string; url: string }[]>(listing.imagesJson, []),
-		tags: safeParse<string[]>(listing.tagsJson, []),
-		coopModes: safeParse<string[]>(game.coopModesJson, []),
-		rating: game.rating,
-		maxPlayers: game.maxPlayers,
-		price: safeParse<GamePrice | null>(listing.priceJson, null),
-		requirements: safeParse<ParsedRequirements | null>(listing.requirementsJson, null),
-		providerMeta: safeParse<Record<string, unknown>>(listing.providerMetaJson, {}),
-		playtimeMinutes
+	return rows.map((row) => ({
+		storeGameId: row.storeGameId,
+		title: row.title,
+		parentListingId: row.parentListingId,
+		kind: row.kind,
+		providerMeta: safeParse<Record<string, unknown>>(row.providerMetaJson, {})
 	}));
 }
 

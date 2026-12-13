@@ -1,4 +1,4 @@
-import { isCoopOrMultiplayerLabel } from '$lib/domain/matching';
+import { formatGamePrice, isCoopOrMultiplayerLabel } from '$lib/domain/matching';
 import type { GamePrice } from '$lib/types';
 import { getCache, setCache } from '../db/kv-cache';
 
@@ -67,18 +67,6 @@ function normalizeTitle(value: string): string {
 		.toLowerCase()
 		.replace(/[^a-z0-9]+/g, ' ')
 		.trim();
-}
-
-function formatCurrency(cents: number, currency: string): string {
-	if (cents <= 0) return 'Free';
-	try {
-		return new Intl.NumberFormat('en-US', {
-			style: 'currency',
-			currency: currency || 'USD'
-		}).format(cents / 100);
-	} catch {
-		return `$${(cents / 100).toFixed(2)}`;
-	}
 }
 
 async function getIgdbAccessToken(clientId: string, clientSecret: string): Promise<string | null> {
@@ -279,12 +267,16 @@ async function fetchItadPrice(
 					? Math.max(0, Math.round(((initialCents - finalCents) / initialCents) * 100))
 					: 0;
 
-		return {
+		const basePrice: GamePrice = {
 			currency,
 			initial: initialCents,
 			final: finalCents,
 			discountPercent,
-			formatted: formatCurrency(finalCents, currency)
+			formatted: ''
+		};
+		return {
+			...basePrice,
+			formatted: formatGamePrice(basePrice) ?? ''
 		};
 	} catch {
 		return null;

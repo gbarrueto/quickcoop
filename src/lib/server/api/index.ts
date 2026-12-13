@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { and, eq, inArray } from 'drizzle-orm';
 import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import type { GameCard } from '$lib/types';
-import { getAuth } from '../auth';
+import { getAuth, getAuthSecret } from '../auth';
 import { ensureDbSchema, getDb } from '../db/client';
 import {
 	getCachedListings,
@@ -26,6 +26,7 @@ import {
 	fetchTrendingMultiplayer,
 	getSteamGameRequirements,
 	searchSteamGames,
+	steamHeaderImageUrl,
 	verifySteamOpenIdCallback,
 	type SteamOwnedGame
 } from '../providers/steam';
@@ -40,6 +41,7 @@ import {
 	fetchEpicFriends,
 	fetchEpicLibraryRecords,
 	getEpicAccountSnapshot,
+	isEpicDlc,
 	loadEpicGamesFromSnapshot,
 	persistEpicBasicListings,
 	revokeEpicAccessToken,
@@ -146,7 +148,7 @@ function toBasicSteamCard(game: SteamOwnedGame): GameCard {
 		appId: game.appid,
 		storeGameId: String(game.appid),
 		name: game.name ?? `Steam App ${game.appid}`,
-		imageUrl: `https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/${game.appid}/header.jpg`,
+		imageUrl: steamHeaderImageUrl(game.appid),
 		platform: 'steam',
 		tags: [],
 		rating: null,
@@ -175,19 +177,12 @@ function safeEqualStrings(a: string, b: string): boolean {
 	return timingSafeEqual(bufA, bufB);
 }
 
-function getProofSigningSecret(): string {
-	const secret = process.env.BETTER_AUTH_SECRET?.trim() || process.env.TOKEN_ENCRYPTION_KEY?.trim();
-	if (secret) return secret;
-	if (process.env.NODE_ENV === 'production') {
-		throw new Error('BETTER_AUTH_SECRET or TOKEN_ENCRYPTION_KEY must be set in production');
-	}
-	return 'dev-only-secret-change-in-production-32b';
-}
-
 function signSteamProof(steamId: string): string {
 	const expiresAt = Date.now() + STEAM_PROOF_TTL_SECONDS * 1000;
 	const payload = `${steamId}.${expiresAt}`;
-	const sig = createHmac('sha256', getProofSigningSecret()).update(payload).digest('hex');
+	const sig = createHmac('sha256', getAuthSecret({ allowTokenKeyFallback: true }))
+		.update(payload)
+		.digest('hex');
 	return `${payload}.${sig}`;
 }
 
@@ -200,7 +195,7 @@ function verifySteamProof(token: string | undefined): string | null {
 	const expiresAt = Number(expiresRaw);
 	if (!Number.isFinite(expiresAt) || Date.now() > expiresAt) return null;
 
-	const expectedSig = createHmac('sha256', getProofSigningSecret())
+	const expectedSig = createHmac('sha256', getAuthSecret({ allowTokenKeyFallback: true }))
 		.update(`${steamId}.${expiresRaw}`)
 		.digest('hex');
 	if (!safeEqualStrings(sig, expectedSig)) return null;
@@ -1092,9 +1087,7 @@ api.get('/epic/friend-library/:userId', async (c) => {
 
 		const rows = await getUserLibraryByProvider(friendUserId, 'epic');
 		const games = rows
-			.filter(
-				(row) => row.kind !== 'dlc' && !row.parentListingId && row.providerMeta?.kind !== 'dlc'
-			)
+			.filter((row) => !isEpicDlc(row))
 			.map((row) => ({
 				appId: hashIdFromString(row.storeGameId),
 				name: row.title
@@ -1187,13 +1180,16 @@ const VALID_CURATE_MISSING = new Set<CurationMissingFilter>([
 	'any'
 ]);
 
-api.get('/admin/curate', async (c) => {
+api.use('/admin/curate', async (c, next) => {
 	const expectedSecret = process.env.CURATION_SECRET?.trim();
 	const providedSecret = c.req.header('x-curation-secret') ?? '';
 	if (!expectedSecret || !safeEqualStrings(providedSecret, expectedSecret)) {
 		return c.json({ error: 'Unauthorized' }, 401);
 	}
+	await next();
+});
 
+api.get('/admin/curate', async (c) => {
 	const rawProvider = c.req.query('provider')?.trim() || 'epic';
 	const provider = VALID_CURATE_PROVIDERS.has(rawProvider) ? rawProvider : 'epic';
 	const rawMissing = c.req.query('missing')?.trim() || 'price';
@@ -1211,12 +1207,6 @@ api.get('/admin/curate', async (c) => {
 });
 
 api.post('/admin/curate', async (c) => {
-	const expectedSecret = process.env.CURATION_SECRET?.trim();
-	const providedSecret = c.req.header('x-curation-secret') ?? '';
-	if (!expectedSecret || !safeEqualStrings(providedSecret, expectedSecret)) {
-		return c.json({ error: 'Unauthorized' }, 401);
-	}
-
 	const parsed = curatePayloadSchema.safeParse(await c.req.json().catch(() => null));
 	if (!parsed.success) {
 		return c.json({ error: 'Invalid curation payload', issues: parsed.error.issues }, 400);

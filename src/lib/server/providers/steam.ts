@@ -64,6 +64,10 @@ type SteamPlayerSummary = {
 	communityvisibilitystate?: number;
 };
 
+export function steamHeaderImageUrl(appId: number): string {
+	return `https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/${appId}/header.jpg`;
+}
+
 function getSteamApiKey(): string {
 	const key = process.env.STEAM_API_KEY?.trim();
 	if (!key) {
@@ -355,9 +359,7 @@ async function fetchSteamAppDetails(appId: number): Promise<SteamAppDetails | nu
 	const parsedReqs = pcReq ? parseSteamRequirements(pcReq) : null;
 	const requirements = parsedReqs && Object.keys(parsedReqs).length > 0 ? parsedReqs : null;
 
-	const imageUrl =
-		d.header_image ||
-		`https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/${appId}/header.jpg`;
+	const imageUrl = d.header_image || steamHeaderImageUrl(appId);
 
 	return {
 		appId,
@@ -602,9 +604,7 @@ export async function searchSteamGames(
 	return items.map((item) => ({
 		appId: item.id,
 		name: decodeHtmlEntities(item.name).trim(),
-		imageUrl:
-			item.tiny_image ||
-			`https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/${item.id}/header.jpg`,
+		imageUrl: item.tiny_image || steamHeaderImageUrl(item.id),
 		tags: cached.get(String(item.id))?.tags ?? []
 	}));
 }

@@ -604,7 +604,6 @@ export async function persistEpicBasicListings(
 				maxPlayers: null,
 				price: null,
 				providerMeta: {
-					namespace: rec.namespace,
 					epicNamespace: rec.namespace,
 					appName: rec.appName,
 					kind,
@@ -629,11 +628,7 @@ export async function persistEpicBasicListings(
 		if (lid) listingIds.push(lid);
 
 		const nextKind = resolvedKind.get(rec.catalogItemId);
-		const isDlc = nextKind
-			? nextKind === 'dlc'
-			: cached
-				? cached.providerMeta?.kind === 'dlc' || Boolean(cached.parentListingId)
-				: false;
+		const isDlc = nextKind ? nextKind === 'dlc' : cached ? isEpicDlc(cached) : false;
 		if (!isDlc) gamesCount += 1;
 	}
 
@@ -762,8 +757,22 @@ function mergeProductImages(
 	return images;
 }
 
-function isEpicDlc(cached: CachedListing): boolean {
-	return cached.providerMeta?.kind === 'dlc' || Boolean(cached.parentListingId);
+export function isEpicDlc(listing: {
+	kind?: string | null;
+	parentListingId: string | null;
+	providerMeta?: Record<string, unknown>;
+}): boolean {
+	return (
+		listing.kind === 'dlc' ||
+		listing.providerMeta?.kind === 'dlc' ||
+		Boolean(listing.parentListingId)
+	);
+}
+
+function readEpicNamespace(providerMeta: Record<string, unknown> | undefined): string {
+	if (typeof providerMeta?.epicNamespace === 'string') return providerMeta.epicNamespace;
+	if (typeof providerMeta?.namespace === 'string') return providerMeta.namespace;
+	return '';
 }
 
 function needsPublicEnrichment(cached: CachedListing): boolean {
@@ -824,15 +833,7 @@ export async function loadEpicGamesFromSnapshot(
 	if (pendingListings.length > 0) {
 		const uniqueNamespaces = [
 			...new Set(
-				pendingListings
-					.map((entry) =>
-						typeof entry.providerMeta?.epicNamespace === 'string'
-							? entry.providerMeta.epicNamespace
-							: typeof entry.providerMeta?.namespace === 'string'
-								? entry.providerMeta.namespace
-								: ''
-					)
-					.filter(Boolean)
+				pendingListings.map((entry) => readEpicNamespace(entry.providerMeta)).filter(Boolean)
 			)
 		];
 
@@ -847,12 +848,7 @@ export async function loadEpicGamesFromSnapshot(
 		const productBySlug = new Map(productResults.map((r) => [r.slug, r.product]));
 
 		const inputs: UpsertListingInput[] = pendingListings.map((cached) => {
-			const ns =
-				typeof cached.providerMeta?.epicNamespace === 'string'
-					? cached.providerMeta.epicNamespace
-					: typeof cached.providerMeta?.namespace === 'string'
-						? cached.providerMeta.namespace
-						: '';
+			const ns = readEpicNamespace(cached.providerMeta);
 			const slug = ns ? productMapping[ns] : undefined;
 			const product = slug ? (productBySlug.get(slug) ?? null) : null;
 			const mainPage = product?.pages?.find((p) => p.type === 'productHome') ?? product?.pages?.[0];

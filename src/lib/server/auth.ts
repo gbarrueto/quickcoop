@@ -23,12 +23,24 @@ function buildTrustedOrigins(): string[] {
 	return [...origins];
 }
 
-function createAuth() {
-	const secret = process.env.BETTER_AUTH_SECRET?.trim();
-	if (process.env.NODE_ENV === 'production' && !secret) {
-		throw new Error('BETTER_AUTH_SECRET must be configured in production');
-	}
+const DEV_FALLBACK_SECRET = 'dev-only-secret-change-in-production-32b';
 
+export function getAuthSecret(options?: { allowTokenKeyFallback?: boolean }): string {
+	const secret =
+		process.env.BETTER_AUTH_SECRET?.trim() ||
+		(options?.allowTokenKeyFallback ? process.env.TOKEN_ENCRYPTION_KEY?.trim() : undefined);
+	if (secret) return secret;
+	if (process.env.NODE_ENV === 'production') {
+		throw new Error(
+			options?.allowTokenKeyFallback
+				? 'BETTER_AUTH_SECRET or TOKEN_ENCRYPTION_KEY must be set in production'
+				: 'BETTER_AUTH_SECRET must be configured in production'
+		);
+	}
+	return DEV_FALLBACK_SECRET;
+}
+
+function createAuth() {
 	const baseURL =
 		process.env.BETTER_AUTH_URL ||
 		process.env.PUBLIC_APP_URL ||
@@ -37,7 +49,7 @@ function createAuth() {
 	return betterAuth({
 		baseURL,
 		basePath: '/api/auth',
-		secret: secret || 'dev-only-secret-change-in-production-32b',
+		secret: getAuthSecret(),
 		trustedOrigins: buildTrustedOrigins(),
 		database: drizzleAdapter(getDb(), {
 			provider: 'sqlite',
