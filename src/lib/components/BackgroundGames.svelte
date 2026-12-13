@@ -3,6 +3,7 @@
 	import { untrack } from 'svelte';
 	import { prefersReducedMotion } from 'svelte/motion';
 	import { fade } from 'svelte/transition';
+	import { coverImageUrl } from '$lib/domain/covers';
 
 	let {
 		games,
@@ -13,6 +14,8 @@
 	} = $props();
 
 	const CROSSFADE_MS = 700;
+	// The cover is blurred across the screen, so a small one looks the same and decodes faster.
+	const BLURRED_COVER_WIDTH = 480;
 
 	// Only the active image and, during a crossfade, the one it replaces are mounted: the new
 	// image fades in over the old one, which is dropped once the fade ends.
@@ -39,7 +42,7 @@
 				>
 					{#if game.imageUrl}
 						<img
-							src={game.imageUrl}
+							src={coverImageUrl(game.imageUrl, BLURRED_COVER_WIDTH)}
 							alt=""
 							class="absolute top-1/2 left-1/2 block h-full w-full -translate-x-1/2 -translate-y-1/2 scale-110 object-cover blur-md"
 							loading="lazy"
