@@ -3,7 +3,7 @@
 	import Modal from '$lib/components/Modal.svelte';
 	import FriendAvatar from '$lib/components/friends/FriendAvatar.svelte';
 	import StoreIcons from '$lib/components/friends/StoreIcons.svelte';
-	import { PLATFORM_ICONS } from '$lib/components/lobby/PartyCarousel.svelte';
+	import { PLATFORM_ICONS } from '$lib/platforms';
 	import { identityKey, isLocalIdentity, isSimilarName, profileOwner } from '$lib/domain/matching';
 	import { getProfileDisplayName, matchingStore } from '$lib/stores/matching.svelte';
 	import type { FriendProfile, IdentityRef } from '$lib/types';

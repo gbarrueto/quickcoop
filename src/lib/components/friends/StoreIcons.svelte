@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { PLATFORM_ICONS } from '$lib/components/lobby/PartyCarousel.svelte';
+	import { PLATFORM_ICONS } from '$lib/platforms';
 	import type { IdentityRef } from '$lib/types';
 
 	let { identities }: { identities: IdentityRef[] } = $props();

@@ -7,7 +7,7 @@
 	import EpicConnectDialog from '$lib/components/landing/EpicConnectDialog.svelte';
 	import ImportGamesDialog from '$lib/components/landing/ImportGamesDialog.svelte';
 	import SteamConnectDialog from '$lib/components/landing/SteamConnectDialog.svelte';
-	import { PLATFORM_ICONS } from '$lib/components/lobby/PartyCarousel.svelte';
+	import { PLATFORM_ICONS } from '$lib/platforms';
 	import SpecsDialog from '$lib/components/matching/SpecsDialog.svelte';
 	import { getAuthClient } from '$lib/auth-client';
 	import { DEFAULT_PLAYER_SPECS } from '$lib/domain/specs';

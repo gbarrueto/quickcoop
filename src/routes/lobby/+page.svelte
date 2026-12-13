@@ -5,11 +5,9 @@
 	import EpicConnectDialog from '$lib/components/landing/EpicConnectDialog.svelte';
 	import SteamConnectDialog from '$lib/components/landing/SteamConnectDialog.svelte';
 	import LobbyPanel from '$lib/components/lobby/LobbyPanel.svelte';
-	import PartyCarousel, {
-		SOURCE_META,
-		type PartyMember,
-		type PartyPlatform
-	} from '$lib/components/lobby/PartyCarousel.svelte';
+	import PartyCarousel, { type PartyMember } from '$lib/components/lobby/PartyCarousel.svelte';
+	import { SOURCE_META } from '$lib/platforms';
+	import type { Platform } from '$lib/types';
 	import { identityKey, type LibrarySource } from '$lib/domain/matching';
 	import {
 		getInitials,
@@ -31,7 +29,7 @@
 		}
 	});
 
-	let ownPlatforms = $derived<PartyPlatform[]>([
+	let ownPlatforms = $derived<Platform[]>([
 		...(sessionStore.steamId ? (['steam'] as const) : []),
 		...(sessionStore.epicAccountId ? (['epic'] as const) : []),
 		...(sessionStore.hasGamePass ? (['xbox'] as const) : []),
@@ -61,7 +59,7 @@
 				avatarUrl: getProfileAvatar(profile),
 				platforms: profile.identities
 					.map((id) => id.platform)
-					.filter((platform): platform is PartyPlatform => platform === 'steam' || platform === 'epic'),
+					.filter((platform): platform is Platform => platform === 'steam' || platform === 'epic'),
 				counts: matchingStore.partySourceCounts[profile.profileId] ?? {},
 				status: loading
 					? 'loading'

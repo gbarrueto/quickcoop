@@ -1,7 +1,7 @@
 <script lang="ts">
 	import Switch from '$lib/components/Switch.svelte';
 	import FriendList from '$lib/components/friends/FriendList.svelte';
-	import { PLATFORM_ICONS } from '$lib/components/lobby/PartyCarousel.svelte';
+	import { PLATFORM_ICONS } from '$lib/platforms';
 	import { sessionStore } from '$lib/stores/session.svelte';
 
 	let {

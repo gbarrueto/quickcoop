@@ -1,38 +1,24 @@
 <script lang="ts" module>
 	import type { LibrarySource } from '$lib/domain/matching';
-
-	export type PartyPlatform = 'steam' | 'epic' | 'xbox' | 'import';
+	import type { Platform } from '$lib/types';
 
 	export type PartyMember = {
 		id: string;
 		name: string;
 		initials: string;
 		avatarUrl: string | null;
-		platforms: PartyPlatform[];
+		platforms: Platform[];
 		counts: Partial<Record<LibrarySource, number>>;
 		status: 'ready' | 'loading' | 'private' | 'unlinked';
 		removable: boolean;
 	};
-
-	export const SOURCE_META: Record<LibrarySource, { label: string; color: string }> = {
-		steam: { label: 'Steam', color: 'oklch(62% 0.13 255)' },
-		epic: { label: 'Epic', color: 'oklch(88% 0.01 270)' },
-		gamepass: { label: 'Game Pass', color: 'var(--secondary)' },
-		import: { label: 'Imported list', color: 'var(--quaternary)' }
-	};
-
-	export const PLATFORM_ICONS: Record<Exclude<PartyPlatform, 'import'>, { src: string; alt: string }> =
-		{
-			steam: { src: '/steam-svgrepo-com.svg', alt: 'Steam' },
-			epic: { src: '/epic-games-svgrepo-com.svg', alt: 'Epic Games' },
-			xbox: { src: '/xbox-fill-svgrepo-com.svg', alt: 'Game Pass' }
-		};
 </script>
 
 <script lang="ts">
 	import { untrack } from 'svelte';
 	import { ChevronLeft, ChevronRight, List, Loader2, Lock, UserPlus } from '@lucide/svelte';
 	import { hashIdFromString } from '$lib/domain/matching';
+	import { PLATFORM_ICONS, SOURCE_META } from '$lib/platforms';
 
 	let {
 		members,
