@@ -133,6 +133,92 @@
 }
 
 @layer components {
+	/* Tonal pill button. Default 40px; is-sm 34px for dense panels; is-icon a 36px round icon. */
+	.pill-btn {
+		display: inline-flex;
+		height: 2.5rem;
+		flex-shrink: 0;
+		cursor: pointer;
+		align-items: center;
+		justify-content: center;
+		border-radius: 9999px;
+		padding: 0 1rem;
+		font-size: 14px;
+		white-space: nowrap;
+		background: color-mix(in oklch, var(--foreground) 10%, transparent);
+		transition:
+			color 0.2s,
+			background 0.2s;
+	}
+
+	.pill-btn:hover:not(:disabled) {
+		background: color-mix(in oklch, var(--foreground) 16%, transparent);
+	}
+
+	.pill-btn:active:not(:disabled) {
+		background: color-mix(in oklch, var(--foreground) 22%, transparent);
+	}
+
+	.pill-btn:disabled {
+		cursor: not-allowed;
+		opacity: 0.6;
+	}
+
+	.pill-btn.is-sm {
+		height: 2.125rem;
+		padding: 0 0.875rem;
+		font-size: 13px;
+	}
+
+	.pill-btn.is-icon {
+		height: 2.25rem;
+		width: 2.25rem;
+		padding: 0;
+		background: transparent;
+		color: color-mix(in oklch, var(--foreground) 70%, transparent);
+	}
+
+	.pill-btn.is-icon:hover:not(:disabled) {
+		color: var(--foreground);
+		background: color-mix(in oklch, var(--foreground) 10%, transparent);
+	}
+
+	.pill-btn.is-icon:active:not(:disabled) {
+		background: color-mix(in oklch, var(--foreground) 16%, transparent);
+	}
+
+	.pill-btn.is-ghost {
+		background: transparent;
+		color: color-mix(in oklch, var(--foreground) 82%, transparent);
+	}
+
+	.pill-btn.is-ghost:hover:not(:disabled) {
+		background: color-mix(in oklch, var(--foreground) 10%, transparent);
+	}
+
+	.pill-btn.is-danger {
+		color: var(--danger-ink);
+	}
+
+	.pill-btn.is-danger:not(.is-ghost) {
+		background: color-mix(in oklch, var(--destructive) 18%, transparent);
+	}
+
+	.pill-btn.is-danger:hover:not(:disabled) {
+		background: color-mix(in oklch, var(--destructive) 24%, transparent);
+	}
+
+	.pill-btn.is-danger:active:not(:disabled) {
+		background: color-mix(in oklch, var(--destructive) 32%, transparent);
+	}
+
+	.pill-btn.is-outline {
+		height: 2.75rem;
+		padding: 0 1.25rem;
+		background: transparent;
+		box-shadow: inset 0 0 0 1.5px var(--border);
+	}
+
 	/* Soft tonal clouds over the solid canvas; never animated, never intercepts input. */
 	.grained {
 		position: relative;

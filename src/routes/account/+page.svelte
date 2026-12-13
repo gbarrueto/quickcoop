@@ -113,7 +113,7 @@
 								class="h-11 w-full max-w-90 rounded-lg bg-input px-3.5 text-[15px] focus:ring-2 focus:ring-ring/50 focus:outline-none"
 							/>
 							{#if nameChanged}
-								<button type="submit" disabled={savingName} class="settings-btn">
+								<button type="submit" disabled={savingName} class="pill-btn">
 									{savingName ? 'Saving' : 'Save'}
 								</button>
 							{/if}
@@ -133,7 +133,7 @@
 				{:else}
 					<div class="flex flex-wrap items-center justify-between gap-4">
 						<p class="text-[15px]">Sign in to keep your connected accounts on any device.</p>
-						<button type="button" onclick={() => (authOpen = true)} class="settings-btn">
+						<button type="button" onclick={() => (authOpen = true)} class="pill-btn">
 							Sign in
 						</button>
 					</div>
@@ -161,7 +161,7 @@
 								type="button"
 								onclick={() => (confirmingDisconnect = null)}
 								disabled={disconnecting === 'steam'}
-								class="settings-btn is-ghost"
+								class="pill-btn is-ghost"
 							>
 								Cancel
 							</button>
@@ -169,7 +169,7 @@
 								type="button"
 								onclick={() => void disconnect('steam')}
 								disabled={disconnecting === 'steam'}
-								class="settings-btn is-danger"
+								class="pill-btn is-danger"
 							>
 								{disconnecting === 'steam' ? 'Disconnecting' : 'Disconnect Steam'}
 							</button>
@@ -177,12 +177,12 @@
 							<button
 								type="button"
 								onclick={() => (confirmingDisconnect = 'steam')}
-								class="settings-btn is-ghost is-danger"
+								class="pill-btn is-ghost is-danger"
 							>
 								Disconnect
 							</button>
 						{:else}
-							<button type="button" onclick={() => (steamOpen = true)} class="settings-btn">
+							<button type="button" onclick={() => (steamOpen = true)} class="pill-btn">
 								Connect
 							</button>
 						{/if}
@@ -200,7 +200,7 @@
 								<span class="text-sm">Second account</span>
 								<span class="text-[13px] text-muted-foreground">Soon</span>
 							</span>
-							<button type="button" disabled class="settings-btn">Add</button>
+							<button type="button" disabled class="pill-btn">Add</button>
 						</div>
 					{/if}
 				</div>
@@ -227,7 +227,7 @@
 							type="button"
 							onclick={() => (confirmingDisconnect = null)}
 							disabled={disconnecting === 'epic'}
-							class="settings-btn is-ghost"
+							class="pill-btn is-ghost"
 						>
 							Cancel
 						</button>
@@ -235,12 +235,12 @@
 							type="button"
 							onclick={() => void disconnect('epic')}
 							disabled={disconnecting === 'epic'}
-							class="settings-btn is-danger"
+							class="pill-btn is-danger"
 						>
 							{disconnecting === 'epic' ? 'Disconnecting' : 'Disconnect Epic'}
 						</button>
 					{:else}
-						<button type="button" onclick={() => (epicOpen = true)} class="settings-btn">
+						<button type="button" onclick={() => (epicOpen = true)} class="pill-btn">
 							{sessionStore.epicAccountId ? 'Update' : 'Connect'}
 						</button>
 					{/if}
@@ -248,7 +248,7 @@
 						<button
 							type="button"
 							onclick={() => (confirmingDisconnect = 'epic')}
-							class="settings-btn is-ghost is-danger"
+							class="pill-btn is-ghost is-danger"
 						>
 							Disconnect
 						</button>
@@ -280,7 +280,7 @@
 								: 'No games imported'}
 						</span>
 					</span>
-					<button type="button" onclick={() => (importOpen = true)} class="settings-btn">
+					<button type="button" onclick={() => (importOpen = true)} class="pill-btn">
 						{sessionStore.importedGames.length > 0 ? 'Edit' : 'Import'}
 					</button>
 				</div>
@@ -300,7 +300,7 @@
 					<span>GPU tier {specs.gpuTier}</span>
 					<span>{specs.ramGb} GB RAM</span>
 				</span>
-				<button type="button" onclick={() => (specsOpen = true)} class="settings-btn">Edit</button>
+				<button type="button" onclick={() => (specsOpen = true)} class="pill-btn">Edit</button>
 			</div>
 		</section>
 
@@ -310,10 +310,10 @@
 					<h2 class="text-[17px] font-semibold">Leave QuickCoop</h2>
 				</div>
 				<div class="flex flex-[999_1_420px] flex-wrap items-center gap-3">
-					<button type="button" onclick={() => void sessionStore.logout()} class="settings-btn is-outline">
+					<button type="button" onclick={() => void sessionStore.logout()} class="pill-btn is-outline">
 						Sign out
 					</button>
-					<button type="button" disabled class="settings-btn is-ghost is-danger">
+					<button type="button" disabled class="pill-btn is-ghost is-danger">
 						Delete account
 					</button>
 					<span class="text-[13px] text-muted-foreground">Soon</span>
@@ -329,61 +329,3 @@
 <EpicConnectDialog bind:open={epicOpen} />
 <ImportGamesDialog bind:open={importOpen} />
 <SpecsDialog bind:open={specsOpen} />
-
-<style>
-	.settings-btn {
-		height: 2.5rem;
-		cursor: pointer;
-		border-radius: 9999px;
-		padding: 0 1rem;
-		font-size: 14px;
-		white-space: nowrap;
-		background: color-mix(in oklch, var(--foreground) 10%, transparent);
-		transition: background 0.2s;
-	}
-
-	.settings-btn:hover:not(:disabled) {
-		background: color-mix(in oklch, var(--foreground) 16%, transparent);
-	}
-
-	.settings-btn:active:not(:disabled) {
-		background: color-mix(in oklch, var(--foreground) 22%, transparent);
-	}
-
-	.settings-btn:disabled {
-		cursor: not-allowed;
-		opacity: 0.6;
-	}
-
-	.settings-btn.is-ghost {
-		background: transparent;
-		color: color-mix(in oklch, var(--foreground) 82%, transparent);
-	}
-
-	.settings-btn.is-ghost:hover:not(:disabled) {
-		background: color-mix(in oklch, var(--foreground) 10%, transparent);
-	}
-
-	.settings-btn.is-danger {
-		color: var(--danger-ink);
-	}
-
-	.settings-btn.is-danger:not(.is-ghost) {
-		background: color-mix(in oklch, var(--destructive) 18%, transparent);
-	}
-
-	.settings-btn.is-danger:hover:not(:disabled) {
-		background: color-mix(in oklch, var(--destructive) 24%, transparent);
-	}
-
-	.settings-btn.is-danger:active:not(:disabled) {
-		background: color-mix(in oklch, var(--destructive) 32%, transparent);
-	}
-
-	.settings-btn.is-outline {
-		height: 2.75rem;
-		padding: 0 1.25rem;
-		background: transparent;
-		box-shadow: inset 0 0 0 1.5px var(--border);
-	}
-</style>

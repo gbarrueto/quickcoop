@@ -33,7 +33,7 @@
 			{#if sessionStore.steamId}
 				<Switch checked={false} disabled label="Include the Steam family library" />
 			{:else}
-				<button type="button" onclick={onConnectSteam} class="panel-btn">Connect</button>
+				<button type="button" onclick={onConnectSteam} class="pill-btn is-sm">Connect</button>
 			{/if}
 		</div>
 
@@ -57,7 +57,7 @@
 					<span class="text-xs font-normal text-amber-200">Needs update</span>
 				{/if}
 			</span>
-			<button type="button" onclick={onOpenEpic} class="panel-btn">
+			<button type="button" onclick={onOpenEpic} class="pill-btn is-sm">
 				{sessionStore.epicAccountId ? 'Update' : 'Connect'}
 			</button>
 		</div>
@@ -69,24 +69,3 @@
 		<FriendList />
 	</section>
 </aside>
-
-<style>
-	.panel-btn {
-		height: 2.125rem;
-		cursor: pointer;
-		border-radius: 9999px;
-		padding: 0 0.875rem;
-		font-size: 13px;
-		white-space: nowrap;
-		background: color-mix(in oklch, var(--foreground) 10%, transparent);
-		transition: background 0.2s;
-	}
-
-	.panel-btn:hover {
-		background: color-mix(in oklch, var(--foreground) 16%, transparent);
-	}
-
-	.panel-btn:active {
-		background: color-mix(in oklch, var(--foreground) 22%, transparent);
-	}
-</style>

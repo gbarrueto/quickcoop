@@ -89,7 +89,7 @@
 							onclick={() => (linkingKey = identityKey(profile.identities[0]))}
 							aria-label={`Link accounts for ${name}`}
 							title="Link accounts"
-							class="icon-btn"
+							class="pill-btn is-icon"
 						>
 							<Link2 class="h-4 w-4" />
 						</button>
@@ -116,29 +116,3 @@
 </div>
 
 <LinkAccountDialog bind:accountKey={linkingKey} />
-
-<style>
-	.icon-btn {
-		display: flex;
-		height: 2.25rem;
-		width: 2.25rem;
-		flex-shrink: 0;
-		cursor: pointer;
-		align-items: center;
-		justify-content: center;
-		border-radius: 9999px;
-		color: color-mix(in oklch, var(--foreground) 70%, transparent);
-		transition:
-			color 150ms ease,
-			background 150ms ease;
-	}
-
-	.icon-btn:hover {
-		color: var(--foreground);
-		background: color-mix(in oklch, var(--foreground) 10%, transparent);
-	}
-
-	.icon-btn:active {
-		background: color-mix(in oklch, var(--foreground) 16%, transparent);
-	}
-</style>
