@@ -1,4 +1,4 @@
-import { formatGamePrice, isCoopOrMultiplayerLabel } from '$lib/domain/matching';
+import { formatGamePrice, isCoopOrMultiplayerLabel, normalizeGameName } from '$lib/domain/matching';
 import type { GamePrice } from '$lib/types';
 import { getOrFetchCached } from '../db/kv-cache';
 
@@ -93,13 +93,6 @@ type ItadPriceEntry = {
 	}>;
 };
 
-function normalizeTitle(value: string): string {
-	return value
-		.toLowerCase()
-		.replace(/[^a-z0-9]+/g, ' ')
-		.trim();
-}
-
 async function getIgdbAccessToken(clientId: string, clientSecret: string): Promise<string | null> {
 	let ttlSeconds = 3300;
 	const { value } = await getOrFetchCached<string | null>(
@@ -166,9 +159,9 @@ export async function fetchIgdbMetadata(
 		const records = (await res.json()) as IgdbGameRecord[];
 		if (!Array.isArray(records) || records.length === 0) return null;
 
-		const targetNorm = normalizeTitle(title);
+		const targetNorm = normalizeGameName(title);
 		const match =
-			records.find((r) => r.name && normalizeTitle(r.name) === targetNorm) ?? records[0];
+			records.find((r) => r.name && normalizeGameName(r.name) === targetNorm) ?? records[0];
 
 		const genreTags = (match.genres ?? [])
 			.map((g) => g.name?.trim())
