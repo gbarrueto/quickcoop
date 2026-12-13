@@ -5,6 +5,7 @@ import { hashIdFromString, normalizeGameName } from '$lib/domain/matching';
 import { ensureDbSchema, getDb, getLibsqlClient } from './client';
 import { gameListings, games, userGames } from './schema';
 import type { GamePrice, ParsedRequirements, RecommendedGame } from '$lib/types';
+import { isStoreId, STORE_IDS, type StoreId } from '$lib/platforms';
 
 export type CachedListing = {
 	listingId: string;
@@ -490,7 +491,7 @@ export type IncompleteListingEntry = {
 };
 
 export type CatalogCurationReport = {
-	summary: Record<'steam' | 'epic' | 'xbox', ProviderCurationSummary>;
+	summary: Record<StoreId, ProviderCurationSummary>;
 	listings: IncompleteListingEntry[];
 };
 
@@ -538,11 +539,9 @@ export async function getCatalogCurationReport(
 		.from(gameListings)
 		.innerJoin(games, eq(gameListings.gameId, games.id));
 
-	const summary: Record<'steam' | 'epic' | 'xbox', ProviderCurationSummary> = {
-		steam: createEmptyProviderSummary(),
-		epic: createEmptyProviderSummary(),
-		xbox: createEmptyProviderSummary()
-	};
+	const summary = Object.fromEntries(
+		STORE_IDS.map((id) => [id, createEmptyProviderSummary()])
+	) as Record<StoreId, ProviderCurationSummary>;
 
 	const listings: IncompleteListingEntry[] = [];
 
@@ -564,7 +563,7 @@ export async function getCatalogCurationReport(
 		if (!hasImage) missingFields.push('image');
 		if (!hasDescription) missingFields.push('description');
 
-		if (row.provider === 'steam' || row.provider === 'epic' || row.provider === 'xbox') {
+		if (isStoreId(row.provider)) {
 			const bucket = summary[row.provider];
 			bucket.total += 1;
 			if (hasPrice && hasRating && hasTags && hasImage) {

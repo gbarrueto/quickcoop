@@ -1,18 +1,22 @@
 <script lang="ts">
-	import { PLATFORM_ICONS } from '$lib/platforms';
+	import { isAccountStore, STORES, type AccountStore } from '$lib/platforms';
 	import type { IdentityRef } from '$lib/types';
 
 	let { identities }: { identities: IdentityRef[] } = $props();
 
 	/** One icon per store, in the order the accounts appear, with how many accounts it covers. */
 	let stores = $derived.by(() => {
-		const counts = new Map<'steam' | 'epic', number>();
+		const counts = new Map<AccountStore, number>();
 		for (const id of identities) {
-			if (id.platform === 'steam' || id.platform === 'epic') {
+			if (isAccountStore(id.platform)) {
 				counts.set(id.platform, (counts.get(id.platform) ?? 0) + 1);
 			}
 		}
-		return [...counts].map(([platform, count]) => ({ ...PLATFORM_ICONS[platform], count }));
+		return [...counts].map(([platform, count]) => ({
+			src: STORES[platform].icon,
+			alt: STORES[platform].name,
+			count
+		}));
 	});
 </script>
 

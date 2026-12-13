@@ -3,7 +3,7 @@
 	import Modal from '$lib/components/Modal.svelte';
 	import SearchField from '$lib/components/SearchField.svelte';
 	import FriendIdentity from './FriendIdentity.svelte';
-	import { PLATFORM_ICONS } from '$lib/platforms';
+	import { isAccountStore, STORES } from '$lib/platforms';
 	import { identityKey, isLocalIdentity, isSimilarName, profileOwner } from '$lib/domain/matching';
 	import { getProfileDisplayName, matchingStore } from '$lib/stores/matching.svelte';
 	import type { FriendProfile, IdentityRef } from '$lib/types';
@@ -75,9 +75,9 @@
 	}
 
 	function storeIcon(identity: IdentityRef) {
-		return identity.platform === 'steam' || identity.platform === 'epic'
-			? PLATFORM_ICONS[identity.platform]
-			: null;
+		if (!isAccountStore(identity.platform)) return null;
+		const store = STORES[identity.platform];
+		return { src: store.icon, alt: store.name };
 	}
 
 	function togglePicked(id: string) {
