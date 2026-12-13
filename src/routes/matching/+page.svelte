@@ -128,7 +128,6 @@
 	<main
 		class="relative z-10 flex min-h-0 flex-1 flex-col gap-4 overflow-hidden px-4 pb-4 lg:col-start-2 lg:row-start-2 lg:px-0 lg:pb-6"
 	>
-		<h1 class="text-2xl font-bold tracking-tight">Prepare matching</h1>
 		<div class="min-h-0 flex-1">
 			{#if !sessionStore.localReady || (!sessionStore.hydrated && !sessionStore.canBeginMatching)}
 				<div
