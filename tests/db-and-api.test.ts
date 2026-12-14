@@ -118,6 +118,11 @@ const steamConfirmsSignatures: typeof fetch = async (input) => {
 	throw new Error(`Unexpected fetch in test: ${url}`);
 };
 
+/** The store accounts linked as someone's main account. */
+async function linkedAccountIds(): Promise<string[]> {
+	return (await deps.db.select().from(externalAccounts)).map((a) => a.providerAccountId);
+}
+
 function webToken(sub: string): string {
 	return [
 		Buffer.from('{"alg":"EdDSA"}').toString('base64url'),
@@ -1408,19 +1413,17 @@ describe('Turso/libSQL persistence & Hono API', () => {
 		);
 		expect(stateCookie).toContain('qcoop_steam_state=');
 		const callback = `${returnTo}&${steamAnswer(returnTo ?? '', '76561190000000021')}`;
-		const linked = async () =>
-			(await deps.db.select().from(externalAccounts)).map((a) => a.providerAccountId);
 
 		// Someone else's answer opened in Ana's browser, which never started a sign-in.
 		const slipped = await api.request(callback, { headers: { cookie: ana.cookie } });
 		expect(await slipped.text()).toContain('steam-auth-error');
-		expect(await linked()).toEqual([]);
+		expect(await linkedAccountIds()).toEqual([]);
 
 		const finished = await api.request(callback, {
 			headers: { cookie: `${ana.cookie}; ${stateCookie}` }
 		});
 		expect(await finished.text()).toContain('steam-auth-success');
-		expect(await linked()).toEqual(['76561190000000021']);
+		expect(await linkedAccountIds()).toEqual(['76561190000000021']);
 	});
 
 	it("accepts only recent Steam answers with the account fields under Steam's signature", async () => {
