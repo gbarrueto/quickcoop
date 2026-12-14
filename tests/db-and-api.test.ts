@@ -1078,6 +1078,99 @@ describe('Turso/libSQL persistence & Hono API', () => {
 		}
 	});
 
+	it('a Steam family keeps its owner, stays within six members and is shared only with Steam friends', async () => {
+		const originalSteamKey = process.env.STEAM_API_KEY;
+		process.env.STEAM_API_KEY = 'test-steam-key';
+
+		const owner = await signUpAndGetCookie('Owner', 'owner@example.com');
+		const friend = await signUpAndGetCookie('Friend', 'friend@example.com');
+		const stranger = await signUpAndGetCookie('Stranger', 'stranger@example.com');
+		const OWNER = '76561198000000010';
+		const FRIEND = '76561198000000020';
+		const STRANGER = '76561198000000030';
+		await deps.db.insert(externalAccounts).values(
+			[
+				[owner.userId, OWNER],
+				[friend.userId, FRIEND],
+				[stranger.userId, STRANGER]
+			].map(([userId, steamId]) => ({
+				id: `ext-${steamId}`,
+				userId,
+				provider: 'steam',
+				providerAccountId: steamId,
+				createdAt: Date.now()
+			}))
+		);
+
+		fakeFetch = (async (input: string | URL | Request) => {
+			const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+			if (url.includes('GetPlayerSummaries')) {
+				const ids = new URL(url).searchParams.get('steamids')?.split(',') ?? [];
+				return Response.json({
+					response: {
+						players: ids.map((steamid) => ({
+							steamid,
+							personaname: steamid,
+							communityvisibilitystate: 3
+						}))
+					}
+				});
+			}
+			if (url.includes('GetFriendList')) {
+				const of = new URL(url).searchParams.get('steamid');
+				const friends = of === FRIEND ? [{ steamid: OWNER }] : [];
+				return Response.json({ friendslist: { friends } });
+			}
+			throw new Error(`Unexpected fetch in test: ${url}`);
+		}) as typeof fetch;
+
+		const save = (memberSteamIds: string[]) =>
+			api.request('/api/steam/family', {
+				method: 'PUT',
+				headers: { cookie: owner.cookie, 'content-type': 'application/json' },
+				body: JSON.stringify({ memberSteamIds })
+			});
+		const familyOf = (viewer: { cookie: string }) =>
+			api.request(`/api/steam/family/of/${owner.userId}`, { headers: { cookie: viewer.cookie } });
+
+		try {
+			// The owner is always a member, listed first, even when left out of the request.
+			const saved = await save(['76561198000000041', '76561198000000042']);
+			expect(saved.status).toBe(200);
+			const savedBody = (await saved.json()) as { family: { members: Array<{ steamId: string }> } };
+			expect(savedBody.family.members.map((m) => m.steamId)).toEqual([
+				OWNER,
+				'76561198000000041',
+				'76561198000000042'
+			]);
+
+			// Steam Families hold six accounts: the owner plus five more.
+			const sixOthers = Array.from({ length: 6 }, (_, i) => `7656119800000005${i}`);
+			expect((await save(sixOthers)).status).toBe(400);
+
+			// A Steam friend of the owner sees the members; someone else does not.
+			const friendView = await familyOf(friend);
+			expect(friendView.status).toBe(200);
+			expect(((await friendView.json()) as { memberSteamIds: string[] }).memberSteamIds).toContain(
+				OWNER
+			);
+			expect((await familyOf(stranger)).status).toBe(403);
+
+			// Disconnecting Steam removes the family built around that account.
+			await api.request('/api/steam/disconnect', {
+				method: 'POST',
+				headers: { cookie: owner.cookie }
+			});
+			const afterDisconnect = await familyOf(friend);
+			expect(
+				((await afterDisconnect.json()) as { memberSteamIds: null }).memberSteamIds
+			).toBeNull();
+		} finally {
+			if (originalSteamKey === undefined) delete process.env.STEAM_API_KEY;
+			else process.env.STEAM_API_KEY = originalSteamKey;
+		}
+	});
+
 	it('mergeEnrichedMetadata keeps an existing rating and Steam enrichment fills only unrated games', async () => {
 		const ratedTarget = {
 			tags: ['Puzzle'],

@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "dcd7b266-e0de-407a-9c30-da3bf4286cca",
+  "id": "11fa743d-7911-4bd2-b171-ebce98ad570e",
   "prevId": "80cf8540-6086-4742-920d-b2378d6a3d33",
   "tables": {
     "account": {
@@ -612,6 +612,14 @@
           "primaryKey": false,
           "notNull": true,
           "autoincrement": false
+        },
+        "enabled": {
+          "name": "enabled",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": true
         },
         "steam_family_group_id": {
           "name": "steam_family_group_id",

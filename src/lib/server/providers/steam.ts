@@ -189,6 +189,53 @@ async function fetchPlayerSummaries(
 	return chunkResults.flat();
 }
 
+export type SteamProfile = {
+	steamId: string;
+	name: string;
+	avatar: string | null;
+	/** The profile, and so its game library, is hidden from QuickCoop. */
+	isPrivate: boolean;
+};
+
+/** Public name, avatar and visibility of Steam accounts; unknown ids are left out. */
+export async function fetchSteamProfiles(
+	deps: ServerDeps,
+	steamIds: string[]
+): Promise<SteamProfile[]> {
+	const summaries = await fetchPlayerSummaries(deps, steamIds);
+	return summaries.map((p) => ({
+		steamId: p.steamid,
+		name: p.personaname?.trim() || p.steamid,
+		avatar: p.avatarfull || p.avatarmedium || p.avatar || null,
+		isPrivate: p.communityvisibilitystate !== 3
+	}));
+}
+
+/**
+ * Finds the Steam account a person typed: a SteamID64, a profile URL
+ * (`steamcommunity.com/profiles/<id>` or `/id/<name>`) or a custom URL name.
+ */
+export async function resolveSteamAccount(deps: ServerDeps, input: string): Promise<string | null> {
+	const text = input.trim();
+	if (!text) return null;
+
+	const profileId = text.match(/steamcommunity\.com\/profiles\/(\d{17})/i)?.[1];
+	if (profileId) return profileId;
+	if (/^\d{17}$/.test(text)) return text;
+
+	const vanity =
+		text.match(/steamcommunity\.com\/id\/([^/?#\s]+)/i)?.[1] ??
+		(/^[\w-]{2,32}$/.test(text) ? text : null);
+	if (!vanity) return null;
+
+	const key = getSteamApiKey();
+	const url = `${STEAM_API_BASE}/ISteamUser/ResolveVanityURL/v1/?key=${encodeURIComponent(key)}&vanityurl=${encodeURIComponent(vanity)}`;
+	const res = await deps.fetch(url, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
+	if (!res.ok) throw new Error(`Steam ResolveVanityURL failed (${res.status})`);
+	const data = (await res.json()) as { response?: { success?: number; steamid?: string } };
+	return data.response?.success === 1 && data.response.steamid ? data.response.steamid : null;
+}
+
 export async function fetchSteamOwnedGames(
 	deps: ServerDeps,
 	steamId: string

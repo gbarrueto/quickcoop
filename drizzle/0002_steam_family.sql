@@ -2,6 +2,7 @@ CREATE TABLE `steam_family_groups` (
 	`id` text PRIMARY KEY NOT NULL,
 	`owner_user_id` text NOT NULL,
 	`source` text NOT NULL,
+	`enabled` integer DEFAULT true NOT NULL,
 	`steam_family_group_id` text,
 	`name` text,
 	`synced_at` integer,

@@ -156,6 +156,8 @@ export const steamFamilyGroups = sqliteTable('steam_family_groups', {
 		.unique()
 		.references(() => user.id, { onDelete: 'cascade' }),
 	source: text('source').notNull(), // 'manual' | 'steam_sync'
+	/** Off keeps the members but leaves the family library out of matching. */
+	enabled: integer('enabled', { mode: 'boolean' }).notNull().default(true),
 	/** Steam's own id for the family, known only when read from Steam. */
 	steamFamilyGroupId: text('steam_family_group_id'),
 	name: text('name'),
