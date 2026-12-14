@@ -1,4 +1,4 @@
-import { libraryHasGame } from './matching';
+import { dedupeGameCards, libraryHasGame } from './matching';
 import type { FriendLibrarySnapshot, GameCard } from '../types';
 
 /** A game in a Steam family's shared library. */
@@ -72,7 +72,9 @@ export function checkPlayTogether(game: GameCard, players: MatchPlayer[]): PlayT
 				if (app || libraryHasGame(member.library, game)) continue;
 				return 'missing';
 			}
-			if (!app?.shareable) {
+			// The card being checked may know the game is excluded even when the family's
+			// libraries were read without that detail.
+			if (!app?.shareable || game.familySharing === false) {
 				if (!libraryHasGame(member.library, game)) return 'missing';
 				continue;
 			}
@@ -85,4 +87,56 @@ export function checkPlayTogether(game: GameCard, players: MatchPlayer[]): PlayT
 	}
 
 	return 'ok';
+}
+
+/** One member's Steam library, or null when Steam keeps it private. */
+export type FamilyMemberLibrary = {
+	steamId: string;
+	games: Array<Pick<GameCard, 'appId' | 'familySharing'>> | null;
+};
+
+/**
+ * A family's shared library from its members' Steam libraries. A game counts as shareable unless
+ * one of its cards says Family Sharing excludes it; listings saved before Steam's flag was read
+ * don't say, and are treated as shareable.
+ */
+export function buildSteamFamily(id: string, members: FamilyMemberLibrary[]): SteamFamily {
+	const apps = new Map<number, FamilyApp>();
+	for (const member of members) {
+		for (const game of member.games ?? []) {
+			if (!(game.appId > 0)) continue;
+			const app = apps.get(game.appId) ?? { ownerSteamIds: [], shareable: true };
+			if (!app.ownerSteamIds.includes(member.steamId)) app.ownerSteamIds.push(member.steamId);
+			if (game.familySharing === false) app.shareable = false;
+			apps.set(game.appId, app);
+		}
+	}
+	return { id, memberSteamIds: members.map((m) => m.steamId), apps };
+}
+
+/** Games other members can lend: Steam games Family Sharing allows, minus those already owned. */
+export function familyLendableGames(
+	memberGames: GameCard[][],
+	ownLibrary: FriendLibrarySnapshot
+): GameCard[] {
+	return dedupeGameCards(
+		memberGames
+			.flat()
+			.filter(
+				(game) =>
+					game.platform === 'steam' &&
+					game.familySharing !== false &&
+					!libraryHasGame(ownLibrary, game)
+			)
+	);
+}
+
+/** The family, among `families`, that holds any of a player's Steam accounts. */
+export function familyOf(steamIds: string[], families: SteamFamily[]): SteamFamily | undefined {
+	return families.find((family) => steamIds.some((id) => family.memberSteamIds.includes(id)));
+}
+
+/** The candidate games every player can play at the same time. */
+export function filterPlayableTogether(candidates: GameCard[], players: MatchPlayer[]): GameCard[] {
+	return candidates.filter((game) => checkPlayTogether(game, players) === 'ok');
 }

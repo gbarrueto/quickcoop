@@ -39,6 +39,8 @@ export type GameCard = {
 	requirements?: ParsedRequirements | null;
 	playtimeMinutes?: number;
 	dlcs?: GameDlc[];
+	/** Steam only: whether Steam Families can lend it. Missing when Steam has not said. */
+	familySharing?: boolean;
 };
 
 export type RecommendedGame = {

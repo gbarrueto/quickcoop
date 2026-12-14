@@ -445,11 +445,14 @@ function toUpsertInput(details: SteamAppDetails): UpsertListingInput {
 
 function toSteamGameCard(source: GameCardListingSource): GameCard {
 	const appId = Number(source.storeGameId) || 0;
-	return listingToGameCard(source, {
+	const card = listingToGameCard(source, {
 		platform: 'steam',
 		appId,
 		fallbackImageUrl: steamHeaderImageUrl(appId)
 	});
+	// Listings saved before the flag existed leave it unknown.
+	const familySharing = source.providerMeta?.familySharing;
+	return typeof familySharing === 'boolean' ? { ...card, familySharing } : card;
 }
 
 export async function buildSteamGameDetails(

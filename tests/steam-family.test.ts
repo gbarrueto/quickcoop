@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { toLibrarySnapshot } from '../src/lib/domain/matching';
 import {
+	buildSteamFamily,
 	checkPlayTogether,
 	type MatchPlayer,
 	type SteamFamily
@@ -87,5 +88,16 @@ describe('Steam family copies', () => {
 		const fam = family({ 570: { owners: ['ana'] } });
 
 		expect(checkPlayTogether(FREE, [member(fam, [FREE]), member(fam), member(fam)])).toBe('ok');
+	});
+
+	it('does not lend a game the checked card says is excluded, even if member libraries did not say', () => {
+		// Friend libraries are read without store details, so the family can't tell on its own.
+		const basic = buildSteamFamily('fam', [
+			{ steamId: 'owner', games: [{ appId: PAID.appId }] },
+			{ steamId: 'me', games: [] }
+		]);
+		const me: MatchPlayer = { library: none, offSteam: none, family: basic };
+		expect(checkPlayTogether(PAID, [me])).toBe('ok');
+		expect(checkPlayTogether({ ...PAID, familySharing: false }, [me])).toBe('missing');
 	});
 });
