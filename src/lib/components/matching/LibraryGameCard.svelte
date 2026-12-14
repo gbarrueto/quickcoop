@@ -1,0 +1,66 @@
+<script lang="ts">
+	import PlatformBadge from '$lib/components/PlatformBadge.svelte';
+	import GameCover from '$lib/components/GameCover.svelte';
+	import { formatGamePrice } from '$lib/domain/matching';
+	import type { GameCard } from '$lib/types';
+
+	let {
+		game,
+		showCover,
+		onSelectGame
+	}: {
+		game: GameCard;
+		/** False while the grid scrolls fast: the cover shows a skeleton instead of decoding. */
+		showCover: boolean;
+		onSelectGame: (game: GameCard) => void;
+	} = $props();
+
+	/** Cover width for one card; `sizes` follows the grid's 2 / 3 / 4 / 5 columns. */
+	const COVER_WIDTH = 480;
+	const COVER_SIZES = '(min-width: 1536px) 20vw, (min-width: 1280px) 25vw, (min-width: 640px) 33vw, 50vw';
+
+	let formattedPrice = $derived(formatGamePrice(game.price));
+	let displayTags = $derived((game.tags.length > 0 ? game.tags : (game.coopModes ?? [])).slice(0, 2));
+</script>
+
+<button
+	type="button"
+	onclick={() => onSelectGame(game)}
+	class="group flex flex-col overflow-hidden rounded-xl border border-border/70 bg-background/55 text-left transition-colors [contain:layout_paint_style] hover:border-primary/70 hover:bg-background/80 focus-visible:outline-2 focus-visible:outline-ring"
+>
+	<div class="relative aspect-[16/9] w-full overflow-hidden bg-muted/40">
+		<GameCover
+			url={game.imageUrl}
+			alt={game.name}
+			width={COVER_WIDTH}
+			sizes={COVER_SIZES}
+			deferred={!showCover}
+			rating={game.rating}
+			price={formattedPrice}
+			chipSize="sm"
+		>
+			{#snippet badge()}
+				<PlatformBadge platform={game.platform} />
+			{/snippet}
+		</GameCover>
+	</div>
+
+	<div class="flex flex-1 flex-col justify-between gap-2 p-2.5">
+		<h3
+			class="line-clamp-2 min-h-[2lh] text-xs font-semibold leading-snug text-foreground group-hover:text-secondary sm:text-sm"
+			title={game.name}
+		>
+			{game.name}
+		</h3>
+
+		<div class="flex h-5 min-w-0 gap-1 overflow-hidden">
+			{#each displayTags as tag (tag)}
+				<span
+					class="min-w-0 truncate rounded-md border border-border/60 bg-muted/45 px-1.5 py-0.5 text-[10px] text-muted-foreground"
+					>
+					{tag}
+				</span>
+			{/each}
+		</div>
+	</div>
+</button>
