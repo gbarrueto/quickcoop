@@ -114,6 +114,21 @@ export function buildSteamFamily(id: string, members: FamilyMemberLibrary[]): St
 	return { id, memberSteamIds: members.map((m) => m.steamId), apps };
 }
 
+/** A family from the shared library Steam reported, which also covers private members. */
+export function steamFamilyFromApps(
+	id: string,
+	memberSteamIds: string[],
+	apps: Array<{ appId: number; ownerSteamIds: string[]; shareable: boolean }>
+): SteamFamily {
+	return {
+		id,
+		memberSteamIds,
+		apps: new Map(
+			apps.map((app) => [app.appId, { ownerSteamIds: app.ownerSteamIds, shareable: app.shareable }])
+		)
+	};
+}
+
 /** Games other members can lend: Steam games Family Sharing allows, minus those already owned. */
 export function familyLendableGames(
 	memberGames: GameCard[][],

@@ -24,10 +24,20 @@ export type SteamProfile = {
 	isPrivate: boolean;
 };
 
+export type SharedFamilyApp = { appId: number; ownerSteamIds: string[]; shareable: boolean };
+
 export type SteamFamilyResponse = {
 	source: 'manual' | 'steam_sync';
 	enabled: boolean;
+	/** Steam's name for the family, when read from Steam. */
+	name: string | null;
+	/** When the family was last read from Steam (epoch ms). */
+	syncedAt: number | null;
 	members: SteamProfile[];
+	/** The shared library, when read from Steam. */
+	apps?: SharedFamilyApp[];
+	/** Games the family can lend the player, when read from Steam. */
+	games?: GameCard[];
 };
 
 export class ApiError extends Error {
@@ -263,13 +273,20 @@ export const apiClient = {
 	deleteSteamFamily: () =>
 		fetchJson<{ success: boolean }>('/api/steam/family', { method: 'DELETE' }),
 
+	syncSteamFamily: (token: string) =>
+		fetchJson<{ family: SteamFamilyResponse }>('/api/steam/family/sync', {
+			method: 'POST',
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify({ token })
+		}),
+
 	resolveSteamAccount: (query: string) =>
 		fetchJson<{ profile: SteamProfile | null }>(
 			`/api/steam/family/resolve?q=${encodeURIComponent(query)}`
 		),
 
 	friendSteamFamily: (userId: string) =>
-		fetchJson<{ memberSteamIds: string[] | null }>(
+		fetchJson<{ memberSteamIds: string[] | null; apps?: SharedFamilyApp[] }>(
 			`/api/steam/family/of/${encodeURIComponent(userId)}`
 		),
 

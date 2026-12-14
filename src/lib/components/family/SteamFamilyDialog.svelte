@@ -19,6 +19,12 @@
 	let lookup = $state('');
 	let looking = $state(false);
 	let lookupNotice = $state<string | null>(null);
+	/** A family read from Steam is shown as Steam reported it until the player edits it by hand. */
+	let editingByHand = $state(false);
+	let token = $state('');
+
+	/** Signed in to Steam, this page shows the web key that the family reader needs. */
+	const STEAM_KEY_PAGE = 'https://store.steampowered.com/pointssummary/ajaxgetasyncconfig';
 
 	// Start from the saved family each time the dialog opens.
 	$effect(() => {
@@ -27,8 +33,21 @@
 		query = '';
 		lookup = '';
 		lookupNotice = null;
+		editingByHand = false;
+		token = '';
 		familyStore.error = null;
 	});
+
+	let synced = $derived(familyStore.own?.source === 'steam_sync' && !editingByHand);
+	let syncedOn = $derived(
+		familyStore.own?.syncedAt
+			? new Date(familyStore.own.syncedAt).toLocaleDateString(undefined, {
+					day: 'numeric',
+					month: 'short',
+					year: 'numeric'
+				})
+			: null
+	);
 
 	let full = $derived(others.length + 1 >= MAX_MEMBERS);
 	let memberIds = $derived(new Set(others.map((m) => m.steamId)));
@@ -80,6 +99,19 @@
 		if (await familyStore.save(others.map((m) => m.steamId))) open = false;
 	}
 
+	async function readFromSteam(event: SubmitEvent) {
+		event.preventDefault();
+		const value = token.trim();
+		if (!value) return;
+		const ok = await familyStore.syncFromSteam(value);
+		// The key is only needed for that one request.
+		token = '';
+		if (ok) {
+			editingByHand = false;
+			others = (familyStore.own?.members ?? []).filter((m) => m.steamId !== sessionStore.steamId);
+		}
+	}
+
 	async function removeFamily() {
 		if (await familyStore.remove()) open = false;
 	}
@@ -95,7 +127,7 @@
 		/>
 		<span class="flex min-w-0 flex-1 flex-col">
 			<span class="truncate text-[15px]">{profile.name}</span>
-			{#if profile.isPrivate}
+			{#if profile.isPrivate && !synced}
 				<span class="text-[13px] text-amber-200">Private profile, lends nothing</span>
 			{/if}
 		</span>
@@ -118,8 +150,13 @@
 		<div class="flex flex-col gap-1.5 pr-8">
 			<h2 class="text-lg font-semibold">Steam family</h2>
 			<p class="text-sm text-muted-foreground">
-				Add the accounts in your Steam family. Games they can lend you count as yours, one player
-				per copy.
+				{#if synced}
+					{familyStore.own?.name ?? 'Your family'} as Steam listed it{syncedOn ? ` on ${syncedOn}` : ''}.
+					Games it can lend you count as yours, one player per copy.
+				{:else}
+					Add the accounts in your Steam family. Games they can lend you count as yours, one player
+					per copy.
+				{/if}
 			</p>
 		</div>
 
@@ -140,16 +177,16 @@
 					)}
 				{/if}
 				{#each others as profile (profile.steamId)}
-					{@render member(profile, true)}
+					{@render member(profile, !synced)}
 				{/each}
 			</ul>
 		</section>
 
-		{#if !full}
-			<section aria-labelledby="family-add" class="flex min-h-0 flex-col gap-3">
+		{#if !full && !synced}
+			<section aria-labelledby="family-add" class="flex shrink-0 flex-col gap-3">
 				<h3 id="family-add" class="px-1 text-[13px] text-muted-foreground">Add from your Steam friends</h3>
 				<SearchField bind:value={query} label="Search Steam friends" />
-				<ul class="-mx-2 flex max-h-56 min-h-0 flex-col gap-0.5 overflow-y-auto px-2">
+				<ul class="-mx-2 flex max-h-56 shrink-0 flex-col gap-0.5 overflow-y-auto px-2">
 					{#each steamFriends as identity (identity.accountId)}
 						<li>
 							<button
@@ -205,6 +242,47 @@
 			</section>
 		{/if}
 
+		<details class="group rounded-2xl px-1 text-sm">
+			<summary
+				class="cursor-pointer list-none text-[13px] text-muted-foreground transition-colors hover:text-foreground"
+			>
+				{synced ? 'Update from Steam' : 'Or read the family from Steam (advanced)'}
+			</summary>
+			<form onsubmit={readFromSteam} class="mt-3 flex flex-col gap-3">
+				<p class="text-[13px] text-muted-foreground">
+					Steam lists every member and shared game, private profiles included. It needs a key from
+					your Steam account that works for 24 hours. QuickCoop uses it once and does not keep it.
+				</p>
+				<ol class="flex list-decimal flex-col gap-1 pl-5 text-[13px] text-muted-foreground">
+					<li>
+						Signed in to Steam in this browser, open
+						<a
+							href={STEAM_KEY_PAGE}
+							target="_blank"
+							rel="noopener noreferrer"
+							class="text-foreground underline underline-offset-2 hover:text-secondary"
+							>this Steam page</a
+						>.
+					</li>
+					<li>Copy the text after <span class="text-foreground">"webapi_token":</span>, without the quotes.</li>
+				</ol>
+				<div class="flex gap-2">
+					<input
+						type="password"
+						bind:value={token}
+						autocomplete="off"
+						spellcheck="false"
+						aria-label="Steam key"
+						placeholder="Paste the key"
+						class="h-11 min-w-0 flex-1 rounded-full bg-background/70 px-4 text-sm text-foreground shadow-inset-well placeholder:text-muted-foreground focus:ring-2 focus:ring-ring/50 focus:outline-none"
+					/>
+					<button type="submit" disabled={!token.trim() || familyStore.saving} class="pill-btn">
+						{familyStore.saving ? 'Reading…' : 'Read family'}
+					</button>
+				</div>
+			</form>
+		</details>
+
 		{#if familyStore.error}
 			<p role="alert" class="px-1 text-[13px] text-red-300">{familyStore.error}</p>
 		{:else if lookupNotice}
@@ -226,6 +304,11 @@
 					Remove family
 				</button>
 			{/if}
+			{#if synced}
+				<button type="button" onclick={() => (editingByHand = true)} class="pill-btn is-ghost">
+					Edit by hand
+				</button>
+			{:else}
 			<button
 				type="button"
 				onclick={save}
@@ -234,6 +317,7 @@
 			>
 				{familyStore.saving ? 'Saving…' : 'Save family'}
 			</button>
+			{/if}
 		</div>
 	</div>
 </Modal>
