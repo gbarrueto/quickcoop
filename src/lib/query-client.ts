@@ -19,6 +19,7 @@ export const queryKeys = {
 	steamLibrary: (steamId: string) => ['steam', 'library', steamId] as const,
 	steamFriendLibrary: (steamId: string) => ['steam', 'friend-library', steamId] as const,
 	steamFriends: (steamId: string) => ['steam', 'friends', steamId] as const,
+	friendSteamFamily: (userId: string) => ['steam', 'family', userId] as const,
 	epicLibrary: (accountId: string) => ['epic', 'library', accountId] as const,
 	epicFriends: (accountId: string) => ['epic', 'friends', accountId] as const,
 	epicFriendLibrary: (userId: string) => ['epic', 'friend-library', userId] as const,

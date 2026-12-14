@@ -456,7 +456,18 @@ export function filterSharedGames(
 	});
 }
 
-export type LibrarySource = 'steam' | 'epic' | 'gamepass' | 'import';
+export type LibrarySource = 'steam' | 'family' | 'epic' | 'gamepass' | 'import';
+
+/** One library holding every game of the given ones. */
+export function mergeLibrarySnapshots(libraries: FriendLibrarySnapshot[]): FriendLibrarySnapshot {
+	const appIds = new Set<number>();
+	const nameKeys = new Set<string>();
+	for (const library of libraries) {
+		for (const id of library.appIds) appIds.add(id);
+		for (const key of library.nameKeys) nameKeys.add(key);
+	}
+	return { appIds, nameKeys };
+}
 
 export type SourceLibrary = { source: LibrarySource; library: FriendLibrarySnapshot };
 

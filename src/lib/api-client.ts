@@ -17,6 +17,19 @@ export type LibraryLoadProgress = {
 	batchSize: number;
 };
 
+export type SteamProfile = {
+	steamId: string;
+	name: string;
+	avatar: string | null;
+	isPrivate: boolean;
+};
+
+export type SteamFamilyResponse = {
+	source: 'manual' | 'steam_sync';
+	enabled: boolean;
+	members: SteamProfile[];
+};
+
 export class ApiError extends Error {
 	readonly status: number;
 
@@ -230,6 +243,35 @@ export const apiClient = {
 				qcoopUsername: string | null;
 			}>;
 		}>('/api/epic/friends'),
+
+	steamFamily: () => fetchJson<{ family: SteamFamilyResponse | null }>('/api/steam/family'),
+
+	saveSteamFamily: (memberSteamIds: string[]) =>
+		fetchJson<{ family: SteamFamilyResponse }>('/api/steam/family', {
+			method: 'PUT',
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify({ memberSteamIds })
+		}),
+
+	setSteamFamilyEnabled: (enabled: boolean) =>
+		fetchJson<{ enabled: boolean }>('/api/steam/family', {
+			method: 'PATCH',
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify({ enabled })
+		}),
+
+	deleteSteamFamily: () =>
+		fetchJson<{ success: boolean }>('/api/steam/family', { method: 'DELETE' }),
+
+	resolveSteamAccount: (query: string) =>
+		fetchJson<{ profile: SteamProfile | null }>(
+			`/api/steam/family/resolve?q=${encodeURIComponent(query)}`
+		),
+
+	friendSteamFamily: (userId: string) =>
+		fetchJson<{ memberSteamIds: string[] | null }>(
+			`/api/steam/family/of/${encodeURIComponent(userId)}`
+		),
 
 	epicFriendLibrary: (userId: string) =>
 		fetchJson<{ userId: string; games: Array<{ appId: number; name: string }> }>(
