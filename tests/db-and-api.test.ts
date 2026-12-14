@@ -1,10 +1,10 @@
 import { readFileSync } from 'node:fs';
 import { createClient, type Client } from '@libsql/client';
 import { count, eq } from 'drizzle-orm';
-import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { api } from '../src/lib/server/api';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { createApi } from '../src/lib/server/api';
+import { createServerDeps, type ServerDeps } from '../src/lib/server/deps';
 import { getCachedListings, upsertListings } from '../src/lib/server/db/catalog';
-import { __setTestDbClient, ensureDbSchema, getDb } from '../src/lib/server/db/client';
 import { runMigrations } from '../src/lib/server/db/migrate';
 import { renormalizeGameNames } from '../src/lib/server/db/renormalize';
 import { normalizeGameName } from '../src/lib/domain/matching';
@@ -16,6 +16,17 @@ import { deleteCache, getCache, setCache } from '../src/lib/server/db/kv-cache';
 import { externalAccounts, gameListings, games, kvCache } from '../src/lib/server/db/schema';
 import { mergeEnrichedMetadata } from '../src/lib/server/providers/enrichment';
 import { buildSteamGameDetails } from '../src/lib/server/providers/steam';
+
+// Each test builds its own app on an in-memory database. Tests that need the network set
+// `fakeFetch`; any other outgoing request fails the test.
+let deps: ServerDeps;
+let api: ReturnType<typeof createApi>;
+let fakeFetch: typeof fetch;
+
+const refuseFetch: typeof fetch = async (input) => {
+	const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+	throw new Error(`Unexpected fetch in test: ${url}`);
+};
 
 function extractCookies(res: Response): string {
 	const raw = res.headers.get('set-cookie') ?? '';
@@ -49,20 +60,23 @@ describe('Turso/libSQL persistence & Hono API', () => {
 
 	beforeEach(async () => {
 		client = createClient({ url: ':memory:' });
-		__setTestDbClient(client);
-		await ensureDbSchema();
+		fakeFetch = refuseFetch;
+		deps = createServerDeps({
+			client,
+			fetch: (input, init) => fakeFetch(input, init),
+			migrate: true
+		});
+		await deps.ready();
+		api = createApi(deps);
 	});
 
 	afterEach(() => {
+		client.close();
 		if (originalCurationSecret === undefined) {
 			delete process.env.CURATION_SECRET;
 		} else {
 			process.env.CURATION_SECRET = originalCurationSecret;
 		}
-	});
-
-	afterAll(() => {
-		__setTestDbClient(null);
 	});
 
 	it('finds games saved under the old name normalizer once their names are recomputed', async () => {
@@ -72,7 +86,7 @@ describe('Turso/libSQL persistence & Hono API', () => {
 		);
 
 		const report = await renormalizeGameNames(client, normalizeGameName);
-		await upsertListings('epic', [
+		await upsertListings(deps, 'epic', [
 			{
 				storeGameId: 'epic-ac',
 				title: "Assassin's Creed",
@@ -87,24 +101,26 @@ describe('Turso/libSQL persistence & Hono API', () => {
 		]);
 
 		expect(report).toEqual({ updated: 1, collisions: [] });
-		expect((await getCachedListings('epic', ['epic-ac'])).get('epic-ac')?.gameId).toBe('g-ac');
-		const [{ value: gameCount }] = await getDb().select({ value: count() }).from(games);
+		expect((await getCachedListings(deps, 'epic', ['epic-ac'])).get('epic-ac')?.gameId).toBe(
+			'g-ac'
+		);
+		const [{ value: gameCount }] = await deps.db.select({ value: count() }).from(games);
 		expect(gameCount).toBe(1);
 	});
 
 	it('kv-cache expires TTL entries and cleans them up on read', async () => {
-		await setCache('test:key', { hello: 'world' }, 60);
-		expect(await getCache<{ hello: string }>('test:key')).toEqual({ hello: 'world' });
+		await setCache(deps, 'test:key', { hello: 'world' }, 60);
+		expect(await getCache<{ hello: string }>(deps, 'test:key')).toEqual({ hello: 'world' });
 
-		await deleteCache('test:key');
-		expect(await getCache('test:key')).toBeNull();
+		await deleteCache(deps, 'test:key');
+		expect(await getCache(deps, 'test:key')).toBeNull();
 
-		await setCache('test:expired', { stale: true }, -1);
-		expect(await getCache('test:expired')).toBeNull();
+		await setCache(deps, 'test:expired', { stale: true }, -1);
+		expect(await getCache(deps, 'test:expired')).toBeNull();
 	});
 
 	it('upsertListings shares canonical games across stores and updates in-place with zero orphan rows', async () => {
-		const steamIds = await upsertListings('steam', [
+		const steamIds = await upsertListings(deps, 'steam', [
 			{
 				storeGameId: '620',
 				title: 'Portal 2',
@@ -126,9 +142,9 @@ describe('Turso/libSQL persistence & Hono API', () => {
 			}
 		]);
 
-		const canonicalGameId = (await getCachedListings('steam', ['620'])).get('620')!.gameId;
+		const canonicalGameId = (await getCachedListings(deps, 'steam', ['620'])).get('620')!.gameId;
 
-		await upsertListings('epic', [
+		await upsertListings(deps, 'epic', [
 			{
 				storeGameId: 'epic-portal-2',
 				title: 'Portal 2!',
@@ -143,7 +159,7 @@ describe('Turso/libSQL persistence & Hono API', () => {
 			}
 		]);
 
-		const reupsertedIds = await upsertListings('steam', [
+		const reupsertedIds = await upsertListings(deps, 'steam', [
 			{
 				storeGameId: '620',
 				title: 'Portal 2',
@@ -160,13 +176,15 @@ describe('Turso/libSQL persistence & Hono API', () => {
 		]);
 
 		expect(reupsertedIds.get('620')).toBe(steamIds.get('620'));
-		const db = getDb();
+		const db = deps.db;
 		const [{ value: gameCount }] = await db.select({ value: count() }).from(games);
 		const [{ value: listingCount }] = await db.select({ value: count() }).from(gameListings);
 		expect(gameCount).toBe(1);
 		expect(listingCount).toBe(2);
 
-		const epicCached = (await getCachedListings('epic', ['epic-portal-2'])).get('epic-portal-2');
+		const epicCached = (await getCachedListings(deps, 'epic', ['epic-portal-2'])).get(
+			'epic-portal-2'
+		);
 		expect(epicCached?.gameId).toBe(canonicalGameId);
 		// Re-upserting Steam must preserve tags merged from Epic on the canonical games row
 		expect(epicCached?.gameTags).toEqual(
@@ -186,17 +204,17 @@ describe('Turso/libSQL persistence & Hono API', () => {
 			providerMeta: {},
 			kind: 'game' as const
 		};
-		await upsertListings('steam', [
+		await upsertListings(deps, 'steam', [
 			{ ...listing, requirements: { os: 'Windows 10', memoryGb: 4, rawText: 'OS: Windows 10' } }
 		]);
-		await upsertListings('steam', [{ ...listing, requirements: { os: '', rawText: '' } }]);
+		await upsertListings(deps, 'steam', [{ ...listing, requirements: { os: '', rawText: '' } }]);
 
-		const cached = (await getCachedListings('steam', ['620'])).get('620');
+		const cached = (await getCachedListings(deps, 'steam', ['620'])).get('620');
 		expect(cached?.requirements).toMatchObject({ os: 'Windows 10', memoryGb: 4 });
 	});
 
 	it('GET /api/catalog/recommendations ranks Turso catalog candidates by tag overlap', async () => {
-		await upsertListings('steam', [
+		await upsertListings(deps, 'steam', [
 			{
 				storeGameId: '548430',
 				title: 'Deep Rock Galactic',
@@ -261,7 +279,7 @@ describe('Turso/libSQL persistence & Hono API', () => {
 	it('GET & POST /api/admin/curate enforce CURATION_SECRET and backfill incomplete Epic listings', async () => {
 		process.env.CURATION_SECRET = 'test-curation-secret';
 
-		await upsertListings('epic', [
+		await upsertListings(deps, 'epic', [
 			{
 				storeGameId: 'epic-it-takes-two',
 				title: 'It Takes Two',
@@ -368,7 +386,7 @@ describe('Turso/libSQL persistence & Hono API', () => {
 		expect(patchRes.status).toBe(200);
 		expect(await patchRes.json()).toEqual({ updated: 1, notFound: 0 });
 
-		const cached = (await getCachedListings('epic', ['epic-it-takes-two'])).get(
+		const cached = (await getCachedListings(deps, 'epic', ['epic-it-takes-two'])).get(
 			'epic-it-takes-two'
 		);
 		expect(cached?.rating).toBe(93);
@@ -466,12 +484,11 @@ describe('Turso/libSQL persistence & Hono API', () => {
 	});
 
 	it('GET /api/steam/library?stream=1 emits NDJSON progress only when uncached games exist', async () => {
-		const originalFetch = globalThis.fetch;
 		const originalSteamKey = process.env.STEAM_API_KEY;
 		process.env.STEAM_API_KEY = 'test-steam-key';
 
 		// Pre-cache app 620 so only app 400 is missing from the catalog
-		await upsertListings('steam', [
+		await upsertListings(deps, 'steam', [
 			{
 				storeGameId: '620',
 				title: 'Portal 2',
@@ -486,7 +503,7 @@ describe('Turso/libSQL persistence & Hono API', () => {
 			}
 		]);
 
-		globalThis.fetch = (async (input: string | URL | Request) => {
+		fakeFetch = (async (input: string | URL | Request) => {
 			const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
 			if (url.includes('GetOwnedGames')) {
 				return new Response(
@@ -549,7 +566,6 @@ describe('Turso/libSQL persistence & Hono API', () => {
 			const secondBody = (await secondRes.json()) as { games: Array<{ appId: number }> };
 			expect(secondBody.games.map((g) => g.appId)).toEqual([620, 400]);
 		} finally {
-			globalThis.fetch = originalFetch;
 			if (originalSteamKey === undefined) {
 				delete process.env.STEAM_API_KEY;
 			} else {
@@ -564,8 +580,8 @@ describe('Turso/libSQL persistence & Hono API', () => {
 		const steamId = '76561198000000042';
 
 		const results = await Promise.allSettled([
-			saveExternalAccount(userA.userId, 'steam', steamId),
-			saveExternalAccount(userB.userId, 'steam', steamId)
+			saveExternalAccount(deps, userA.userId, 'steam', steamId),
+			saveExternalAccount(deps, userB.userId, 'steam', steamId)
 		]);
 
 		expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
@@ -573,7 +589,7 @@ describe('Turso/libSQL persistence & Hono API', () => {
 		expect(rejected?.status === 'rejected' && rejected.reason).toBeInstanceOf(
 			DuplicateAccountLinkError
 		);
-		const rows = await getDb()
+		const rows = await deps.db
 			.select()
 			.from(externalAccounts)
 			.where(eq(externalAccounts.providerAccountId, steamId));
@@ -581,8 +597,6 @@ describe('Turso/libSQL persistence & Hono API', () => {
 	});
 
 	it('Epic zero-token sync persists all games (>35), revokes session token, enforces mutual friend auth, and migrates guest snapshots without storing tokens', async () => {
-		const originalFetch = globalThis.fetch;
-
 		const userA = await signUpAndGetCookie('Alice', 'alice@example.com');
 		const userB = await signUpAndGetCookie('Bob', 'bob@example.com');
 
@@ -613,7 +627,7 @@ describe('Turso/libSQL persistence & Hono API', () => {
 			}
 		];
 
-		globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+		fakeFetch = (async (input: string | URL | Request, init?: RequestInit) => {
 			const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
 			const method = init?.method ?? 'GET';
 
@@ -806,208 +820,202 @@ describe('Turso/libSQL persistence & Hono API', () => {
 			throw new Error(`Unexpected fetch in Epic zero-token test: ${method} ${url}`);
 		}) as typeof fetch;
 
-		try {
-			// 0. Invalid/expired code -> 400; non-JSON content-type -> 415
-			const badCt = await api.request('http://localhost:5173/api/epic/sync', {
-				method: 'POST',
-				headers: { 'content-type': 'text/plain', cookie: userA.cookie },
-				body: JSON.stringify({ authorizationCode: CODE_ALICE })
-			});
-			expect(badCt.status).toBe(415);
+		// 0. Invalid/expired code -> 400; non-JSON content-type -> 415
+		const badCt = await api.request('http://localhost:5173/api/epic/sync', {
+			method: 'POST',
+			headers: { 'content-type': 'text/plain', cookie: userA.cookie },
+			body: JSON.stringify({ authorizationCode: CODE_ALICE })
+		});
+		expect(badCt.status).toBe(415);
 
-			const expiredRes = await api.request('http://localhost:5173/api/epic/sync', {
-				method: 'POST',
-				headers: { 'content-type': 'application/json', cookie: userA.cookie },
-				body: JSON.stringify({ authorizationCode: CODE_EXPIRED })
-			});
-			expect(expiredRes.status).toBe(400);
+		const expiredRes = await api.request('http://localhost:5173/api/epic/sync', {
+			method: 'POST',
+			headers: { 'content-type': 'application/json', cookie: userA.cookie },
+			body: JSON.stringify({ authorizationCode: CODE_EXPIRED })
+		});
+		expect(expiredRes.status).toBe(400);
 
-			// Library failure during sync STILL actively revokes the transient token
-			const failLibRes = await api.request('http://localhost:5173/api/epic/sync', {
-				method: 'POST',
-				headers: { 'content-type': 'application/json', cookie: userA.cookie },
-				body: JSON.stringify({ authorizationCode: CODE_FAIL_LIB })
-			});
-			expect(failLibRes.status).toBe(500);
-			expect(killedTokens).toContain('secret-token-fail-lib');
+		// Library failure during sync STILL actively revokes the transient token
+		const failLibRes = await api.request('http://localhost:5173/api/epic/sync', {
+			method: 'POST',
+			headers: { 'content-type': 'application/json', cookie: userA.cookie },
+			body: JSON.stringify({ authorizationCode: CODE_FAIL_LIB })
+		});
+		expect(failLibRes.status).toBe(500);
+		expect(killedTokens).toContain('secret-token-fail-lib');
 
-			// 1. Alice syncs while friends endpoint fails: library (all 40 games) still persists & token is revoked
-			const syncA1 = await api.request('http://localhost:5173/api/epic/sync', {
-				method: 'POST',
-				headers: { 'content-type': 'application/json', cookie: userA.cookie },
-				body: JSON.stringify({ authorizationCode: CODE_ALICE })
-			});
-			expect(syncA1.status).toBe(200);
-			const syncA1Body = (await syncA1.json()) as {
-				gamesCount: number;
-				friendsSynced: boolean;
-				lastSyncedAt: number;
-			};
-			expect(syncA1Body.gamesCount).toBe(40);
-			expect(syncA1Body.friendsSynced).toBe(false);
-			expect(syncA1Body.lastSyncedAt).toBeGreaterThan(0);
-			expect(killedTokens).toContain('secret-token-alice');
+		// 1. Alice syncs while friends endpoint fails: library (all 40 games) still persists & token is revoked
+		const syncA1 = await api.request('http://localhost:5173/api/epic/sync', {
+			method: 'POST',
+			headers: { 'content-type': 'application/json', cookie: userA.cookie },
+			body: JSON.stringify({ authorizationCode: CODE_ALICE })
+		});
+		expect(syncA1.status).toBe(200);
+		const syncA1Body = (await syncA1.json()) as {
+			gamesCount: number;
+			friendsSynced: boolean;
+			lastSyncedAt: number;
+		};
+		expect(syncA1Body.gamesCount).toBe(40);
+		expect(syncA1Body.friendsSynced).toBe(false);
+		expect(syncA1Body.lastSyncedAt).toBeGreaterThan(0);
+		expect(killedTokens).toContain('secret-token-alice');
 
-			// Duplicate Epic account link by Bob -> 409 AND still revokes the transient token
-			const killedBeforeDup = killedTokens.filter((t) => t === 'secret-token-alice').length;
-			const dupRes = await api.request('http://localhost:5173/api/epic/sync', {
-				method: 'POST',
-				headers: { 'content-type': 'application/json', cookie: userB.cookie },
-				body: JSON.stringify({ authorizationCode: CODE_ALICE })
-			});
-			expect(dupRes.status).toBe(409);
-			expect(killedTokens.filter((t) => t === 'secret-token-alice').length).toBe(
-				killedBeforeDup + 1
-			);
+		// Duplicate Epic account link by Bob -> 409 AND still revokes the transient token
+		const killedBeforeDup = killedTokens.filter((t) => t === 'secret-token-alice').length;
+		const dupRes = await api.request('http://localhost:5173/api/epic/sync', {
+			method: 'POST',
+			headers: { 'content-type': 'application/json', cookie: userB.cookie },
+			body: JSON.stringify({ authorizationCode: CODE_ALICE })
+		});
+		expect(dupRes.status).toBe(409);
+		expect(killedTokens.filter((t) => t === 'secret-token-alice').length).toBe(killedBeforeDup + 1);
 
-			const db = getDb();
-			const aliceRow = await db
-				.select()
-				.from(externalAccounts)
-				.where(eq(externalAccounts.userId, userA.userId))
-				.get();
-			expect(aliceRow?.lastSyncedAt).toBe(syncA1Body.lastSyncedAt);
+		const db = deps.db;
+		const aliceRow = await db
+			.select()
+			.from(externalAccounts)
+			.where(eq(externalAccounts.userId, userA.userId))
+			.get();
+		expect(aliceRow?.lastSyncedAt).toBe(syncA1Body.lastSyncedAt);
 
-			// GET /api/epic/library serves all 40 base games (none dropped past 35) without using any user token
-			const libA = await api.request('http://localhost:5173/api/epic/library', {
-				headers: { cookie: userA.cookie }
-			});
-			expect(libA.status).toBe(200);
-			const libABody = (await libA.json()) as {
-				synced: boolean;
-				gamesCount: number;
-				games: Array<{ storeGameId: string; dlcs?: Array<{ storeGameId: string }> }>;
-			};
-			expect(libABody.synced).toBe(true);
-			expect(libABody.gamesCount).toBe(40);
-			const game0 = libABody.games.find((g) => g.storeGameId === 'cat-game-0');
-			expect(game0?.dlcs?.map((d) => d.storeGameId)).toEqual(['cat-dlc-0']);
+		// GET /api/epic/library serves all 40 base games (none dropped past 35) without using any user token
+		const libA = await api.request('http://localhost:5173/api/epic/library', {
+			headers: { cookie: userA.cookie }
+		});
+		expect(libA.status).toBe(200);
+		const libABody = (await libA.json()) as {
+			synced: boolean;
+			gamesCount: number;
+			games: Array<{ storeGameId: string; dlcs?: Array<{ storeGameId: string }> }>;
+		};
+		expect(libABody.synced).toBe(true);
+		expect(libABody.gamesCount).toBe(40);
+		const game0 = libABody.games.find((g) => g.storeGameId === 'cat-game-0');
+		expect(game0?.dlcs?.map((d) => d.storeGameId)).toEqual(['cat-dlc-0']);
 
-			// 2. Re-sync removes stale games (game 39 dropped -> 39 games) & mutual friendship enforcement
-			failFriendsForAlice = false;
-			aliceDropGame39 = true;
-			const syncA2 = await api.request('http://localhost:5173/api/epic/sync', {
-				method: 'POST',
-				headers: { 'content-type': 'application/json', cookie: userA.cookie },
-				body: JSON.stringify({ authorizationCode: CODE_ALICE })
-			});
-			expect(syncA2.status).toBe(200);
-			const libAAfterDrop = await api.request('http://localhost:5173/api/epic/library', {
-				headers: { cookie: userA.cookie }
-			});
-			expect(((await libAAfterDrop.json()) as { gamesCount: number }).gamesCount).toBe(39);
+		// 2. Re-sync removes stale games (game 39 dropped -> 39 games) & mutual friendship enforcement
+		failFriendsForAlice = false;
+		aliceDropGame39 = true;
+		const syncA2 = await api.request('http://localhost:5173/api/epic/sync', {
+			method: 'POST',
+			headers: { 'content-type': 'application/json', cookie: userA.cookie },
+			body: JSON.stringify({ authorizationCode: CODE_ALICE })
+		});
+		expect(syncA2.status).toBe(200);
+		const libAAfterDrop = await api.request('http://localhost:5173/api/epic/library', {
+			headers: { cookie: userA.cookie }
+		});
+		expect(((await libAAfterDrop.json()) as { gamesCount: number }).gamesCount).toBe(39);
 
-			const syncB1 = await api.request('http://localhost:5173/api/epic/sync', {
-				method: 'POST',
-				headers: { 'content-type': 'application/json', cookie: userB.cookie },
-				body: JSON.stringify({ authorizationCode: CODE_BOB })
-			});
-			expect(syncB1.status).toBe(200);
+		const syncB1 = await api.request('http://localhost:5173/api/epic/sync', {
+			method: 'POST',
+			headers: { 'content-type': 'application/json', cookie: userB.cookie },
+			body: JSON.stringify({ authorizationCode: CODE_BOB })
+		});
+		expect(syncB1.status).toBe(200);
 
-			const oneSided = await api.request(
-				`http://localhost:5173/api/epic/friend-library/${userB.userId}`,
-				{ headers: { cookie: userA.cookie } }
-			);
-			expect(oneSided.status).toBe(403);
+		const oneSided = await api.request(
+			`http://localhost:5173/api/epic/friend-library/${userB.userId}`,
+			{ headers: { cookie: userA.cookie } }
+		);
+		expect(oneSided.status).toBe(403);
 
-			// Once Bob re-syncs with Alice in Bob's friends list -> 200 (base games only, DLC excluded)
-			bobListsAlice = true;
-			const syncB2 = await api.request('http://localhost:5173/api/epic/sync', {
-				method: 'POST',
-				headers: { 'content-type': 'application/json', cookie: userB.cookie },
-				body: JSON.stringify({ authorizationCode: CODE_BOB })
-			});
-			expect(syncB2.status).toBe(200);
+		// Once Bob re-syncs with Alice in Bob's friends list -> 200 (base games only, DLC excluded)
+		bobListsAlice = true;
+		const syncB2 = await api.request('http://localhost:5173/api/epic/sync', {
+			method: 'POST',
+			headers: { 'content-type': 'application/json', cookie: userB.cookie },
+			body: JSON.stringify({ authorizationCode: CODE_BOB })
+		});
+		expect(syncB2.status).toBe(200);
 
-			const mutual = await api.request(
-				`http://localhost:5173/api/epic/friend-library/${userB.userId}`,
-				{ headers: { cookie: userA.cookie } }
-			);
-			expect(mutual.status).toBe(200);
-			const mutualBody = (await mutual.json()) as { games: Array<{ name: string }> };
-			expect(mutualBody.games.map((g) => g.name)).toEqual(['Title cat-bob-1']);
+		const mutual = await api.request(
+			`http://localhost:5173/api/epic/friend-library/${userB.userId}`,
+			{ headers: { cookie: userA.cookie } }
+		);
+		expect(mutual.status).toBe(200);
+		const mutualBody = (await mutual.json()) as { games: Array<{ name: string }> };
+		expect(mutualBody.games.map((g) => g.name)).toEqual(['Title cat-bob-1']);
 
-			// 3. Guest zero-token snapshot in kv_cache + stale (>60m) rejection + fresh migration
-			const guestSync = await api.request('http://localhost:5173/api/epic/sync', {
-				method: 'POST',
-				headers: { 'content-type': 'application/json' },
-				body: JSON.stringify({ authorizationCode: CODE_GUEST })
-			});
-			expect(guestSync.status).toBe(200);
-			expect(killedTokens).toContain('secret-token-guest');
-			const guestCookie = extractCookies(guestSync);
-			expect(guestCookie).toContain('qcoop_epic_session=');
+		// 3. Guest zero-token snapshot in kv_cache + stale (>60m) rejection + fresh migration
+		const guestSync = await api.request('http://localhost:5173/api/epic/sync', {
+			method: 'POST',
+			headers: { 'content-type': 'application/json' },
+			body: JSON.stringify({ authorizationCode: CODE_GUEST })
+		});
+		expect(guestSync.status).toBe(200);
+		expect(killedTokens).toContain('secret-token-guest');
+		const guestCookie = extractCookies(guestSync);
+		expect(guestCookie).toContain('qcoop_epic_session=');
 
-			// Confirm zero tokens appear anywhere in kv_cache rows
-			const allKv = await db.select().from(kvCache);
-			for (const entry of allKv) {
-				expect(entry.valueJson).not.toContain('secret-token-guest');
-				expect(entry.valueJson).not.toContain('secret-refresh-guest');
-			}
-
-			// Stale guest snapshot (> 60 minutes) must be rejected on migrate (shared-PC safeguard)
-			const userC = await signUpAndGetCookie('Carol', 'carol@example.com');
-			const staleSessionId = 'stale-guest-sid';
-			await setCache(
-				`epic:snapshot:${staleSessionId}`,
-				{
-					accountId: 'epic-stale',
-					displayName: 'StaleGuest',
-					storeGameIds: ['cat-guest-1'],
-					friends: [],
-					friendsSynced: true,
-					syncedAt: Date.now() - 2 * 60 * 60 * 1000
-				},
-				3600,
-				{ skipL1: true }
-			);
-			const staleMigrate = await api.request('http://localhost:5173/api/epic/auth/migrate', {
-				method: 'POST',
-				headers: { cookie: `${userC.cookie}; qcoop_epic_session=${staleSessionId}` }
-			});
-			expect(staleMigrate.status).toBe(409);
-
-			// Guest can read their library from snapshot
-			const guestLib = await api.request('http://localhost:5173/api/epic/library', {
-				headers: { cookie: guestCookie }
-			});
-			expect(guestLib.status).toBe(200);
-			const guestLibBody = (await guestLib.json()) as { gamesCount: number };
-			expect(guestLibBody.gamesCount).toBe(1);
-
-			// Migrate fresh guest snapshot into Carol
-			const migrateRes = await api.request('http://localhost:5173/api/epic/auth/migrate', {
-				method: 'POST',
-				headers: { cookie: `${userC.cookie}; ${guestCookie}` }
-			});
-			expect(migrateRes.status).toBe(200);
-			expect(await migrateRes.json()).toMatchObject({ migrated: true, accountId: 'epic-guest' });
-
-			const carolRow = await db
-				.select()
-				.from(externalAccounts)
-				.where(eq(externalAccounts.userId, userC.userId))
-				.get();
-			expect(carolRow?.providerAccountId).toBe('epic-guest');
-
-			const carolLib = await api.request('http://localhost:5173/api/epic/library', {
-				headers: { cookie: userC.cookie }
-			});
-			expect(carolLib.status).toBe(200);
-			expect(((await carolLib.json()) as { gamesCount: number }).gamesCount).toBe(1);
-		} finally {
-			globalThis.fetch = originalFetch;
+		// Confirm zero tokens appear anywhere in kv_cache rows
+		const allKv = await db.select().from(kvCache);
+		for (const entry of allKv) {
+			expect(entry.valueJson).not.toContain('secret-token-guest');
+			expect(entry.valueJson).not.toContain('secret-refresh-guest');
 		}
+
+		// Stale guest snapshot (> 60 minutes) must be rejected on migrate (shared-PC safeguard)
+		const userC = await signUpAndGetCookie('Carol', 'carol@example.com');
+		const staleSessionId = 'stale-guest-sid';
+		await setCache(
+			deps,
+			`epic:snapshot:${staleSessionId}`,
+			{
+				accountId: 'epic-stale',
+				displayName: 'StaleGuest',
+				storeGameIds: ['cat-guest-1'],
+				friends: [],
+				friendsSynced: true,
+				syncedAt: Date.now() - 2 * 60 * 60 * 1000
+			},
+			3600,
+			{ skipL1: true }
+		);
+		const staleMigrate = await api.request('http://localhost:5173/api/epic/auth/migrate', {
+			method: 'POST',
+			headers: { cookie: `${userC.cookie}; qcoop_epic_session=${staleSessionId}` }
+		});
+		expect(staleMigrate.status).toBe(409);
+
+		// Guest can read their library from snapshot
+		const guestLib = await api.request('http://localhost:5173/api/epic/library', {
+			headers: { cookie: guestCookie }
+		});
+		expect(guestLib.status).toBe(200);
+		const guestLibBody = (await guestLib.json()) as { gamesCount: number };
+		expect(guestLibBody.gamesCount).toBe(1);
+
+		// Migrate fresh guest snapshot into Carol
+		const migrateRes = await api.request('http://localhost:5173/api/epic/auth/migrate', {
+			method: 'POST',
+			headers: { cookie: `${userC.cookie}; ${guestCookie}` }
+		});
+		expect(migrateRes.status).toBe(200);
+		expect(await migrateRes.json()).toMatchObject({ migrated: true, accountId: 'epic-guest' });
+
+		const carolRow = await db
+			.select()
+			.from(externalAccounts)
+			.where(eq(externalAccounts.userId, userC.userId))
+			.get();
+		expect(carolRow?.providerAccountId).toBe('epic-guest');
+
+		const carolLib = await api.request('http://localhost:5173/api/epic/library', {
+			headers: { cookie: userC.cookie }
+		});
+		expect(carolLib.status).toBe(200);
+		expect(((await carolLib.json()) as { gamesCount: number }).gamesCount).toBe(1);
 	});
 
 	it('GET /api/steam/friends tells only the Steam account owner which friends are on QuickCoop', async () => {
-		const originalFetch = globalThis.fetch;
 		const originalSteamKey = process.env.STEAM_API_KEY;
 		process.env.STEAM_API_KEY = 'test-steam-key';
 
 		const owner = await signUpAndGetCookie('Owner', 'owner@example.com');
 		const friend = await signUpAndGetCookie('FriendOnQcoop', 'friend@example.com');
-		const db = getDb();
+		const db = deps.db;
 		await db.insert(externalAccounts).values([
 			{
 				id: 'ext-owner',
@@ -1025,7 +1033,7 @@ describe('Turso/libSQL persistence & Hono API', () => {
 			}
 		]);
 
-		globalThis.fetch = (async (input: string | URL | Request) => {
+		fakeFetch = (async (input: string | URL | Request) => {
 			const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
 			if (url.includes('GetFriendList')) {
 				return Response.json({
@@ -1065,7 +1073,6 @@ describe('Turso/libSQL persistence & Hono API', () => {
 			const strangerBody = (await strangerRes.json()) as FriendsBody;
 			expect(qcoopIdOf(strangerBody, '76561198000000020')).toBeNull();
 		} finally {
-			globalThis.fetch = originalFetch;
 			if (originalSteamKey === undefined) delete process.env.STEAM_API_KEY;
 			else process.env.STEAM_API_KEY = originalSteamKey;
 		}
@@ -1090,13 +1097,12 @@ describe('Turso/libSQL persistence & Hono API', () => {
 		expect(ratedTarget.coopModes).toEqual(['Online Co-op', 'Split Screen']);
 		expect(ratedTarget.maxPlayers).toBe('Up to 2 players');
 
-		const originalFetch = globalThis.fetch;
 		const originalClientId = process.env.IGDB_CLIENT_ID;
 		const originalClientSecret = process.env.IGDB_CLIENT_SECRET;
 		process.env.IGDB_CLIENT_ID = 'test-igdb-id';
 		process.env.IGDB_CLIENT_SECRET = 'test-igdb-secret';
 
-		globalThis.fetch = (async (input: string | URL | Request) => {
+		fakeFetch = (async (input: string | URL | Request) => {
 			const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
 			if (url.includes('appdetails?appids=620')) {
 				return Response.json({
@@ -1142,15 +1148,13 @@ describe('Turso/libSQL persistence & Hono API', () => {
 		}) as typeof fetch;
 
 		try {
-			const { games: loaded } = await buildSteamGameDetails([620, 999]);
+			const { games: loaded } = await buildSteamGameDetails(deps, [620, 999]);
 			const portal = loaded.find((g) => g.appId === 620);
 			const unrated = loaded.find((g) => g.appId === 999);
 			expect(portal?.rating).toBe(95);
 			expect(unrated?.rating).toBe(84);
 			expect(unrated?.tags).toEqual(expect.arrayContaining(['Action', 'Online Co-op', 'Indie']));
 		} finally {
-			globalThis.fetch = originalFetch;
-			await deleteCache('igdb:oauth_token');
 			if (originalClientId === undefined) delete process.env.IGDB_CLIENT_ID;
 			else process.env.IGDB_CLIENT_ID = originalClientId;
 			if (originalClientSecret === undefined) delete process.env.IGDB_CLIENT_SECRET;

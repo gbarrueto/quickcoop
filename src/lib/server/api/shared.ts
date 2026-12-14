@@ -1,10 +1,10 @@
+import type { ServerDeps } from '../deps';
 import type { Context } from 'hono';
 import { getCookie, deleteCookie } from 'hono/cookie';
 import { and, eq, inArray } from 'drizzle-orm';
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import type { GameCard } from '$lib/types';
 import { getAuthSecret } from '../auth';
-import { ensureDbSchema, getDb } from '../db/client';
 import { deleteCache, getCache } from '../db/kv-cache';
 import { externalAccounts, user as userTable } from '../db/schema';
 import type { EpicFriend } from '../db/epic-accounts';
@@ -26,6 +26,8 @@ export type EpicGuestSnapshot = {
 
 export type ApiEnv = {
 	Variables: {
+		/** The app's database and network clients, set by `createApi` on every request. */
+		deps: ServerDeps;
 		userId: string | null;
 		user: { id: string; email: string; name: string } | null;
 	};
@@ -127,28 +129,31 @@ export function getPublicOrigin(c: Context<ApiEnv>): string {
 }
 
 export async function readGuestEpicSnapshot(
+	deps: ServerDeps,
 	sessionId: string | undefined
 ): Promise<EpicGuestSnapshot | null> {
 	if (!sessionId) return null;
-	return getCache<EpicGuestSnapshot>(`epic:snapshot:${sessionId}`, { skipL1: true });
+	return getCache<EpicGuestSnapshot>(deps, `epic:snapshot:${sessionId}`, { skipL1: true });
 }
 
 export async function clearGuestEpicSnapshot(c: Context<ApiEnv>): Promise<void> {
+	const deps = c.var.deps;
 	const sessionId = getCookie(c, EPIC_SESSION_COOKIE);
 	if (!sessionId) return;
-	await deleteCache(`epic:snapshot:${sessionId}`);
+	await deleteCache(deps, `epic:snapshot:${sessionId}`);
 	deleteCookie(c, EPIC_SESSION_COOKIE, { path: '/' });
 }
 
 /** Maps store account ids to the QuickCoop users that linked them, in chunked queries. */
 export async function findQcoopUsersByAccount(
+	deps: ServerDeps,
 	provider: 'steam' | 'epic',
 	accountIds: string[]
 ): Promise<Map<string, { userId: string; username: string }>> {
 	const found = new Map<string, { userId: string; username: string }>();
 	if (accountIds.length === 0) return found;
-	await ensureDbSchema();
-	const db = getDb();
+	await deps.ready();
+	const db = deps.db;
 	for (let i = 0; i < accountIds.length; i += 200) {
 		const matches = await db
 			.select({

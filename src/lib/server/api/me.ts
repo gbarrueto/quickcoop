@@ -2,7 +2,6 @@ import { Hono } from 'hono';
 import { getCookie } from 'hono/cookie';
 import { eq } from 'drizzle-orm';
 import { sanitizePlayerSpecs } from '$lib/domain/specs';
-import { ensureDbSchema, getDb } from '../db/client';
 import { externalAccounts, user as userTable } from '../db/schema';
 import {
 	EPIC_GUEST_MIGRATE_MAX_AGE_MS,
@@ -16,6 +15,7 @@ import {
 export const me = new Hono<ApiEnv>();
 
 me.get('/', async (c) => {
+	const deps = c.var.deps;
 	const currentUser = c.get('user');
 	const accounts: {
 		steamId: string | null;
@@ -33,8 +33,8 @@ me.get('/', async (c) => {
 	let playerSpecs = null;
 
 	if (currentUser) {
-		await ensureDbSchema();
-		const db = getDb();
+		await deps.ready();
+		const db = deps.db;
 		const [extRows, userRow] = await Promise.all([
 			db.select().from(externalAccounts).where(eq(externalAccounts.userId, currentUser.id)),
 			db.select().from(userTable).where(eq(userTable.id, currentUser.id)).get()
@@ -62,7 +62,7 @@ me.get('/', async (c) => {
 	const linkedEpicId = accounts.epicAccountId;
 
 	const proofSteamId = verifySteamProof(getCookie(c, STEAM_PROOF_COOKIE));
-	const guestEpic = await readGuestEpicSnapshot(getCookie(c, EPIC_SESSION_COOKIE));
+	const guestEpic = await readGuestEpicSnapshot(deps, getCookie(c, EPIC_SESSION_COOKIE));
 
 	if (!currentUser && guestEpic) {
 		accounts.epicAccountId = guestEpic.accountId;
@@ -88,14 +88,15 @@ me.get('/', async (c) => {
 });
 
 me.patch('/specs', async (c) => {
+	const deps = c.var.deps;
 	const userId = c.get('userId');
 	if (!userId) return c.json({ saved: false }, 200);
 
 	const specs = sanitizePlayerSpecs(await c.req.json().catch(() => null));
 	if (!specs) return c.json({ error: 'Invalid specs payload' }, 400);
 
-	await ensureDbSchema();
-	await getDb()
+	await deps.ready();
+	await deps.db
 		.update(userTable)
 		.set({ playerSpecsJson: JSON.stringify(specs), updatedAt: new Date() })
 		.where(eq(userTable.id, userId));

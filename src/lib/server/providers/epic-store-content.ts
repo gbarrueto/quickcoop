@@ -1,3 +1,4 @@
+import type { ServerDeps } from '../deps';
 import type { ParsedRequirements } from '$lib/types';
 import { getCache, setCache } from '../db/kv-cache';
 import { assignRequirementField } from './utils';
@@ -50,9 +51,11 @@ type EpicStoreContentProduct = {
 };
 
 export async function getProductMapping(
+	deps: ServerDeps,
 	missingNamespaces: string[]
 ): Promise<{ mapping: Record<string, string>; ok: boolean }> {
 	const cached = await getCache<{ mapping: Record<string, string>; fetchedAt: number }>(
+		deps,
 		PRODUCT_MAPPING_CACHE_KEY
 	);
 
@@ -65,7 +68,7 @@ export async function getProductMapping(
 	}
 
 	try {
-		const res = await fetch(EPIC_PRODUCT_MAPPING_URL, {
+		const res = await deps.fetch(EPIC_PRODUCT_MAPPING_URL, {
 			headers: { 'User-Agent': EPIC_USER_AGENT },
 			signal: AbortSignal.timeout(FETCH_TIMEOUT_MS)
 		});
@@ -78,6 +81,7 @@ export async function getProductMapping(
 		const ok = Object.keys(mapping).length > 0;
 		if (ok) {
 			await setCache(
+				deps,
 				PRODUCT_MAPPING_CACHE_KEY,
 				{ mapping, fetchedAt: Date.now() },
 				PRODUCT_MAPPING_TTL_SECONDS
@@ -91,10 +95,11 @@ export async function getProductMapping(
 }
 
 export async function fetchStoreContentProduct(
+	deps: ServerDeps,
 	slug: string
 ): Promise<EpicStoreContentProduct | null> {
 	try {
-		const res = await fetch(`${EPIC_STORE_PRODUCT_BASE}/${encodeURIComponent(slug)}`, {
+		const res = await deps.fetch(`${EPIC_STORE_PRODUCT_BASE}/${encodeURIComponent(slug)}`, {
 			headers: { 'User-Agent': EPIC_USER_AGENT },
 			signal: AbortSignal.timeout(FETCH_TIMEOUT_MS)
 		});

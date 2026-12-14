@@ -1,3 +1,4 @@
+import type { ServerDeps } from '../deps';
 const EPIC_TOKEN_URL =
 	'https://account-public-service-prod03.ol.epicgames.com/account/api/oauth/token';
 
@@ -49,14 +50,17 @@ function getEpicBasicAuth(): string {
 	return `Basic ${Buffer.from(`${clientId}:${clientSecret}`).toString('base64')}`;
 }
 
-export async function exchangeEpicAuthCode(code: string): Promise<EpicTokenResponse> {
+export async function exchangeEpicAuthCode(
+	deps: ServerDeps,
+	code: string
+): Promise<EpicTokenResponse> {
 	const body = new URLSearchParams({
 		grant_type: 'authorization_code',
 		code: code.trim(),
 		token_type: 'eg1'
 	});
 
-	const res = await fetch(EPIC_TOKEN_URL, {
+	const res = await deps.fetch(EPIC_TOKEN_URL, {
 		method: 'POST',
 		headers: {
 			Authorization: getEpicBasicAuth(),
@@ -84,10 +88,10 @@ export async function exchangeEpicAuthCode(code: string): Promise<EpicTokenRespo
  * completes (without touching the user's own Epic Games Launcher sessions).
  * Never throws so revocation errors cannot mask sync results.
  */
-export async function revokeEpicAccessToken(accessToken: string): Promise<void> {
+export async function revokeEpicAccessToken(deps: ServerDeps, accessToken: string): Promise<void> {
 	if (!accessToken) return;
 	try {
-		const res = await fetch(`${EPIC_SESSION_KILL_BASE}/${encodeURIComponent(accessToken)}`, {
+		const res = await deps.fetch(`${EPIC_SESSION_KILL_BASE}/${encodeURIComponent(accessToken)}`, {
 			method: 'DELETE',
 			headers: {
 				Authorization: `Bearer ${accessToken}`,
