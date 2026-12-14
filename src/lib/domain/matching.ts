@@ -430,7 +430,7 @@ export function getFriendStatus(
 		: 'private';
 }
 
-function libraryHasGame(
+export function libraryHasGame(
 	library: FriendLibrarySnapshot,
 	game: GameCard,
 	nameKey = gameMatchKey(game)
