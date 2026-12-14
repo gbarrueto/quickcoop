@@ -27,6 +27,11 @@ class SessionStore {
 	playerSpecs = $state<PlayerSystemSpecs | null>(null);
 	localReady = $state(false);
 	hydrated = $state(false);
+	/**
+	 * Set by a page that needs an account (such as /account) once its redirect has landed; the app
+	 * header of the page it landed on opens the sign-in dialog and clears it.
+	 */
+	signInRequested = $state(false);
 
 	private hydratePromise: Promise<void> | null = null;
 	private saveSpecsTimer: ReturnType<typeof setTimeout> | null = null;
