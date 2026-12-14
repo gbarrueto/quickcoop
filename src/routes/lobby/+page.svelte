@@ -11,6 +11,7 @@
 	import type { LibrarySource } from '$lib/domain/matching';
 	import { getInitials, getProfileAvatar, getProfileDisplayName } from '$lib/domain/friends';
 	import { familyStore } from '$lib/stores/family.svelte';
+	import { secondAccountsStore } from '$lib/stores/second-accounts.svelte';
 	import { friendsStore } from '$lib/stores/friends.svelte';
 	import { libraryStore } from '$lib/stores/library.svelte';
 	import { matchingStore } from '$lib/stores/matching.svelte';
@@ -21,6 +22,7 @@
 
 	$effect(() => libraryStore.followSession());
 	$effect(() => familyStore.followSession());
+	$effect(() => secondAccountsStore.followSession());
 
 	// Nothing to compare yet: the onboarding page is where accounts get connected.
 	$effect(() => {

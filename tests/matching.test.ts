@@ -160,6 +160,23 @@ describe('matching domain logic', () => {
 			const friend = makeProfile({ identities: [privateSteam, epicOffQcoop] });
 			expect(getFriendStatus(friend, {})).toBe('private');
 		});
+
+		it("counts the games of a QuickCoop friend's second account, even with a private main one", () => {
+			const anaOnQcoop = { ...privateSteam, qcoopUserId: 'u-ana' };
+			const friend = makeProfile({ identities: [anaOnQcoop], selected: true });
+			const second = {
+				'u-ana': {
+					steam: toLibrarySnapshot([makeGame({ appId: 548430, name: 'Deep Rock Galactic' })])
+				}
+			};
+
+			expect(getFriendStatus(friend, {}, {}, second)).toBe('ready');
+			expect(
+				filterSharedGames(userGames, buildSelectedLibrarySets([friend], {}, second)).map(
+					(g) => g.name
+				)
+			).toEqual(['Deep Rock Galactic']);
+		});
 	});
 
 	describe('filterGamesByCategories', () => {

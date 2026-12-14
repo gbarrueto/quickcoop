@@ -44,6 +44,7 @@
 				<PlatformBadge
 					platform={game.platform}
 					family={game.platform === 'steam' && matchingStore.borrowedAppIds.has(game.appId)}
+					account={matchingStore.secondAccountOf.get(`${game.platform}:${game.appId}`)}
 				/>
 			{/snippet}
 		</GameCover>

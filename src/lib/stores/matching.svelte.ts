@@ -20,6 +20,7 @@ import {
 import { familyStore } from '$lib/stores/family.svelte';
 import { friendsStore } from '$lib/stores/friends.svelte';
 import { libraryStore } from '$lib/stores/library.svelte';
+import { secondAccountsStore } from '$lib/stores/second-accounts.svelte';
 import { sessionStore } from '$lib/stores/session.svelte';
 import type { CategoryFilterMode, FriendLibrarySnapshot, FriendProfile } from '$lib/types';
 
@@ -50,10 +51,23 @@ class MatchingStore {
 	/** Steam app ids of games the player plays through their family, not their own license. */
 	borrowedAppIds = $derived(new Set(familyStore.lendableGames.map((game) => game.appId)));
 
+	/**
+	 * The second account each game comes from, keyed by platform and app id, for games the
+	 * player's main accounts don't have.
+	 */
+	secondAccountOf = $derived.by<Map<string, string>>(() => {
+		const main = new Set(
+			[...libraryStore.games.steam, ...libraryStore.games.epic].map(
+				(game) => `${game.platform}:${game.appId}`
+			)
+		);
+		return new Map([...secondAccountsStore.sourceNames].filter(([key]) => !main.has(key)));
+	});
+
 	private ownOffSteam = $derived(
 		toLibrarySnapshot([
-			...libraryStore.games.epic,
-			...libraryStore.games.xbox,
+			...libraryStore.ownedGames.epic,
+			...libraryStore.ownedGames.xbox,
 			...libraryStore.importedGameCards
 		])
 	);
@@ -73,7 +87,7 @@ class MatchingStore {
 			players.push({
 				library,
 				offSteam: mergeLibrarySnapshots(
-					friendLibraries(profile, friendsStore.identityLibraries)
+					friendLibraries(profile, friendsStore.identityLibraries, friendsStore.secondLibraries)
 						.filter((entry) => entry.source !== 'steam')
 						.map((entry) => entry.library)
 				),
@@ -108,9 +122,9 @@ class MatchingStore {
 	/** How each party member owns the shared games, keyed by profileId ('self' for the user). */
 	partySourceCounts = $derived.by<Record<string, Partial<Record<LibrarySource, number>>>>(() => {
 		const own: SourceLibrary[] = [
-			{ source: 'steam', library: toLibrarySnapshot(libraryStore.games.steam) },
+			{ source: 'steam', library: toLibrarySnapshot(libraryStore.ownedGames.steam) },
 			{ source: 'family', library: toLibrarySnapshot(familyStore.lendableGames) },
-			{ source: 'epic', library: toLibrarySnapshot(libraryStore.games.epic) },
+			{ source: 'epic', library: toLibrarySnapshot(libraryStore.ownedGames.epic) },
 			{ source: 'import', library: toLibrarySnapshot(libraryStore.importedGameCards) },
 			{ source: 'gamepass', library: this.gamePassSnapshot }
 		];
@@ -120,7 +134,7 @@ class MatchingStore {
 		for (const profile of friendsStore.selectedProfiles) {
 			const family = this.familyOfFriend(profile);
 			counts[profile.profileId] = countGamesBySource(this.sharedGames, [
-				...friendLibraries(profile, friendsStore.identityLibraries),
+				...friendLibraries(profile, friendsStore.identityLibraries, friendsStore.secondLibraries),
 				...(family ? [{ source: 'family' as const, library: familyLibrary(family) }] : [])
 			]);
 		}

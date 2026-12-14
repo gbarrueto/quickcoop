@@ -2,11 +2,13 @@ import { isAccountStore, type AccountStore } from '../platforms';
 import type { FriendLibrarySnapshot, FriendProfile, IdentityRef } from '../types';
 import {
 	canMergeProfiles,
+	friendSecondLibraries,
 	identityKey,
 	isLocalIdentity,
 	mergeProfileIdentities,
 	profileOwner,
-	type FriendStatus
+	type FriendStatus,
+	type SecondLibraries
 } from './matching';
 
 export function getProfileDisplayName(profile: Pick<FriendProfile, 'identities'>): string {
@@ -159,10 +161,14 @@ export function buildFriendNotices(
 	return notices;
 }
 
-/** The loaded libraries of a friend's store accounts, for counting how they own the shared games. */
+/**
+ * The loaded libraries of a friend's store accounts and second accounts, for counting how they
+ * own the shared games.
+ */
 export function friendLibraries(
 	profile: FriendProfile,
-	libraries: Record<string, FriendLibrarySnapshot>
+	libraries: Record<string, FriendLibrarySnapshot>,
+	secondLibraries: SecondLibraries = {}
 ): Array<{ source: AccountStore; library: FriendLibrarySnapshot }> {
 	const sources: Array<{ source: AccountStore; library: FriendLibrarySnapshot }> = [];
 	for (const identity of profile.identities) {
@@ -171,5 +177,5 @@ export function friendLibraries(
 			sources.push({ source: identity.platform, library });
 		}
 	}
-	return sources;
+	return [...sources, ...friendSecondLibraries(profile, secondLibraries)];
 }

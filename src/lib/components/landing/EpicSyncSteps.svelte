@@ -1,5 +1,14 @@
 <script lang="ts">
-	let { extensionAvailable }: { extensionAvailable: boolean } = $props();
+	let {
+		extensionAvailable,
+		libraryOnly = false
+	}: {
+		extensionAvailable: boolean;
+		/** A second account: only its games are read, not its friends. */
+		libraryOnly?: boolean;
+	} = $props();
+
+	let reads = $derived(libraryOnly ? 'library' : 'library and friends');
 </script>
 
 {#if extensionAvailable}
@@ -10,7 +19,7 @@
 		<ol class="list-inside list-decimal space-y-1 text-left">
 			<li>Click "Sync with Epic" below</li>
 			<li>Log in to your Epic account in the popup</li>
-			<li>We capture the code and import your library and friends automatically</li>
+			<li>We capture the code and import your {reads} automatically</li>
 		</ol>
 	</div>
 {:else}
@@ -33,7 +42,7 @@
 <p class="text-xs text-muted-foreground">
 	QCoop
 	<strong class="hl-safe"
-		>reads your Epic library and friends once and does not keep your Epic session signed in</strong
+		>reads your Epic {reads} once and does not keep your Epic session signed in</strong
 	>. New to Epic Games?
 	<strong class="hl">Sign into the Epic Games Launcher once first</strong> so Epic accepts your
 	account terms.
