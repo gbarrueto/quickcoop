@@ -4,7 +4,9 @@
 	import EpicConnectDialog from '$lib/components/landing/EpicConnectDialog.svelte';
 	import ImportGamesDialog from '$lib/components/landing/ImportGamesDialog.svelte';
 	import SteamConnectDialog from '$lib/components/landing/SteamConnectDialog.svelte';
+	import SteamFamilyDialog from '$lib/components/family/SteamFamilyDialog.svelte';
 	import { PLANNED_STORES, STORES } from '$lib/platforms';
+	import { familyStore } from '$lib/stores/family.svelte';
 	import { sessionStore } from '$lib/stores/session.svelte';
 	import AccountSection from './AccountSection.svelte';
 	import DisconnectControl from './DisconnectControl.svelte';
@@ -12,6 +14,14 @@
 	let steamOpen = $state(false);
 	let epicOpen = $state(false);
 	let importOpen = $state(false);
+	let familyOpen = $state(false);
+
+	/** The other members of the Steam family, by name. */
+	let familyNames = $derived(
+		(familyStore.own?.members ?? [])
+			.filter((m) => m.steamId !== sessionStore.steamId)
+			.map((m) => m.name)
+	);
 	/** While Epic's disconnect waits for confirmation, its Update button is hidden. */
 	let confirmingEpic = $state(false);
 </script>
@@ -36,11 +46,37 @@
 		</div>
 		{#if sessionStore.steamId}
 			<div class="flex items-center justify-between gap-4 pl-10.5">
-				<span class="flex flex-col gap-0.5">
-					<span class="text-sm">Include the family library</span>
-					<span class="text-[13px] text-muted-foreground">Soon</span>
+				<span class="flex min-w-0 flex-col gap-0.5">
+					<span class="text-sm">Steam family</span>
+					<span class="truncate text-[13px] text-muted-foreground">
+						{#if familyStore.own}
+							With {familyNames.join(', ')}
+						{:else}
+							Not set up
+						{/if}
+					</span>
 				</span>
-				<Switch checked={false} disabled label="Include the Steam family library" />
+				{#if familyStore.own}
+					<span class="flex shrink-0 items-center gap-2">
+						<button type="button" onclick={() => (familyOpen = true)} class="pill-btn">Edit</button>
+						<Switch
+							checked={familyStore.own.enabled}
+							disabled={familyStore.saving}
+							label="Include the Steam family library"
+							onchange={() =>
+								familyStore.own && void familyStore.setEnabled(!familyStore.own.enabled)}
+						/>
+					</span>
+				{:else}
+					<button
+						type="button"
+						onclick={() => (familyOpen = true)}
+						disabled={familyStore.loadingOwn}
+						class="pill-btn"
+					>
+						Set up
+					</button>
+				{/if}
 			</div>
 			<div class="flex items-center justify-between gap-4 pl-10.5">
 				<span class="flex flex-col gap-0.5">
@@ -119,5 +155,6 @@
 </AccountSection>
 
 <SteamConnectDialog bind:open={steamOpen} />
+<SteamFamilyDialog bind:open={familyOpen} />
 <EpicConnectDialog bind:open={epicOpen} />
 <ImportGamesDialog bind:open={importOpen} />

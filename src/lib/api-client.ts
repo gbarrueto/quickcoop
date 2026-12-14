@@ -6,6 +6,7 @@ import type {
 	RecommendedGame,
 	TrendingGame
 } from './types';
+import type { ConnectorFamily } from './qcoop-connector';
 
 export type PendingGuestConnections = {
 	steamId: string | null;
@@ -15,6 +16,29 @@ export type PendingGuestConnections = {
 export type LibraryLoadProgress = {
 	newGames: number;
 	batchSize: number;
+};
+
+export type SteamProfile = {
+	steamId: string;
+	name: string;
+	avatar: string | null;
+	isPrivate: boolean;
+};
+
+export type SharedFamilyApp = { appId: number; ownerSteamIds: string[]; shareable: boolean };
+
+export type SteamFamilyResponse = {
+	source: 'manual' | 'steam_sync';
+	enabled: boolean;
+	/** Steam's name for the family, when read from Steam. */
+	name: string | null;
+	/** When the family was last read from Steam (epoch ms). */
+	syncedAt: number | null;
+	members: SteamProfile[];
+	/** The shared library, when read from Steam. */
+	apps?: SharedFamilyApp[];
+	/** Games the family can lend the player, when read from Steam. */
+	games?: GameCard[];
 };
 
 export class ApiError extends Error {
@@ -230,6 +254,49 @@ export const apiClient = {
 				qcoopUsername: string | null;
 			}>;
 		}>('/api/epic/friends'),
+
+	steamFamily: () => fetchJson<{ family: SteamFamilyResponse | null }>('/api/steam/family'),
+
+	saveSteamFamily: (memberSteamIds: string[]) =>
+		fetchJson<{ family: SteamFamilyResponse }>('/api/steam/family', {
+			method: 'PUT',
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify({ memberSteamIds })
+		}),
+
+	setSteamFamilyEnabled: (enabled: boolean) =>
+		fetchJson<{ enabled: boolean }>('/api/steam/family', {
+			method: 'PATCH',
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify({ enabled })
+		}),
+
+	deleteSteamFamily: () =>
+		fetchJson<{ success: boolean }>('/api/steam/family', { method: 'DELETE' }),
+
+	syncSteamFamily: (token: string) =>
+		fetchJson<{ family: SteamFamilyResponse }>('/api/steam/family/sync', {
+			method: 'POST',
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify({ token })
+		}),
+
+	importSteamFamily: (family: ConnectorFamily) =>
+		fetchJson<{ family: SteamFamilyResponse }>('/api/steam/family/import', {
+			method: 'POST',
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify(family)
+		}),
+
+	resolveSteamAccount: (query: string) =>
+		fetchJson<{ profile: SteamProfile | null }>(
+			`/api/steam/family/resolve?q=${encodeURIComponent(query)}`
+		),
+
+	friendSteamFamily: (userId: string) =>
+		fetchJson<{ memberSteamIds: string[] | null; apps?: SharedFamilyApp[] }>(
+			`/api/steam/family/of/${encodeURIComponent(userId)}`
+		),
 
 	epicFriendLibrary: (userId: string) =>
 		fetchJson<{ userId: string; games: Array<{ appId: number; name: string }> }>(

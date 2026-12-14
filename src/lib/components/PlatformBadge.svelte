@@ -1,8 +1,15 @@
 <script lang="ts">
-	import { STORES } from '$lib/platforms';
+	import { SOURCE_META, STORES } from '$lib/platforms';
 	import type { Platform } from '$lib/types';
 
-	let { platform }: { platform: Platform } = $props();
+	let {
+		platform,
+		family = false
+	}: {
+		platform: Platform;
+		/** A Steam game borrowed from the player's Steam family rather than owned. */
+		family?: boolean;
+	} = $props();
 
 	const CLASSES: Record<Platform, string> = {
 		steam: 'border-sky-400/30 bg-sky-500/15 text-sky-200',
@@ -18,6 +25,16 @@
 	);
 </script>
 
+{#if family}
+	<span
+		class="inline-flex items-center gap-1 rounded-full border border-sky-300/40 bg-black/70 py-0.5 pr-2 pl-1.5 text-[10px] font-semibold"
+		style="color: {SOURCE_META.family.color}"
+		title="Lent by your Steam family"
+	>
+		<img src={STORES.steam.icon} alt="" class="h-3.5 w-3.5 invert" />
+		Family
+	</span>
+{:else}
 <span
 	class="inline-flex items-center gap-1 rounded-full border px-1.5 py-0.5 text-[10px] font-medium {info.classes}"
 	title={info.label}
@@ -28,3 +45,4 @@
 		<span>{info.label}</span>
 	{/if}
 </span>
+{/if}

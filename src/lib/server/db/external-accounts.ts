@@ -53,6 +53,21 @@ export async function getExternalAccountRows(
 	return { byAccount, forUser };
 }
 
+/** The store account a user linked, or null. */
+export async function getLinkedAccountId(
+	deps: ServerDeps,
+	userId: string,
+	provider: AccountStore
+): Promise<string | null> {
+	await deps.ready();
+	const row = await deps.db
+		.select({ id: externalAccounts.providerAccountId })
+		.from(externalAccounts)
+		.where(and(eq(externalAccounts.userId, userId), eq(externalAccounts.provider, provider)))
+		.get();
+	return row?.id ?? null;
+}
+
 /** Throws when another QuickCoop user already linked this store account. */
 export async function assertExternalAccountAvailable(
 	deps: ServerDeps,

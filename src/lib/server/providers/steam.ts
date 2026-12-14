@@ -49,9 +49,14 @@ export type SteamAppDetails = {
 	price: GamePrice | null;
 	requirements: ParsedRequirements | null;
 	isNsfw: boolean;
+	/** Steam lists the game under Family Sharing (store category 62), so a family can lend it. */
+	familySharing: boolean;
 	kind: 'game' | 'dlc';
 	parentStoreGameId: string | null;
 };
+
+/** Steam store category id for games that Steam Families can lend. */
+const STEAM_FAMILY_SHARING_CATEGORY = 62;
 
 type SteamPlayerSummary = {
 	steamid: string;
@@ -184,6 +189,53 @@ async function fetchPlayerSummaries(
 	return chunkResults.flat();
 }
 
+export type SteamProfile = {
+	steamId: string;
+	name: string;
+	avatar: string | null;
+	/** The profile, and so its game library, is hidden from QuickCoop. */
+	isPrivate: boolean;
+};
+
+/** Public name, avatar and visibility of Steam accounts; unknown ids are left out. */
+export async function fetchSteamProfiles(
+	deps: ServerDeps,
+	steamIds: string[]
+): Promise<SteamProfile[]> {
+	const summaries = await fetchPlayerSummaries(deps, steamIds);
+	return summaries.map((p) => ({
+		steamId: p.steamid,
+		name: p.personaname?.trim() || p.steamid,
+		avatar: p.avatarfull || p.avatarmedium || p.avatar || null,
+		isPrivate: p.communityvisibilitystate !== 3
+	}));
+}
+
+/**
+ * Finds the Steam account a person typed: a SteamID64, a profile URL
+ * (`steamcommunity.com/profiles/<id>` or `/id/<name>`) or a custom URL name.
+ */
+export async function resolveSteamAccount(deps: ServerDeps, input: string): Promise<string | null> {
+	const text = input.trim();
+	if (!text) return null;
+
+	const profileId = text.match(/steamcommunity\.com\/profiles\/(\d{17})/i)?.[1];
+	if (profileId) return profileId;
+	if (/^\d{17}$/.test(text)) return text;
+
+	const vanity =
+		text.match(/steamcommunity\.com\/id\/([^/?#\s]+)/i)?.[1] ??
+		(/^[\w-]{2,32}$/.test(text) ? text : null);
+	if (!vanity) return null;
+
+	const key = getSteamApiKey();
+	const url = `${STEAM_API_BASE}/ISteamUser/ResolveVanityURL/v1/?key=${encodeURIComponent(key)}&vanityurl=${encodeURIComponent(vanity)}`;
+	const res = await deps.fetch(url, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
+	if (!res.ok) throw new Error(`Steam ResolveVanityURL failed (${res.status})`);
+	const data = (await res.json()) as { response?: { success?: number; steamid?: string } };
+	return data.response?.success === 1 && data.response.steamid ? data.response.steamid : null;
+}
+
 export async function fetchSteamOwnedGames(
 	deps: ServerDeps,
 	steamId: string
@@ -294,7 +346,7 @@ async function fetchSteamAppDetails(
 				is_free?: boolean;
 				content_descriptors?: { ids?: number[] };
 				genres?: Array<{ description?: string }>;
-				categories?: Array<{ description?: string }>;
+				categories?: Array<{ id?: number; description?: string }>;
 				metacritic?: { score?: number };
 				price_overview?: {
 					currency: string;
@@ -361,6 +413,7 @@ async function fetchSteamAppDetails(
 		price,
 		requirements,
 		isNsfw,
+		familySharing: (d.categories ?? []).some((c) => c.id === STEAM_FAMILY_SHARING_CATEGORY),
 		kind: d.type === 'dlc' ? 'dlc' : 'game',
 		parentStoreGameId: d.fullgame?.appid ? String(d.fullgame.appid) : null
 	};
@@ -379,7 +432,11 @@ function toUpsertInput(details: SteamAppDetails): UpsertListingInput {
 		rating: details.rating,
 		maxPlayers: null,
 		price: details.price,
-		providerMeta: { appId: details.appId, isNsfw: details.isNsfw },
+		providerMeta: {
+			appId: details.appId,
+			isNsfw: details.isNsfw,
+			familySharing: details.familySharing
+		},
 		kind: details.kind,
 		isNsfw: details.isNsfw,
 		parentStoreGameId: details.parentStoreGameId
@@ -388,11 +445,14 @@ function toUpsertInput(details: SteamAppDetails): UpsertListingInput {
 
 function toSteamGameCard(source: GameCardListingSource): GameCard {
 	const appId = Number(source.storeGameId) || 0;
-	return listingToGameCard(source, {
+	const card = listingToGameCard(source, {
 		platform: 'steam',
 		appId,
 		fallbackImageUrl: steamHeaderImageUrl(appId)
 	});
+	// Listings saved before the flag existed leave it unknown.
+	const familySharing = source.providerMeta?.familySharing;
+	return typeof familySharing === 'boolean' ? { ...card, familySharing } : card;
 }
 
 export async function buildSteamGameDetails(

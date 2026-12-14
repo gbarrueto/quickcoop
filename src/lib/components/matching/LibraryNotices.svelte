@@ -38,8 +38,10 @@
 			<div>
 				<p class="font-medium text-amber-100">Your Steam game library is set to Private</p>
 				<p class="mt-0.5 text-amber-200/85">
-					To match Steam games, open Steam Profile &rarr; Edit Profile &rarr; Privacy Settings and
-					set <strong>Game details</strong> to <strong>Public</strong>, then refresh.
+					To match Steam games, open
+					<strong class="font-semibold">Steam Profile &rarr; Edit Profile &rarr; Privacy Settings</strong>
+					and set <strong class="font-semibold">Game details</strong> to
+					<strong class="font-semibold">Public</strong>, then refresh.
 				</p>
 			</div>
 		</div>

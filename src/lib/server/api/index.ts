@@ -8,6 +8,7 @@ import { epic } from './epic';
 import { me } from './me';
 import { STEAM_PROOF_COOKIE, clearGuestEpicSnapshot, type ApiEnv } from './shared';
 import { steam } from './steam';
+import { steamFamily } from './steam-family';
 
 const PUBLIC_API_PREFIXES = [
 	'/api/auth',
@@ -76,6 +77,7 @@ export function createApi(deps: ServerDeps) {
 	});
 
 	api.route('/me', me);
+	api.route('/steam/family', steamFamily);
 	api.route('/steam', steam);
 	api.route('/epic', epic);
 	api.route('/', catalog);

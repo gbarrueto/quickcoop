@@ -31,7 +31,10 @@
 {/if}
 
 <p class="text-xs text-muted-foreground">
-	QCoop reads your Epic library and friends once and does not keep your Epic session signed
-	in. New to Epic Games? Sign into the Epic Games Launcher once first so Epic accepts your
+	QCoop
+	<strong class="hl-safe"
+		>reads your Epic library and friends once and does not keep your Epic session signed in</strong
+	>. New to Epic Games?
+	<strong class="hl">Sign into the Epic Games Launcher once first</strong> so Epic accepts your
 	account terms.
 </p>

@@ -13,6 +13,7 @@ export type GameCardListingSource = {
 	description: string | null;
 	price: GamePrice | null;
 	requirements: ParsedRequirements | null;
+	providerMeta?: Record<string, unknown>;
 };
 
 export function listingToGameCard(
