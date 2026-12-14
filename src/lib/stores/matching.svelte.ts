@@ -47,6 +47,9 @@ class MatchingStore {
 
 	private gamePassSnapshot = $derived(toLibrarySnapshot(libraryStore.games.xbox));
 
+	/** Steam app ids of games the player plays through their family, not their own license. */
+	borrowedAppIds = $derived(new Set(familyStore.lendableGames.map((game) => game.appId)));
+
 	private ownOffSteam = $derived(
 		toLibrarySnapshot([
 			...libraryStore.games.epic,
