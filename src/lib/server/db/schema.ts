@@ -145,6 +145,39 @@ export const userGames = sqliteTable(
 );
 
 /**
+ * A user's Steam family (Steam Families): who is in it, so their shared library counts in matching.
+ * One group per QuickCoop user. `source` is how it was set up: `manual` (members picked in
+ * QuickCoop) or `steam_sync` (read from Steam).
+ */
+export const steamFamilyGroups = sqliteTable('steam_family_groups', {
+	id: text('id').primaryKey(),
+	ownerUserId: text('owner_user_id')
+		.notNull()
+		.unique()
+		.references(() => user.id, { onDelete: 'cascade' }),
+	source: text('source').notNull(), // 'manual' | 'steam_sync'
+	/** Steam's own id for the family, known only when read from Steam. */
+	steamFamilyGroupId: text('steam_family_group_id'),
+	name: text('name'),
+	syncedAt: integer('synced_at'),
+	createdAt: integer('created_at').notNull(),
+	updatedAt: integer('updated_at').notNull()
+});
+
+/** Members of a Steam family by SteamID64; names and libraries are read from Steam when needed. */
+export const steamFamilyMembers = sqliteTable(
+	'steam_family_members',
+	{
+		groupId: text('group_id')
+			.notNull()
+			.references(() => steamFamilyGroups.id, { onDelete: 'cascade' }),
+		steamId: text('steam_id').notNull(),
+		addedAt: integer('added_at').notNull()
+	},
+	(t) => [primaryKey({ columns: [t.groupId, t.steamId] })]
+);
+
+/**
  * Generic TTL cache backed by Turso/SQLite — replaces Upstash Redis,
  * epic_namespace_slug, sync_state, and fragile serverless in-memory Maps.
  */

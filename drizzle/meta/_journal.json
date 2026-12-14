@@ -15,6 +15,13 @@
       "when": 1797156217763,
       "tag": "0001_drop_unused_columns",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1797254966339,
+      "tag": "0002_steam_family",
+      "breakpoints": true
     }
   ]
 }
