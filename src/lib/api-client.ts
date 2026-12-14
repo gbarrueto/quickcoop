@@ -6,6 +6,7 @@ import type {
 	RecommendedGame,
 	TrendingGame
 } from './types';
+import type { ConnectorFamily } from './qcoop-connector';
 
 export type PendingGuestConnections = {
 	steamId: string | null;
@@ -278,6 +279,13 @@ export const apiClient = {
 			method: 'POST',
 			headers: { 'Content-Type': 'application/json' },
 			body: JSON.stringify({ token })
+		}),
+
+	importSteamFamily: (family: ConnectorFamily) =>
+		fetchJson<{ family: SteamFamilyResponse }>('/api/steam/family/import', {
+			method: 'POST',
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify(family)
 		}),
 
 	resolveSteamAccount: (query: string) =>

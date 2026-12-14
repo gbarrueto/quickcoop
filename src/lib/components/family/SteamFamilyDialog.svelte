@@ -1,9 +1,10 @@
 <script lang="ts">
-	import { ArrowLeft, Download, Plus, Search } from '@lucide/svelte';
+	import { ArrowLeft, ChevronDown, Download, Plus, Search } from '@lucide/svelte';
 	import Avatar from '$lib/components/Avatar.svelte';
 	import Modal from '$lib/components/Modal.svelte';
 	import SearchField from '$lib/components/SearchField.svelte';
 	import type { SteamProfile } from '$lib/api-client';
+	import { CONNECTOR_STORE_URL, detectConnector, type ConnectorInfo } from '$lib/qcoop-connector';
 	import { getInitials } from '$lib/domain/friends';
 	import { familyStore } from '$lib/stores/family.svelte';
 	import { friendsStore } from '$lib/stores/friends.svelte';
@@ -24,6 +25,11 @@
 	/** A family read from Steam is shown as Steam reported it until the player edits it by hand. */
 	let editingByHand = $state(false);
 	let sessionKey = $state('');
+	/** QCoop Connector in this browser: undefined while looking for it, null when it is missing. */
+	let connector = $state<ConnectorInfo | null | undefined>(undefined);
+	/** The session key route stays folded away: it is the advanced alternative. */
+	let showKey = $state(false);
+	let connectorReadsFamily = $derived(!!connector?.features.includes('steam-family'));
 
 	// Start from the saved family each time the dialog opens.
 	$effect(() => {
@@ -34,7 +40,24 @@
 		notice = null;
 		editingByHand = false;
 		sessionKey = '';
+		showKey = false;
 		familyStore.error = null;
+	});
+
+	async function findConnector() {
+		connector = await detectConnector();
+	}
+
+	// Look for the extension on the import view, and again when the player comes back to this
+	// window, for instance after installing it.
+	$effect(() => {
+		if (!open || view !== 'import') return;
+		void findConnector();
+		const onFocus = () => {
+			if (!connectorReadsFamily) void findConnector();
+		};
+		window.addEventListener('focus', onFocus);
+		return () => window.removeEventListener('focus', onFocus);
 	});
 
 	function resetMembers() {
@@ -111,6 +134,17 @@
 		if (await familyStore.remove()) open = false;
 	}
 
+	function afterImport(ok: boolean) {
+		if (!ok) return;
+		editingByHand = false;
+		resetMembers();
+		view = 'family';
+	}
+
+	async function importWithConnector() {
+		afterImport(await familyStore.importWithConnector());
+	}
+
 	async function importFromSteam(event: SubmitEvent) {
 		event.preventDefault();
 		const value = sessionKey.trim();
@@ -118,11 +152,7 @@
 		const ok = await familyStore.syncFromSteam(value);
 		// The key is only needed for that one request.
 		sessionKey = '';
-		if (ok) {
-			editingByHand = false;
-			resetMembers();
-			view = 'family';
-		}
+		afterImport(ok);
 	}
 
 	function openImport() {
@@ -292,7 +322,7 @@
 			</div>
 		</div>
 	{:else}
-		<form onsubmit={importFromSteam} class="flex flex-col gap-5 p-5 sm:p-6">
+		<div class="flex flex-col gap-6 p-5 sm:p-6">
 			<div class="flex flex-col gap-3 pr-8">
 				<button
 					type="button"
@@ -304,54 +334,118 @@
 				</button>
 				<h2 class="text-lg font-semibold">Import from Steam</h2>
 				<p class="text-sm text-muted-foreground">
-					Steam lists every member and shared game, private profiles included. This uses your Steam
-					session key, which
-					<strong class="hl-caution">gives access to your Steam account for about a day</strong>.
-					QuickCoop
-					<strong class="hl-safe">uses it once to read your family and does not keep it</strong>.
+					Steam lists every member and shared game, private profiles included.
 				</p>
 			</div>
 
-			<ol class="flex list-decimal flex-col gap-2 pl-5 text-sm text-muted-foreground">
-				<li>
-					Open
+			<section class="flex flex-col gap-3" aria-labelledby="family-connector">
+				<h3 id="family-connector" class="text-[15px] font-semibold">With QCoop Connector</h3>
+				{#if connector === undefined}
+					<p class="text-sm text-muted-foreground">Looking for QCoop Connector in this browser…</p>
+				{:else if connectorReadsFamily}
+					<p class="text-sm text-muted-foreground">
+						Reads your family with the
+						<strong class="hl">Steam session already open in this browser</strong>.
+						<strong class="hl-safe">No key to copy, and your Steam session never reaches QuickCoop</strong>.
+					</p>
+					<button
+						type="button"
+						onclick={importWithConnector}
+						disabled={familyStore.saving}
+						class="h-11 shrink-0 cursor-pointer self-start rounded-full bg-secondary px-5 text-[15px] font-semibold text-background transition-[filter] hover:brightness-110 active:brightness-95 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:brightness-100"
+					>
+						{familyStore.saving ? 'Reading from Steam…' : 'Read with QCoop Connector'}
+					</button>
+				{:else}
+					<p class="text-sm text-muted-foreground">
+						{#if connector}
+							Your QCoop Connector is out of date. <strong class="hl">Update it</strong> to read
+							your Steam family, then come back to this window.
+						{:else}
+							Install the <strong class="hl">QCoop Connector</strong> browser extension, then come
+							back to this window.
+						{/if}
+					</p>
 					<a
-						href={STEAM_STORE}
+						href={CONNECTOR_STORE_URL}
 						target="_blank"
 						rel="noopener noreferrer"
-						class="text-foreground underline underline-offset-2 hover:text-secondary"
-						>the Steam store</a
+						class="pill-btn self-start"
 					>
-					in this browser, signed in to your Steam account.
-				</li>
-				<li>
-					Press <strong class="hl">F12</strong>, then open
-					<strong class="hl">Application, Cookies, store.steampowered.com</strong>.
-				</li>
-				<li>Copy the value of <strong class="hl">steamLoginSecure</strong>.</li>
-			</ol>
+						{connector ? 'Update QCoop Connector' : 'Install QCoop Connector'}
+					</a>
+				{/if}
+			</section>
 
-			<input
-				type="password"
-				bind:value={sessionKey}
-				autocomplete="off"
-				spellcheck="false"
-				aria-label="steamLoginSecure value"
-				placeholder="Paste the steamLoginSecure value"
-				class="h-11 min-w-0 rounded-full bg-background/70 px-4 text-sm text-foreground shadow-inset-well placeholder:text-muted-foreground focus:ring-2 focus:ring-ring/50 focus:outline-none"
-			/>
+			{#if showKey}
+				<form
+					onsubmit={importFromSteam}
+					class="flex flex-col gap-4"
+					aria-labelledby="family-session-key"
+				>
+					<h3 id="family-session-key" class="text-[15px] font-semibold">
+						With your Steam session key
+					</h3>
+					<p class="text-sm text-muted-foreground">
+						For when the extension is not an option. This key
+						<strong class="hl-caution">gives access to your Steam account for about a day</strong>.
+						QuickCoop
+						<strong class="hl-safe">uses it once to read your family and does not keep it</strong>.
+					</p>
+
+					<ol class="flex list-decimal flex-col gap-2 pl-5 text-sm text-muted-foreground">
+						<li>
+							Open
+							<a
+								href={STEAM_STORE}
+								target="_blank"
+								rel="noopener noreferrer"
+								class="text-foreground underline underline-offset-2 hover:text-secondary"
+								>the Steam store</a
+							>
+							in this browser, signed in to your Steam account.
+						</li>
+						<li>
+							Press <strong class="hl">F12</strong>, then open
+							<strong class="hl">Application, Cookies, store.steampowered.com</strong>.
+						</li>
+						<li>Copy the value of <strong class="hl">steamLoginSecure</strong>.</li>
+					</ol>
+
+					<div class="flex flex-col gap-3 sm:flex-row">
+						<input
+							type="password"
+							bind:value={sessionKey}
+							autocomplete="off"
+							spellcheck="false"
+							aria-label="steamLoginSecure value"
+							placeholder="Paste the steamLoginSecure value"
+							class="h-11 min-w-0 flex-1 rounded-full bg-background/70 px-4 text-sm text-foreground shadow-inset-well placeholder:text-muted-foreground focus:ring-2 focus:ring-ring/50 focus:outline-none"
+						/>
+						<button
+							type="submit"
+							disabled={!sessionKey.trim() || familyStore.saving}
+							class="pill-btn h-11 shrink-0 disabled:cursor-not-allowed disabled:opacity-50"
+						>
+							{familyStore.saving ? 'Reading…' : 'Read family'}
+						</button>
+					</div>
+				</form>
+			{:else}
+				<button
+					type="button"
+					onclick={() => (showKey = true)}
+					aria-expanded="false"
+					class="pill-btn is-sm is-ghost gap-1.5 self-start"
+				>
+					<ChevronDown class="h-3.5 w-3.5" />
+					Use your Steam session key instead (advanced)
+				</button>
+			{/if}
 
 			{#if familyStore.error}
 				<p role="alert" class="px-1 text-[13px] text-red-300">{familyStore.error}</p>
 			{/if}
-
-			<button
-				type="submit"
-				disabled={!sessionKey.trim() || familyStore.saving}
-				class="h-11 shrink-0 cursor-pointer self-end rounded-full bg-secondary px-5 text-[15px] font-semibold text-background transition-[filter] hover:brightness-110 active:brightness-95 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:brightness-100"
-			>
-				{familyStore.saving ? 'Reading…' : 'Read family'}
-			</button>
-		</form>
+		</div>
 	{/if}
 </Modal>
