@@ -6,6 +6,7 @@ import { admin } from './admin';
 import { catalog } from './catalog';
 import { epic } from './epic';
 import { me } from './me';
+import { secondaryAccounts } from './secondary-accounts';
 import { STEAM_PROOF_COOKIE, clearGuestEpicSnapshot, type ApiEnv } from './shared';
 import { steam } from './steam';
 import { steamFamily } from './steam-family';
@@ -77,6 +78,7 @@ export function createApi(deps: ServerDeps) {
 	});
 
 	api.route('/me', me);
+	api.route('/secondary-accounts', secondaryAccounts);
 	api.route('/steam/family', steamFamily);
 	api.route('/steam', steam);
 	api.route('/epic', epic);

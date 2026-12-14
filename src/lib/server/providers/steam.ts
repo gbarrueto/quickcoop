@@ -109,12 +109,13 @@ function toPlainText(html: string | null | undefined): string | null {
 // Native Steam OpenID 2.0
 // ---------------------------------------------------------------------------
 
-export function buildSteamOpenIdUrl(origin: string): string {
+/** Steam's sign-in page, sending the player back to `returnPath` on this origin. */
+export function buildSteamOpenIdUrl(origin: string, returnPath = '/api/steam/callback'): string {
 	const cleanOrigin = origin.replace(/\/+$/, '');
 	const params = new URLSearchParams({
 		'openid.ns': 'http://specs.openid.net/auth/2.0',
 		'openid.mode': 'checkid_setup',
-		'openid.return_to': `${cleanOrigin}/api/steam/callback`,
+		'openid.return_to': `${cleanOrigin}${returnPath}`,
 		'openid.realm': cleanOrigin,
 		'openid.identity': 'http://specs.openid.net/auth/2.0/identifier_select',
 		'openid.claimed_id': 'http://specs.openid.net/auth/2.0/identifier_select'
