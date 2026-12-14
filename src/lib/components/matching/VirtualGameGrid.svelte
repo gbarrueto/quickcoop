@@ -1,0 +1,126 @@
+<script lang="ts">
+	import { tick, untrack } from 'svelte';
+	import { SvelteSet } from 'svelte/reactivity';
+	import { createVirtualizer } from '@tanstack/svelte-virtual';
+	import LibraryGameCard from './LibraryGameCard.svelte';
+	import type { GameCard } from '$lib/types';
+
+	let {
+		games,
+		scrollEl,
+		onSelectGame
+	}: {
+		games: GameCard[];
+		/** The element that scrolls the grid; the virtualizer reads its offset. */
+		scrollEl: HTMLDivElement | null;
+		onSelectGame: (game: GameCard) => void;
+	} = $props();
+
+	let innerWidth = $state(0);
+	let listEl = $state<HTMLDivElement | null>(null);
+
+	/** Same breakpoints as the grid classes: 2 / sm 3 / xl 4 / 2xl 5 columns. */
+	let columns = $derived(innerWidth >= 1536 ? 5 : innerWidth >= 1280 ? 4 : innerWidth >= 640 ? 3 : 2);
+
+	/** Only the visible rows of cards are mounted; large libraries stay light to scroll. */
+	let rows = $derived.by(() => {
+		const all = games;
+		const result: GameCard[][] = [];
+		for (let i = 0; i < all.length; i += columns) result.push(all.slice(i, i + columns));
+		return result;
+	});
+
+	// Every card has the same height (two-line title, one-line tags), so every row does too:
+	// one row is measured whenever the width changes, instead of each row as it mounts, which
+	// would force a layout on every scroll step.
+	let listWidth = $state(0);
+	let rowHeight = $state(280);
+
+	// Covers are decoded only once the scroll slows down: a fast flick through a big library
+	// would otherwise decode and upload every cover it passes. Rows mounted meanwhile show a
+	// skeleton, and a row that leaves the screen loses its cover again.
+	const FAST_SCROLL_PX_PER_S = 2500;
+	const SETTLE_MS = 150;
+	let fastScroll = $state(false);
+	let lastOffset = 0;
+	let lastTime = 0;
+	let settleTimer: ReturnType<typeof setTimeout> | undefined;
+	const rowsWithCovers = new SvelteSet<number>();
+
+	function trackScrollSpeed(offset: number) {
+		const now = performance.now();
+		const speed = (Math.abs(offset - lastOffset) / Math.max(now - lastTime, 1)) * 1000;
+		lastOffset = offset;
+		lastTime = now;
+		clearTimeout(settleTimer);
+		if (speed > FAST_SCROLL_PX_PER_S) {
+			fastScroll = true;
+			settleTimer = setTimeout(() => (fastScroll = false), SETTLE_MS);
+		} else {
+			fastScroll = false;
+		}
+	}
+
+	const virtualizer = createVirtualizer<HTMLDivElement, HTMLDivElement>({
+		count: 0,
+		getScrollElement: () => scrollEl,
+		estimateSize: () => rowHeight,
+		overscan: 3,
+		onChange: (instance) => trackScrollSpeed(instance.scrollOffset ?? 0)
+	});
+
+	$effect(() => {
+		const mounted = new Set($virtualizer.getVirtualItems().map((row) => row.index));
+		const showCovers = !fastScroll;
+		untrack(() => {
+			for (const index of rowsWithCovers) if (!mounted.has(index)) rowsWithCovers.delete(index);
+			if (showCovers) for (const index of mounted) rowsWithCovers.add(index);
+		});
+	});
+
+	$effect(() => () => clearTimeout(settleTimer));
+
+	$effect(() => {
+		const options = {
+			count: rows.length,
+			estimateSize: () => rowHeight,
+			scrollMargin: listEl?.offsetTop ?? 0
+		};
+		// Read the store untracked: setOptions republishes it, which would rerun this effect.
+		const instance = untrack(() => $virtualizer);
+		instance.setOptions(options);
+		instance.measure();
+	});
+
+	$effect(() => {
+		if (!listWidth || rows.length === 0) return;
+		void columns;
+		void tick().then(() => {
+			const height = listEl?.querySelector<HTMLElement>('[data-index]')?.offsetHeight;
+			if (height && height !== rowHeight) rowHeight = height;
+		});
+	});
+</script>
+
+<div
+	bind:this={listEl}
+	bind:clientWidth={listWidth}
+	class="relative w-full"
+	style:height="{$virtualizer.getTotalSize()}px"
+>
+	{#each $virtualizer.getVirtualItems() as row (row.key)}
+		{@const showCover = rowsWithCovers.has(row.index)}
+		<div
+			data-index={row.index}
+			class="absolute top-0 left-0 grid w-full gap-3 pb-3"
+			style:grid-template-columns="repeat({columns}, minmax(0, 1fr))"
+			style:transform="translateY({row.start - $virtualizer.options.scrollMargin}px)"
+		>
+			{#each rows[row.index] ?? [] as game (`${game.platform}-${game.storeGameId}-${game.appId}`)}
+				<LibraryGameCard {game} {showCover} {onSelectGame} />
+			{/each}
+		</div>
+	{/each}
+</div>
+
+<svelte:window bind:innerWidth />
