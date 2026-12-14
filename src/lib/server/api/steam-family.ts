@@ -24,7 +24,8 @@ import {
 import {
 	SteamTokenError,
 	fetchSteamFamilyWithToken,
-	steamIdFromWebToken
+	steamIdFromWebToken,
+	webTokenFromPaste
 } from '../providers/steam-family';
 import type { GameCard } from '$lib/types';
 import { stripRequirementsRawText, type ApiEnv } from './shared';
@@ -166,20 +167,22 @@ steamFamily.delete('/', async (c) => {
 const syncSchema = z.object({ token: z.string().trim().min(20).max(4096) });
 
 /**
- * Reads the caller's family from Steam with a web token they copied from Steam. The token is used
- * for this request only: never stored, logged or sent back.
+ * Reads the caller's family from Steam with the web token inside their `steamLoginSecure` cookie,
+ * which they paste. The token is used for this request only: never stored, logged or sent back.
  */
 steamFamily.post('/sync', async (c) => {
 	const deps = c.var.deps;
 	const caller = await requireSteamUser(c);
 	if (caller instanceof Response) return caller;
 	const parsed = syncSchema.safeParse(await c.req.json().catch(() => null));
-	const token = parsed.success ? parsed.data.token : '';
+	const token = parsed.success ? webTokenFromPaste(parsed.data.token) : null;
 	const tokenSteamId = token ? steamIdFromWebToken(token) : null;
-	if (!tokenSteamId) return c.json({ error: 'That does not look like a Steam token.' }, 400);
+	if (!token || !tokenSteamId) {
+		return c.json({ error: 'That is not the steamLoginSecure value. Copy it again.' }, 400);
+	}
 	if (tokenSteamId !== caller.steamId) {
 		return c.json(
-			{ error: 'That token is from another Steam account. Use the one linked to QuickCoop.' },
+			{ error: 'That key is from another Steam account. Use the one linked to QuickCoop.' },
 			403
 		);
 	}

@@ -14,6 +14,21 @@ const FETCH_TIMEOUT_MS = 15_000;
 export class SteamTokenError extends Error {}
 
 /**
+ * The Steam web token inside what the user pasted: the value of Steam's `steamLoginSecure` cookie
+ * (`<steamid>||<token>`, URL-encoded or not) or the token alone. Null when it holds no token.
+ */
+export function webTokenFromPaste(value: string): string | null {
+	let text = value.trim().replace(/^steamLoginSecure=/, '');
+	try {
+		text = decodeURIComponent(text);
+	} catch {
+		// Not URL-encoded.
+	}
+	const token = text.split('||').at(-1)?.trim() ?? '';
+	return token.split('.').length === 3 ? token : null;
+}
+
+/**
  * The SteamID64 a Steam web token was issued to, read from its payload. The signature is not
  * checked here: Steam checks it on every request, this only stops a token of another account.
  */
@@ -68,7 +83,7 @@ async function callFamilyApi<T>(
 		throw new Error(`Steam ${method} could not be reached`);
 	}
 	if (res.status === 401 || res.status === 403) {
-		throw new SteamTokenError('Steam did not accept that token. Copy a new one and try again.');
+		throw new SteamTokenError('Steam did not accept that key. Copy it again and retry.');
 	}
 	if (!res.ok) throw new Error(`Steam ${method} failed (${res.status})`);
 	return (await res.json()) as T;

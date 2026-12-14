@@ -1180,7 +1180,7 @@ describe('Turso/libSQL persistence & Hono API', () => {
 		}
 	});
 
-	it('reads a Steam family with a token of the linked account only, and never stores the token', async () => {
+	it('reads a Steam family with the steamLoginSecure key of the linked account only, and never stores it', async () => {
 		const originalSteamKey = process.env.STEAM_API_KEY;
 		process.env.STEAM_API_KEY = 'test-steam-key';
 		const OWNER = '76561198000000010';
@@ -1238,7 +1238,8 @@ describe('Turso/libSQL persistence & Hono API', () => {
 				throw new Error(`Unexpected fetch in test: ${url}`);
 			}) as typeof fetch;
 
-			const res = await sync(token);
+			// Pasted as the steamLoginSecure cookie value: `<steamid>||<token>`, URL-encoded.
+			const res = await sync(`${OWNER}%7C%7C${token}`);
 			expect(res.status).toBe(200);
 			const body = (await res.json()) as {
 				family: {
