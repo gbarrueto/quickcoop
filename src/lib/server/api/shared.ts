@@ -7,7 +7,7 @@ import { getAuthSecret } from '../auth';
 import { ensureDbSchema, getDb } from '../db/client';
 import { deleteCache, getCache } from '../db/kv-cache';
 import { externalAccounts, user as userTable } from '../db/schema';
-import type { EpicFriend } from '../providers/epic';
+import type { EpicFriend } from '../db/epic-accounts';
 
 export const EPIC_SESSION_COOKIE = 'qcoop_epic_session';
 export const EPIC_GUEST_SNAPSHOT_TTL = 7 * 24 * 60 * 60; // 7 days
