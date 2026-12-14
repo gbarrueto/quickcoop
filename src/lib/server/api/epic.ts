@@ -13,23 +13,29 @@ import { DuplicateAccountLinkError } from '../db/external-accounts';
 import { deleteCache, setCache } from '../db/kv-cache';
 import {
 	assertEpicAccountAvailable,
-	buildEpicLoginUrl,
-	countPendingEpicPublicEnrichment,
 	deleteEpicAccount,
-	EpicAuthCodeError,
-	exchangeEpicAuthCode,
-	fetchEpicCatalogBulkForSync,
-	fetchEpicFriends,
-	fetchEpicLibraryRecords,
 	getEpicAccountSnapshot,
+	saveEpicSnapshot,
+	type EpicFriend
+} from '../db/epic-accounts';
+import {
+	countPendingEpicPublicEnrichment,
 	isEpicDlc,
 	loadEpicGamesFromSnapshot,
-	persistEpicBasicListings,
-	revokeEpicAccessToken,
-	saveEpicSnapshot,
-	type EpicFriend,
-	type EpicTokenResponse
+	persistEpicBasicListings
 } from '../providers/epic';
+import {
+	fetchEpicCatalogBulkForSync,
+	fetchEpicFriends,
+	fetchEpicLibraryRecords
+} from '../providers/epic-account';
+import {
+	buildEpicLoginUrl,
+	EpicAuthCodeError,
+	exchangeEpicAuthCode,
+	revokeEpicAccessToken,
+	type EpicTokenResponse
+} from '../providers/epic-auth';
 import {
 	EPIC_GUEST_MIGRATE_MAX_AGE_MS,
 	EPIC_GUEST_SNAPSHOT_TTL,

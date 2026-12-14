@@ -1,6 +1,6 @@
 # Epic Games Integration & Enrichment Pipeline (v2)
 
-This document records the technical details behind QuickCoop v2's Epic Games authentication, library sync, metadata enrichment, and fallback curation pipeline (`src/lib/server/providers/epic.ts`, `src/lib/server/providers/enrichment.ts`, and `addon/`).
+This document records the technical details behind QuickCoop v2's Epic Games authentication, library sync, metadata enrichment, and fallback curation pipeline (`src/lib/server/providers/epic-auth.ts` for OAuth, `epic-account.ts` for the account, friends and library calls, `epic-store-content.ts` for store pages, `epic.ts` for catalog listings and game cards, `src/lib/server/db/epic-accounts.ts` for the stored account, `src/lib/server/providers/enrichment.ts`, and `addon/`).
 
 ---
 
