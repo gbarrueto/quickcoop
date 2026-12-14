@@ -17,7 +17,10 @@
 	<section aria-labelledby="lobby-accounts" class="flex flex-col gap-2">
 		<div class="flex items-baseline justify-between gap-4 px-1 pb-1.5">
 			<h2 id="lobby-accounts" class="text-[15px] font-semibold text-foreground/80">Your accounts</h2>
-			<a href="/account" class="text-[13px] text-foreground/80 hover:text-foreground">Manage</a>
+			<a
+				href={sessionStore.user ? '/account' : '/?connect'}
+				class="text-[13px] text-foreground/80 hover:text-foreground">Manage</a
+			>
 		</div>
 
 		<div class="flex min-h-11 items-center justify-between gap-3 px-1">

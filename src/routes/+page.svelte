@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
+	import { page } from '$app/state';
 	import { createQuery } from '@tanstack/svelte-query';
 	import { CircleCheckBig, Link2Off, Upload } from '@lucide/svelte';
 	import { apiClient } from '$lib/api-client';
@@ -27,12 +28,15 @@
 	let trendingGames = $derived(trendingQuery.data?.games ?? []);
 
 	// Returning players with connected libraries skip onboarding; checked once so connecting
-	// an account from this page doesn't yank the user away mid-dialog.
+	// an account from this page doesn't yank the user away mid-dialog. `/?connect` (the lobby's
+	// "Manage" for players without an account) stays here to change stores.
 	let entryChecked = false;
 	$effect(() => {
 		if (entryChecked || !sessionStore.localReady) return;
 		entryChecked = true;
-		if (sessionStore.canBeginMatching) void goto('/lobby', { replaceState: true });
+		if (sessionStore.canBeginMatching && !page.url.searchParams.has('connect')) {
+			void goto('/lobby', { replaceState: true });
+		}
 	});
 
 	function beginMatching() {

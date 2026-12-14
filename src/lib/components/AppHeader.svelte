@@ -8,6 +8,12 @@
 	let { actions }: { actions?: Snippet } = $props();
 
 	let authOpen = $state(false);
+
+	$effect(() => {
+		if (!sessionStore.signInRequested || !sessionStore.hydrated) return;
+		sessionStore.signInRequested = false;
+		if (!sessionStore.user) authOpen = true;
+	});
 </script>
 
 <header class="relative z-10 flex items-center justify-between gap-4">
@@ -20,7 +26,9 @@
 
 	<nav aria-label="Primary" class="flex items-center gap-1 sm:gap-2">
 		{@render actions?.()}
-		<a href="/account" class="nav-link">Account</a>
+		{#if sessionStore.user}
+			<a href="/account" class="nav-link">Account</a>
+		{/if}
 		{#if !sessionStore.hydrated}
 			<!-- Until the session answers, show neither state: no "Sign in" flash for signed-in users. -->
 			<span class="ml-2 h-9 w-9" aria-hidden="true"></span>

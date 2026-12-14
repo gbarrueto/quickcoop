@@ -1,10 +1,24 @@
 <script lang="ts">
+	import { goto } from '$app/navigation';
+	import { Loader2 } from '@lucide/svelte';
 	import AppHeader from '$lib/components/AppHeader.svelte';
 	import LeaveSection from '$lib/components/account/LeaveSection.svelte';
 	import PcSection from '$lib/components/account/PcSection.svelte';
 	import ProfileSection from '$lib/components/account/ProfileSection.svelte';
 	import StoresSection from '$lib/components/account/StoresSection.svelte';
 	import { sessionStore } from '$lib/stores/session.svelte';
+
+	// Account settings need an account. Players without one go where they would land anyway (the
+	// lobby with stores connected, `/` without), and the sign-in dialog opens there. The request is
+	// set once the next page has mounted, so this page's own header doesn't take it on the way out.
+	$effect(() => {
+		if (sessionStore.hydrated && !sessionStore.user) {
+			const target = sessionStore.canBeginMatching ? '/lobby' : '/';
+			void goto(target, { replaceState: true }).then(() => {
+				sessionStore.signInRequested = true;
+			});
+		}
+	});
 </script>
 
 <svelte:head>
@@ -22,11 +36,16 @@
 		<div
 			class="flex flex-col gap-14 rounded-3xl bg-surface-raised px-6 py-8 shadow-panel sm:px-10 sm:py-10"
 		>
-			<ProfileSection />
-			<StoresSection />
-			<PcSection />
 			{#if sessionStore.user}
+				<ProfileSection />
+				<StoresSection />
+				<PcSection />
 				<LeaveSection />
+			{:else}
+				<Loader2
+					class="h-5 w-5 animate-spin text-muted-foreground motion-reduce:animate-none"
+					aria-label="Loading account"
+				/>
 			{/if}
 		</div>
 	</div>

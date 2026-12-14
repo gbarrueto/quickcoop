@@ -1,12 +1,9 @@
 <script lang="ts">
-	import { Loader2 } from '@lucide/svelte';
 	import Switch from '$lib/components/Switch.svelte';
-	import AuthDialog from '$lib/components/landing/AuthDialog.svelte';
 	import { getAuthClient } from '$lib/auth-client';
 	import { sessionStore } from '$lib/stores/session.svelte';
 	import AccountSection from './AccountSection.svelte';
 
-	let authOpen = $state(false);
 	let nameDraft = $state('');
 	let savingName = $state(false);
 	let nameError = $state<string | null>(null);
@@ -36,15 +33,7 @@
 </script>
 
 <AccountSection title="Profile" description="How friends on QuickCoop see you.">
-	{#if !sessionStore.hydrated}
-		<!-- Wait for the session before choosing between the profile form and the sign-in prompt. -->
-		<div class="flex min-h-11 items-center">
-			<Loader2
-				class="h-5 w-5 animate-spin text-muted-foreground motion-reduce:animate-none"
-				aria-label="Loading profile"
-			/>
-		</div>
-	{:else if sessionStore.user}
+	{#if sessionStore.user}
 		<form
 			class="flex flex-col gap-2"
 			onsubmit={(event) => {
@@ -78,14 +67,5 @@
 			</span>
 			<Switch checked={false} disabled label="Let friends find me by name" />
 		</div>
-	{:else}
-		<div class="flex flex-wrap items-center justify-between gap-4">
-			<p class="text-[15px]">Sign in to keep your connected accounts on any device.</p>
-			<button type="button" onclick={() => (authOpen = true)} class="pill-btn">
-				Sign in
-			</button>
-		</div>
 	{/if}
 </AccountSection>
-
-<AuthDialog bind:open={authOpen} />

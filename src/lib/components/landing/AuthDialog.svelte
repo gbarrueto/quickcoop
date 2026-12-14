@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { goto } from '$app/navigation';
 	import { Gamepad2, Link2, Loader2 } from '@lucide/svelte';
 	import Modal from '$lib/components/Modal.svelte';
 	import type { PendingGuestConnections } from '$lib/api-client';
@@ -18,6 +19,12 @@
 	let linkSteam = $state(true);
 	let linkEpic = $state(true);
 	let confirming = $state(false);
+
+	/** Every finished sign-in or sign-up lands in the lobby; it sends players without stores to `/`. */
+	function finishSignIn() {
+		open = false;
+		void goto('/lobby');
+	}
 
 	function switchMode(next: 'signin' | 'signup') {
 		mode = next;
@@ -72,7 +79,7 @@
 				return;
 			}
 
-			open = false;
+			finishSignIn();
 		} catch (err) {
 			error = err instanceof Error ? err.message : 'Authentication failed.';
 		} finally {
@@ -94,7 +101,7 @@
 				return;
 			}
 			pendingGuest = null;
-			open = false;
+			finishSignIn();
 		} catch (err) {
 			error = err instanceof Error ? err.message : 'Could not link connected accounts.';
 		} finally {
@@ -108,7 +115,7 @@
 		try {
 			await sessionStore.skipGuestLink();
 			pendingGuest = null;
-			open = false;
+			finishSignIn();
 		} catch (err) {
 			error = err instanceof Error ? err.message : 'Could not clear temporary connections.';
 		} finally {
