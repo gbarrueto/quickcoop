@@ -90,6 +90,11 @@ class MatchingStore {
 		return familyOf(steamIds, this.families);
 	}
 
+	/** Every game the player can play: their own and those their Steam family lends them. */
+	playableGames = $derived(
+		dedupeGameCards([...libraryStore.allUserGames, ...familyStore.lendableGames])
+	);
+
 	/**
 	 * Games the whole party can play at once. With a Steam family in play, borrowed games count
 	 * and each family can only play as many copies as it holds.
@@ -97,10 +102,7 @@ class MatchingStore {
 	sharedGames = $derived(
 		this.families.length === 0
 			? filterSharedGames(libraryStore.allUserGames, friendsStore.selectedLibrarySets)
-			: filterPlayableTogether(
-					dedupeGameCards([...libraryStore.allUserGames, ...familyStore.lendableGames]),
-					this.players
-				)
+			: filterPlayableTogether(this.playableGames, this.players)
 	);
 
 	/** How each party member owns the shared games, keyed by profileId ('self' for the user). */
