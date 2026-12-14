@@ -1,3 +1,4 @@
+import type { ServerDeps } from '../deps';
 import { formatGamePrice, isCoopOrMultiplayerLabel, normalizeGameName } from '$lib/domain/matching';
 import type { GamePrice } from '$lib/types';
 import { getOrFetchCached } from '../db/kv-cache';
@@ -93,9 +94,14 @@ type ItadPriceEntry = {
 	}>;
 };
 
-async function getIgdbAccessToken(clientId: string, clientSecret: string): Promise<string | null> {
+async function getIgdbAccessToken(
+	deps: ServerDeps,
+	clientId: string,
+	clientSecret: string
+): Promise<string | null> {
 	let ttlSeconds = 3300;
 	const { value } = await getOrFetchCached<string | null>(
+		deps,
 		IGDB_TOKEN_CACHE_KEY,
 		async () => {
 			const url = new URL(TWITCH_OAUTH_URL);
@@ -103,7 +109,7 @@ async function getIgdbAccessToken(clientId: string, clientSecret: string): Promi
 			url.searchParams.set('client_secret', clientSecret);
 			url.searchParams.set('grant_type', 'client_credentials');
 
-			const res = await fetch(url, {
+			const res = await deps.fetch(url, {
 				method: 'POST',
 				signal: AbortSignal.timeout(ENRICH_TIMEOUT_MS)
 			});
@@ -126,6 +132,7 @@ async function getIgdbAccessToken(clientId: string, clientSecret: string): Promi
 }
 
 export async function fetchIgdbMetadata(
+	deps: ServerDeps,
 	title: string
 ): Promise<Omit<EnrichedMetadata, 'price'> | null> {
 	const clientId = process.env.IGDB_CLIENT_ID?.trim();
@@ -134,7 +141,7 @@ export async function fetchIgdbMetadata(
 	if (!clientId || !clientSecret || !sanitized) return null;
 
 	try {
-		const token = await getIgdbAccessToken(clientId, clientSecret);
+		const token = await getIgdbAccessToken(deps, clientId, clientSecret);
 		if (!token) return null;
 
 		const query = [
@@ -143,7 +150,7 @@ export async function fetchIgdbMetadata(
 			'limit 5;'
 		].join(' ');
 
-		const res = await fetch(IGDB_GAMES_URL, {
+		const res = await deps.fetch(IGDB_GAMES_URL, {
 			method: 'POST',
 			headers: {
 				'Client-ID': clientId,
@@ -216,6 +223,7 @@ export async function fetchIgdbMetadata(
 }
 
 async function fetchItadPrice(
+	deps: ServerDeps,
 	title: string,
 	provider: 'steam' | 'epic'
 ): Promise<GamePrice | null> {
@@ -228,7 +236,7 @@ async function fetchItadPrice(
 		lookupUrl.searchParams.set('key', apiKey);
 		lookupUrl.searchParams.set('title', trimmed);
 
-		const lookupRes = await fetch(lookupUrl, {
+		const lookupRes = await deps.fetch(lookupUrl, {
 			signal: AbortSignal.timeout(ENRICH_TIMEOUT_MS)
 		});
 		if (!lookupRes.ok) return null;
@@ -243,7 +251,7 @@ async function fetchItadPrice(
 		pricesUrl.searchParams.set('country', 'US');
 		pricesUrl.searchParams.set('shops', String(shopId));
 
-		const pricesRes = await fetch(pricesUrl, {
+		const pricesRes = await deps.fetch(pricesUrl, {
 			method: 'POST',
 			headers: { 'Content-Type': 'application/json' },
 			body: JSON.stringify([gameId]),
@@ -293,6 +301,7 @@ async function fetchItadPrice(
 }
 
 export async function enrichGameMetadata(
+	deps: ServerDeps,
 	title: string,
 	provider: 'steam' | 'epic'
 ): Promise<EnrichedMetadata | null> {
@@ -301,8 +310,8 @@ export async function enrichGameMetadata(
 	if (!hasIgdb && !hasItad) return null;
 
 	const [igdb, price] = await Promise.all([
-		hasIgdb ? fetchIgdbMetadata(title) : Promise.resolve(null),
-		hasItad ? fetchItadPrice(title, provider) : Promise.resolve(null)
+		hasIgdb ? fetchIgdbMetadata(deps, title) : Promise.resolve(null),
+		hasItad ? fetchItadPrice(deps, title, provider) : Promise.resolve(null)
 	]);
 
 	if (!igdb && !price) return null;

@@ -8,8 +8,9 @@ import type { ApiEnv } from './shared';
 export const catalog = new Hono<ApiEnv>();
 
 catalog.get('/gamepass', async (c) => {
+	const deps = c.var.deps;
 	try {
-		const games = await fetchGamePassCatalog();
+		const games = await fetchGamePassCatalog(deps);
 		if (games.length > 0) {
 			c.header('Cache-Control', 'public, max-age=300, s-maxage=3600, stale-while-revalidate=86400');
 		}
@@ -21,8 +22,9 @@ catalog.get('/gamepass', async (c) => {
 });
 
 catalog.get('/trending', async (c) => {
+	const deps = c.var.deps;
 	try {
-		const payload = await fetchTrendingMultiplayer();
+		const payload = await fetchTrendingMultiplayer(deps);
 		if (payload.games.length > 0) {
 			c.header('Cache-Control', 'public, max-age=300, s-maxage=3600, stale-while-revalidate=86400');
 		}
@@ -34,12 +36,13 @@ catalog.get('/trending', async (c) => {
 });
 
 catalog.get('/catalog/recommendations', async (c) => {
+	const deps = c.var.deps;
 	const rawTags = c.req.query('tags') ?? '';
 	const tags = rawTags
 		.split(',')
 		.map((t) => t.trim())
 		.filter(Boolean);
 
-	const candidates = await getCatalogRecommendations(tags, 20);
+	const candidates = await getCatalogRecommendations(deps, tags, 20);
 	return c.json({ candidates });
 });

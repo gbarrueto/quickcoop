@@ -2,7 +2,7 @@ import { hasRequirementDetails } from '$lib/domain/specs';
 import { and, desc, eq, inArray } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { hashIdFromString, normalizeGameName } from '$lib/domain/matching';
-import { ensureDbSchema, getDb, getLibsqlClient } from './client';
+import type { ServerDeps } from '../deps';
 import { gameListings, games, userGames } from './schema';
 import type { GamePrice, ParsedRequirements, RecommendedGame } from '$lib/types';
 import { isStoreId, STORE_IDS, type StoreId } from '$lib/platforms';
@@ -64,14 +64,15 @@ export function primaryImageUrl(images: { type: string; url: string }[]): string
 }
 
 export async function getCachedListings(
+	deps: ServerDeps,
 	provider: string,
 	storeGameIds: string[]
 ): Promise<Map<string, CachedListing>> {
 	const result = new Map<string, CachedListing>();
 	if (storeGameIds.length === 0) return result;
 
-	await ensureDbSchema();
-	const db = getDb();
+	await deps.ready();
+	const db = deps.db;
 
 	// Chunk IN queries to stay safely below SQLite's bind-variable limit
 	for (let i = 0; i < storeGameIds.length; i += 200) {
@@ -117,6 +118,7 @@ export async function getCachedListings(
  * dozens of games over remote Turso HTTP takes ~1-2 roundtrips instead of N*3.
  */
 export async function upsertListings(
+	deps: ServerDeps,
 	provider: string,
 	inputs: UpsertListingInput[],
 	existingCache?: Map<string, CachedListing>
@@ -124,14 +126,15 @@ export async function upsertListings(
 	const listingIdByStoreId = new Map<string, string>();
 	if (inputs.length === 0) return listingIdByStoreId;
 
-	await ensureDbSchema();
-	const db = getDb();
-	const client = getLibsqlClient();
+	await deps.ready();
+	const db = deps.db;
+	const client = deps.client;
 	const now = Date.now();
 
 	const existing =
 		existingCache ??
 		(await getCachedListings(
+			deps,
 			provider,
 			inputs.map((i) => i.storeGameId)
 		));
@@ -336,13 +339,14 @@ export async function upsertListings(
 }
 
 export async function replaceUserGamesByProvider(
+	deps: ServerDeps,
 	userId: string,
 	provider: string,
 	entries: Array<{ listingId: string; playtimeMinutes?: number }>,
 	options?: { preserveExistingOnTruncated?: boolean }
 ): Promise<void> {
-	await ensureDbSchema();
-	const client = getLibsqlClient();
+	await deps.ready();
+	const client = deps.client;
 	const now = Date.now();
 
 	const statements: Array<{ sql: string; args: (string | number | null)[] }> = entries.map(
@@ -386,9 +390,13 @@ export async function replaceUserGamesByProvider(
 	}
 }
 
-export async function deleteUserGamesByProvider(userId: string, provider: string): Promise<void> {
-	await ensureDbSchema();
-	const client = getLibsqlClient();
+export async function deleteUserGamesByProvider(
+	deps: ServerDeps,
+	userId: string,
+	provider: string
+): Promise<void> {
+	await deps.ready();
+	const client = deps.client;
 	await client.execute({
 		sql: `DELETE FROM user_games
 			WHERE user_id = ?
@@ -397,9 +405,9 @@ export async function deleteUserGamesByProvider(userId: string, provider: string
 	});
 }
 
-export async function getUserLibraryByProvider(userId: string, provider: string) {
-	await ensureDbSchema();
-	const db = getDb();
+export async function getUserLibraryByProvider(deps: ServerDeps, userId: string, provider: string) {
+	await deps.ready();
+	const db = deps.db;
 
 	const rows = await db
 		.select({
@@ -424,11 +432,12 @@ export async function getUserLibraryByProvider(userId: string, provider: string)
 }
 
 export async function getCatalogRecommendations(
+	deps: ServerDeps,
 	tags: string[],
 	limit = 20
 ): Promise<RecommendedGame[]> {
-	await ensureDbSchema();
-	const db = getDb();
+	await deps.ready();
+	const db = deps.db;
 
 	const rows = await db
 		.select({
@@ -508,14 +517,15 @@ function createEmptyProviderSummary(): ProviderCurationSummary {
 }
 
 export async function getCatalogCurationReport(
+	deps: ServerDeps,
 	options: {
 		provider?: string;
 		missing?: CurationMissingFilter;
 		limit?: number;
 	} = {}
 ): Promise<CatalogCurationReport> {
-	await ensureDbSchema();
-	const db = getDb();
+	await deps.ready();
+	const db = deps.db;
 
 	const providerFilter = options.provider?.trim() || 'epic';
 	const missingFilter: CurationMissingFilter = options.missing ?? 'price';
@@ -609,19 +619,22 @@ export async function getCatalogCurationReport(
  * Last-resort curation patch — lets an offline curation script (like curate_epic_offers.py)
  * fill missing tags, price, images, rating or description on existing listings.
  */
-export async function patchListingCuration(patch: {
-	provider: string;
-	storeGameId: string;
-	tags?: string[];
-	coopModes?: string[];
-	price?: GamePrice | null;
-	images?: { type: string; url: string }[];
-	description?: string | null;
-	rating?: number | null;
-	maxPlayers?: string | null;
-}): Promise<boolean> {
-	await ensureDbSchema();
-	const db = getDb();
+export async function patchListingCuration(
+	deps: ServerDeps,
+	patch: {
+		provider: string;
+		storeGameId: string;
+		tags?: string[];
+		coopModes?: string[];
+		price?: GamePrice | null;
+		images?: { type: string; url: string }[];
+		description?: string | null;
+		rating?: number | null;
+		maxPlayers?: string | null;
+	}
+): Promise<boolean> {
+	await deps.ready();
+	const db = deps.db;
 
 	const joined = await db
 		.select({ listing: gameListings, game: games })

@@ -1,6 +1,6 @@
+import type { ServerDeps } from '../deps';
 import { and, eq } from 'drizzle-orm';
 import { deleteUserGamesByProvider } from './catalog';
-import { ensureDbSchema, getDb } from './client';
 import {
 	assertExternalAccountAvailable,
 	getExternalAccountRows,
@@ -51,8 +51,12 @@ function parseEpicFriendsJson(raw: string | null | undefined): EpicFriend[] | nu
 // Transient OAuth Exchange, Active Revocation & Zero-Token Snapshot Persistence
 // ---------------------------------------------------------------------------
 
-export async function assertEpicAccountAvailable(userId: string, accountId: string): Promise<void> {
-	await assertExternalAccountAvailable(userId, 'epic', accountId);
+export async function assertEpicAccountAvailable(
+	deps: ServerDeps,
+	userId: string,
+	accountId: string
+): Promise<void> {
+	await assertExternalAccountAvailable(deps, userId, 'epic', accountId);
 }
 
 /**
@@ -60,6 +64,7 @@ export async function assertEpicAccountAvailable(userId: string, accountId: stri
  * Token columns are explicitly cleared to NULL on every write.
  */
 export async function saveEpicSnapshot(
+	deps: ServerDeps,
 	userId: string,
 	input: {
 		accountId: string;
@@ -70,7 +75,7 @@ export async function saveEpicSnapshot(
 	}
 ): Promise<EpicAccountSnapshot> {
 	const now = input.syncedAt ?? Date.now();
-	const { forUser } = await getExternalAccountRows(userId, 'epic', input.accountId);
+	const { forUser } = await getExternalAccountRows(deps, userId, 'epic', input.accountId);
 	const sameEpicAccount = forUser?.providerAccountId === input.accountId;
 	const friendsJson = input.friendsSynced
 		? JSON.stringify(input.friends)
@@ -81,6 +86,7 @@ export async function saveEpicSnapshot(
 		input.displayName ?? (sameEpicAccount ? (forUser?.displayName ?? null) : null);
 
 	const id = await saveExternalAccount(
+		deps,
 		userId,
 		'epic',
 		input.accountId,
@@ -98,9 +104,12 @@ export async function saveEpicSnapshot(
 	};
 }
 
-export async function getEpicAccountSnapshot(userId: string): Promise<EpicAccountSnapshot | null> {
-	await ensureDbSchema();
-	const db = getDb();
+export async function getEpicAccountSnapshot(
+	deps: ServerDeps,
+	userId: string
+): Promise<EpicAccountSnapshot | null> {
+	await deps.ready();
+	const db = deps.db;
 
 	const row = await db
 		.select()
@@ -120,13 +129,13 @@ export async function getEpicAccountSnapshot(userId: string): Promise<EpicAccoun
 	};
 }
 
-export async function deleteEpicAccount(userId: string): Promise<void> {
-	await ensureDbSchema();
-	const db = getDb();
+export async function deleteEpicAccount(deps: ServerDeps, userId: string): Promise<void> {
+	await deps.ready();
+	const db = deps.db;
 	await db
 		.delete(externalAccounts)
 		.where(and(eq(externalAccounts.userId, userId), eq(externalAccounts.provider, 'epic')));
-	await deleteUserGamesByProvider(userId, 'epic');
+	await deleteUserGamesByProvider(deps, userId, 'epic');
 }
 
 // ---------------------------------------------------------------------------

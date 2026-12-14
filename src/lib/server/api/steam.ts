@@ -1,8 +1,8 @@
+import type { ServerDeps } from '../deps';
 import { Hono, type Context } from 'hono';
 import { getCookie, setCookie, deleteCookie } from 'hono/cookie';
 import { and, eq } from 'drizzle-orm';
 import type { GameCard } from '$lib/types';
-import { ensureDbSchema, getDb } from '../db/client';
 import { getCachedListings } from '../db/catalog';
 import { DuplicateAccountLinkError, saveExternalAccount } from '../db/external-accounts';
 import { externalAccounts } from '../db/schema';
@@ -46,11 +46,12 @@ function toBasicSteamCard(game: SteamOwnedGame): GameCard {
 }
 
 async function upsertSteamExternalAccount(
+	deps: ServerDeps,
 	userId: string,
 	steamId: string
 ): Promise<{ ok: true } | { ok: false; error: string }> {
 	try {
-		await saveExternalAccount(userId, 'steam', steamId);
+		await saveExternalAccount(deps, userId, 'steam', steamId);
 		return { ok: true };
 	} catch (err) {
 		if (err instanceof DuplicateAccountLinkError) return { ok: false, error: err.message };
@@ -59,11 +60,12 @@ async function upsertSteamExternalAccount(
 }
 
 async function callerOwnsSteamId(c: Context<ApiEnv>, steamId: string): Promise<boolean> {
+	const deps = c.var.deps;
 	if (verifySteamProof(getCookie(c, STEAM_PROOF_COOKIE)) === steamId) return true;
 	const userId = c.get('userId');
 	if (!userId) return false;
-	await ensureDbSchema();
-	const linked = await getDb()
+	await deps.ready();
+	const linked = await deps.db
 		.select({ id: externalAccounts.providerAccountId })
 		.from(externalAccounts)
 		.where(and(eq(externalAccounts.userId, userId), eq(externalAccounts.provider, 'steam')))
@@ -79,12 +81,13 @@ steam.get('/login', (c) => {
 });
 
 steam.get('/callback', async (c) => {
+	const deps = c.var.deps;
 	const url = new URL(c.req.url);
 	const origin = getPublicOrigin(c);
 	const expectedReturnTo = `${origin}/api/steam/callback`;
 
 	try {
-		const steamId = await verifySteamOpenIdCallback(url.searchParams, expectedReturnTo);
+		const steamId = await verifySteamOpenIdCallback(deps, url.searchParams, expectedReturnTo);
 		if (!steamId) {
 			return c.html(
 				popupCallbackHtml(origin, {
@@ -96,7 +99,7 @@ steam.get('/callback', async (c) => {
 
 		const userId = c.get('userId');
 		if (userId) {
-			const result = await upsertSteamExternalAccount(userId, steamId);
+			const result = await upsertSteamExternalAccount(deps, userId, steamId);
 			if (!result.ok) {
 				return c.html(
 					popupCallbackHtml(origin, {
@@ -128,6 +131,7 @@ steam.get('/callback', async (c) => {
 });
 
 steam.post('/link', async (c) => {
+	const deps = c.var.deps;
 	const userId = c.get('userId');
 	if (!userId) return c.json({ error: 'Authentication required' }, 401);
 
@@ -142,8 +146,8 @@ steam.post('/link', async (c) => {
 		return c.json({ error: 'Steam ownership verification required' }, 403);
 	}
 
-	await ensureDbSchema();
-	const db = getDb();
+	await deps.ready();
+	const db = deps.db;
 
 	const existingUserSteam = await db
 		.select()
@@ -162,7 +166,7 @@ steam.post('/link', async (c) => {
 		);
 	}
 
-	const result = await upsertSteamExternalAccount(userId, steamId);
+	const result = await upsertSteamExternalAccount(deps, userId, steamId);
 	if (!result.ok) {
 		return c.json({ error: result.error }, 409);
 	}
@@ -172,10 +176,11 @@ steam.post('/link', async (c) => {
 });
 
 steam.post('/disconnect', async (c) => {
+	const deps = c.var.deps;
 	const userId = c.get('userId');
 	if (userId) {
-		await ensureDbSchema();
-		await getDb()
+		await deps.ready();
+		await deps.db
 			.delete(externalAccounts)
 			.where(and(eq(externalAccounts.userId, userId), eq(externalAccounts.provider, 'steam')));
 	}
@@ -184,6 +189,7 @@ steam.post('/disconnect', async (c) => {
 });
 
 steam.get('/library', async (c) => {
+	const deps = c.var.deps;
 	const steamId = c.req.query('steamId')?.trim();
 	if (!steamId) return c.json({ error: 'steamId is required' }, 400);
 
@@ -192,7 +198,7 @@ steam.get('/library', async (c) => {
 	const wantsStream = c.req.query('stream') === '1';
 
 	try {
-		const owned = await fetchSteamOwnedGames(steamId);
+		const owned = await fetchSteamOwnedGames(deps, steamId);
 		if (owned.isPrivate || owned.games.length === 0) {
 			return c.json({ steamId, isPrivate: owned.isPrivate, games: [] as GameCard[] });
 		}
@@ -205,13 +211,14 @@ steam.get('/library', async (c) => {
 			...new Set(owned.games.map((g) => g.appid).filter((id) => Number.isInteger(id) && id > 0))
 		];
 		const cachedMap = await getCachedListings(
+			deps,
 			'steam',
 			uniqueIds.map((id) => String(id))
 		);
 		const uncachedCount = uniqueIds.filter((id) => !cachedMap.has(String(id))).length;
 
 		const buildPayload = async () => {
-			const { games: detailed, excludedAppIds } = await buildSteamGameDetails(uniqueIds, {
+			const { games: detailed, excludedAppIds } = await buildSteamGameDetails(deps, uniqueIds, {
 				maxNew: STEAM_LIBRARY_MAX_NEW,
 				includeNsfw,
 				cachedMap
@@ -253,14 +260,16 @@ steam.get('/library', async (c) => {
 });
 
 steam.get('/friends', async (c) => {
+	const deps = c.var.deps;
 	const steamId = c.req.query('steamId')?.trim();
 	if (!steamId) return c.json({ error: 'steamId is required' }, 400);
 
 	try {
-		const result = await fetchSteamFriends(steamId);
+		const result = await fetchSteamFriends(deps, steamId);
 		// Only the owner of this Steam account learns which friends are on QuickCoop.
 		const qcoopBySteamId = (await callerOwnsSteamId(c, steamId))
 			? await findQcoopUsersByAccount(
+					deps,
 					'steam',
 					result.friends.map((f) => f.steamId)
 				)
@@ -280,6 +289,7 @@ steam.get('/friends', async (c) => {
 });
 
 steam.get('/requirements', async (c) => {
+	const deps = c.var.deps;
 	const appId = Number(c.req.query('appId') ?? 0);
 	const searchName = c.req.query('searchName')?.trim() || undefined;
 
@@ -288,7 +298,7 @@ steam.get('/requirements', async (c) => {
 	}
 
 	try {
-		const requirements = await getSteamGameRequirements(appId, searchName);
+		const requirements = await getSteamGameRequirements(deps, appId, searchName);
 		if (!requirements) {
 			return c.json({ error: 'No minimum PC requirements found for this game' }, 404);
 		}
@@ -300,12 +310,13 @@ steam.get('/requirements', async (c) => {
 });
 
 steam.get('/search', async (c) => {
+	const deps = c.var.deps;
 	const term = c.req.query('term')?.trim();
 	const limit = Math.min(10, Math.max(1, Number(c.req.query('limit') ?? 6)));
 	if (!term) return c.json({ results: [] });
 
 	try {
-		const results = await searchSteamGames(term, limit);
+		const results = await searchSteamGames(deps, term, limit);
 		return c.json({ results });
 	} catch (err) {
 		console.error('[api/steam/search] failed:', err);

@@ -1,13 +1,11 @@
 import { eq } from 'drizzle-orm';
-import { ensureDbSchema, getDb } from './client';
+import type { ServerDeps } from '../deps';
 import { kvCache } from './schema';
 
 // Short-lived L1 in-process cache to avoid repeated remote Turso HTTP roundtrips
 // for hot public entries (trending, gamepass, epic productmapping).
 const L1_MAX_TTL_MS = 5 * 60 * 1000;
 const L1_MAX_ENTRIES = 500;
-const memoryCache = new Map<string, { value: unknown; expiresAt: number }>();
-const inFlightFetches = new Map<string, Promise<unknown>>();
 
 export type CacheOptions = {
 	skipL1?: boolean;
@@ -24,7 +22,8 @@ export type CachedFetchOptions<T> = CacheOptions & {
 	ignoreCacheErrors?: boolean;
 };
 
-function setL1(key: string, value: unknown, expiresAt: number): void {
+function setL1(deps: ServerDeps, key: string, value: unknown, expiresAt: number): void {
+	const memoryCache = deps.memoryCache;
 	if (memoryCache.has(key)) {
 		memoryCache.delete(key);
 	} else if (memoryCache.size >= L1_MAX_ENTRIES) {
@@ -36,11 +35,12 @@ function setL1(key: string, value: unknown, expiresAt: number): void {
 	memoryCache.set(key, { value, expiresAt });
 }
 
-export function clearMemoryCache(): void {
-	memoryCache.clear();
-}
-
-export async function getCache<T>(key: string, opts?: CacheOptions): Promise<T | null> {
+export async function getCache<T>(
+	deps: ServerDeps,
+	key: string,
+	opts?: CacheOptions
+): Promise<T | null> {
+	const memoryCache = deps.memoryCache;
 	if (!opts?.skipL1) {
 		const mem = memoryCache.get(key);
 		if (mem) {
@@ -51,8 +51,8 @@ export async function getCache<T>(key: string, opts?: CacheOptions): Promise<T |
 		}
 	}
 
-	await ensureDbSchema();
-	const db = getDb();
+	await deps.ready();
+	const db = deps.db;
 	const row = await db.select().from(kvCache).where(eq(kvCache.key, key)).get();
 	if (!row) return null;
 
@@ -64,7 +64,7 @@ export async function getCache<T>(key: string, opts?: CacheOptions): Promise<T |
 	try {
 		const parsed = JSON.parse(row.valueJson) as T;
 		if (!opts?.skipL1) {
-			setL1(key, parsed, Math.min(row.expiresAt, Date.now() + L1_MAX_TTL_MS));
+			setL1(deps, key, parsed, Math.min(row.expiresAt, Date.now() + L1_MAX_TTL_MS));
 		}
 		return parsed;
 	} catch {
@@ -73,13 +73,14 @@ export async function getCache<T>(key: string, opts?: CacheOptions): Promise<T |
 }
 
 export async function setCache<T>(
+	deps: ServerDeps,
 	key: string,
 	value: T,
 	ttlSeconds: number,
 	opts?: CacheOptions
 ): Promise<void> {
-	await ensureDbSchema();
-	const db = getDb();
+	await deps.ready();
+	const db = deps.db;
 	const now = Date.now();
 	const expiresAt = now + ttlSeconds * 1000;
 
@@ -92,20 +93,21 @@ export async function setCache<T>(
 		});
 
 	if (opts?.skipL1 || ttlSeconds <= 0) {
-		memoryCache.delete(key);
+		deps.memoryCache.delete(key);
 	} else {
-		setL1(key, value, Math.min(expiresAt, now + L1_MAX_TTL_MS));
+		setL1(deps, key, value, Math.min(expiresAt, now + L1_MAX_TTL_MS));
 	}
 }
 
-export async function deleteCache(key: string): Promise<void> {
-	memoryCache.delete(key);
-	await ensureDbSchema();
-	const db = getDb();
+export async function deleteCache(deps: ServerDeps, key: string): Promise<void> {
+	deps.memoryCache.delete(key);
+	await deps.ready();
+	const db = deps.db;
 	await db.delete(kvCache).where(eq(kvCache.key, key));
 }
 
 export async function getOrFetchCached<T>(
+	deps: ServerDeps,
 	key: string,
 	fetcher: () => Promise<T>,
 	options: CachedFetchOptions<T>
@@ -114,7 +116,7 @@ export async function getOrFetchCached<T>(
 	const shouldCache = options.shouldCache ?? ((value: T) => value !== null && value !== undefined);
 
 	try {
-		const cached = await getCache<T>(key, options);
+		const cached = await getCache<T>(deps, key, options);
 		if (cached !== null && isValid(cached)) {
 			return { value: cached, cached: true };
 		}
@@ -122,6 +124,7 @@ export async function getOrFetchCached<T>(
 		if (!options.ignoreCacheErrors) throw err;
 	}
 
+	const inFlightFetches = deps.inFlightFetches;
 	const existing = inFlightFetches.get(key) as Promise<{ value: T; cached: boolean }> | undefined;
 	if (existing) {
 		return existing;
@@ -134,7 +137,7 @@ export async function getOrFetchCached<T>(
 				typeof options.ttlSeconds === 'function' ? options.ttlSeconds(value) : options.ttlSeconds;
 			if (ttl > 0) {
 				try {
-					await setCache(key, value, ttl, options);
+					await setCache(deps, key, value, ttl, options);
 				} catch (err) {
 					if (!options.ignoreCacheErrors) throw err;
 				}

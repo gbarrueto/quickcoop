@@ -1,3 +1,4 @@
+import type { ServerDeps } from '../deps';
 import { getCachedListings, type CachedListing } from '../db/catalog';
 import { mapWithConcurrency } from './utils';
 import { EPIC_USER_AGENT, FETCH_TIMEOUT_MS } from './epic-auth';
@@ -37,11 +38,12 @@ export type EpicCatalogBulkItem = {
 };
 
 export async function fetchEpicFriends(
+	deps: ServerDeps,
 	accessToken: string,
 	accountId: string
 ): Promise<EpicFriend[]> {
 	const url = `${EPIC_FRIENDS_BASE}/${encodeURIComponent(accountId)}`;
-	const res = await fetch(url, {
+	const res = await deps.fetch(url, {
 		headers: {
 			Authorization: `Bearer ${accessToken}`,
 			'User-Agent': EPIC_USER_AGENT
@@ -69,7 +71,7 @@ export async function fetchEpicFriends(
 		const params = new URLSearchParams();
 		for (const id of chunk) params.append('accountId', id);
 
-		const accRes = await fetch(`${EPIC_ACCOUNT_URL}?${params.toString()}`, {
+		const accRes = await deps.fetch(`${EPIC_ACCOUNT_URL}?${params.toString()}`, {
 			headers: {
 				Authorization: `Bearer ${accessToken}`,
 				'User-Agent': EPIC_USER_AGENT
@@ -92,6 +94,7 @@ export async function fetchEpicFriends(
 }
 
 export async function fetchEpicLibraryRecords(
+	deps: ServerDeps,
 	accessToken: string
 ): Promise<{ records: EpicLibraryRecord[]; truncated: boolean }> {
 	const records: EpicLibraryRecord[] = [];
@@ -106,7 +109,7 @@ export async function fetchEpicLibraryRecords(
 		url.searchParams.set('platform', 'Windows');
 		if (cursor) url.searchParams.set('cursor', cursor);
 
-		const res = await fetch(url, {
+		const res = await deps.fetch(url, {
 			headers: {
 				Authorization: `Bearer ${accessToken}`,
 				'User-Agent': EPIC_USER_AGENT
@@ -142,6 +145,7 @@ export async function fetchEpicLibraryRecords(
 }
 
 export async function fetchEpicCatalogBulkForSync(
+	deps: ServerDeps,
 	accessToken: string,
 	records: EpicLibraryRecord[]
 ): Promise<{
@@ -150,7 +154,7 @@ export async function fetchEpicCatalogBulkForSync(
 	failedBulkIds: Set<string>;
 }> {
 	const allStoreIds = records.map((r) => r.catalogItemId);
-	const cachedMap = await getCachedListings('epic', allStoreIds);
+	const cachedMap = await getCachedListings(deps, 'epic', allStoreIds);
 	const idsToResolve = records
 		.filter((r) => {
 			const cached = cachedMap.get(r.catalogItemId);
@@ -177,7 +181,7 @@ export async function fetchEpicCatalogBulkForSync(
 		for (const id of chunk) params.append('id', id);
 
 		try {
-			const res = await fetch(`${EPIC_CATALOG_BULK_URL}?${params.toString()}`, {
+			const res = await deps.fetch(`${EPIC_CATALOG_BULK_URL}?${params.toString()}`, {
 				headers: {
 					Authorization: `Bearer ${accessToken}`,
 					'User-Agent': EPIC_USER_AGENT

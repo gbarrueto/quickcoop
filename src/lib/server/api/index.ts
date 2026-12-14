@@ -1,15 +1,13 @@
 import { Hono } from 'hono';
 import { deleteCookie } from 'hono/cookie';
 import { getAuth } from '../auth';
-import { ensureDbSchema } from '../db/client';
+import type { ServerDeps } from '../deps';
 import { admin } from './admin';
 import { catalog } from './catalog';
 import { epic } from './epic';
 import { me } from './me';
 import { STEAM_PROOF_COOKIE, clearGuestEpicSnapshot, type ApiEnv } from './shared';
 import { steam } from './steam';
-
-export const api = new Hono<ApiEnv>().basePath('/api');
 
 const PUBLIC_API_PREFIXES = [
 	'/api/auth',
@@ -21,52 +19,67 @@ const PUBLIC_API_PREFIXES = [
 	'/api/admin/'
 ];
 
-// Resolve Better Auth session only on session-aware routes that actually carry a cookie
-api.use('*', async (c, next) => {
-	c.set('userId', null);
-	c.set('user', null);
+/**
+ * Builds the app's HTTP API on the given dependencies. Production builds one from the environment
+ * (`createEnvServerDeps`); tests build their own on an in-memory database and a fake `fetch`.
+ */
+export function createApi(deps: ServerDeps) {
+	const api = new Hono<ApiEnv>().basePath('/api');
 
-	const cookieHeader = c.req.header('cookie') ?? '';
-	const isPublic =
-		PUBLIC_API_PREFIXES.some((prefix) => c.req.path.startsWith(prefix)) ||
-		(c.req.path === '/api/steam/library' && c.req.query('enrich') === 'false');
+	api.use('*', async (c, next) => {
+		c.set('deps', deps);
+		await next();
+	});
 
-	if (!isPublic && cookieHeader.includes('better-auth.session_token')) {
-		try {
-			await ensureDbSchema();
-			const session = await getAuth().api.getSession({ headers: c.req.raw.headers });
-			if (session?.user) {
-				c.set('userId', session.user.id);
-				c.set('user', {
-					id: session.user.id,
-					email: session.user.email,
-					name: session.user.name
-				});
+	// Resolve Better Auth session only on session-aware routes that actually carry a cookie
+	api.use('*', async (c, next) => {
+		c.set('userId', null);
+		c.set('user', null);
+
+		const cookieHeader = c.req.header('cookie') ?? '';
+		const isPublic =
+			PUBLIC_API_PREFIXES.some((prefix) => c.req.path.startsWith(prefix)) ||
+			(c.req.path === '/api/steam/library' && c.req.query('enrich') === 'false');
+
+		if (!isPublic && cookieHeader.includes('better-auth.session_token')) {
+			try {
+				await deps.ready();
+				const session = await getAuth(deps).api.getSession({ headers: c.req.raw.headers });
+				if (session?.user) {
+					c.set('userId', session.user.id);
+					c.set('user', {
+						id: session.user.id,
+						email: session.user.email,
+						name: session.user.name
+					});
+				}
+			} catch {
+				// Anonymous visitor without valid session cookie
 			}
-		} catch {
-			// Anonymous visitor without valid session cookie
 		}
-	}
 
-	await next();
-});
+		await next();
+	});
 
-// ---------------------------------------------------------------------------
-// Guest discard & Better Auth pass-through
-// ---------------------------------------------------------------------------
-api.post('/auth/discard-guest', async (c) => {
-	deleteCookie(c, STEAM_PROOF_COOKIE, { path: '/' });
-	await clearGuestEpicSnapshot(c);
-	return c.json({ discarded: true });
-});
+	// ---------------------------------------------------------------------------
+	// Guest discard & Better Auth pass-through
+	// ---------------------------------------------------------------------------
+	api.post('/auth/discard-guest', async (c) => {
+		deleteCookie(c, STEAM_PROOF_COOKIE, { path: '/' });
+		await clearGuestEpicSnapshot(c);
+		return c.json({ discarded: true });
+	});
 
-api.all('/auth/*', async (c) => {
-	await ensureDbSchema();
-	return getAuth().handler(c.req.raw);
-});
+	api.all('/auth/*', async (c) => {
+		await deps.ready();
+		return getAuth(deps).handler(c.req.raw);
+	});
 
-api.route('/me', me);
-api.route('/steam', steam);
-api.route('/epic', epic);
-api.route('/', catalog);
-api.route('/admin', admin);
+	api.route('/me', me);
+	api.route('/steam', steam);
+	api.route('/epic', epic);
+	api.route('/', catalog);
+	api.route('/admin', admin);
+
+	return api;
+}

@@ -1,3 +1,4 @@
+import type { ServerDeps } from '../deps';
 import { hashIdFromString, isCoopOrMultiplayerLabel } from '$lib/domain/matching';
 import type { GameCard, GameDlc } from '$lib/types';
 import {
@@ -52,6 +53,7 @@ function extractBasicImages(
  * `bulkResolved: false` so a subsequent re-sync retries them.
  */
 export async function persistEpicBasicListings(
+	deps: ServerDeps,
 	records: EpicLibraryRecord[],
 	prefetched: {
 		cachedMap: Map<string, CachedListing>;
@@ -123,7 +125,7 @@ export async function persistEpicBasicListings(
 			};
 		});
 
-		upsertedListingIds = await upsertListings('epic', inputs, cachedMap);
+		upsertedListingIds = await upsertListings(deps, 'epic', inputs, cachedMap);
 	}
 
 	const listingIds: string[] = [];
@@ -194,13 +196,14 @@ function toEpicGameCard(source: GameCardListingSource, dlcs: GameDlc[]): GameCar
  * `store-content` + optional IGDB/ITAD adapters.
  */
 export async function loadEpicGamesFromSnapshot(
+	deps: ServerDeps,
 	storeGameIds: string[],
 	options?: { maxEnrich?: number; cachedMap?: Map<string, CachedListing> }
 ): Promise<GameCard[]> {
 	if (storeGameIds.length === 0) return [];
 
 	const maxEnrich = options?.maxEnrich ?? 35;
-	const cachedMap = options?.cachedMap ?? (await getCachedListings('epic', storeGameIds));
+	const cachedMap = options?.cachedMap ?? (await getCachedListings(deps, 'epic', storeGameIds));
 
 	const pendingListings = storeGameIds
 		.map((id) => cachedMap.get(id))
@@ -216,13 +219,16 @@ export async function loadEpicGamesFromSnapshot(
 			)
 		];
 
-		const { mapping: productMapping, ok: mappingOk } = await getProductMapping(uniqueNamespaces);
+		const { mapping: productMapping, ok: mappingOk } = await getProductMapping(
+			deps,
+			uniqueNamespaces
+		);
 		const slugEntries = [
 			...new Set(uniqueNamespaces.map((ns) => productMapping[ns]).filter(Boolean))
 		];
 		const productResults = await mapWithConcurrency(slugEntries, 6, async (slug) => ({
 			slug,
-			product: await fetchStoreContentProduct(slug)
+			product: await fetchStoreContentProduct(deps, slug)
 		}));
 		const productBySlug = new Map(productResults.map((r) => [r.slug, r.product]));
 
@@ -289,13 +295,13 @@ export async function loadEpicGamesFromSnapshot(
 		if (hasEnrichmentConfig()) {
 			const adapterBatch = inputs.slice(0, 15);
 			await mapWithConcurrency(adapterBatch, 4, async (input) => {
-				const enriched = await enrichGameMetadata(input.title, 'epic');
+				const enriched = await enrichGameMetadata(deps, input.title, 'epic');
 				if (!enriched) return;
 				mergeEnrichedMetadata(input, enriched);
 			});
 		}
 
-		await upsertListings('epic', inputs, cachedMap);
+		await upsertListings(deps, 'epic', inputs, cachedMap);
 	}
 
 	// Group owned DLCs under their parent base game

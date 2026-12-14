@@ -58,6 +58,7 @@ admin.use('/curate', async (c, next) => {
 });
 
 admin.get('/curate', async (c) => {
+	const deps = c.var.deps;
 	const rawProvider = c.req.query('provider')?.trim() || 'epic';
 	const provider = rawProvider === 'all' || isStoreId(rawProvider) ? rawProvider : 'epic';
 	const rawMissing = c.req.query('missing')?.trim() || 'price';
@@ -69,12 +70,13 @@ admin.get('/curate', async (c) => {
 	const rawLimit = Number(c.req.query('limit') ?? 200);
 	const limit = Math.min(500, Math.max(1, Number.isFinite(rawLimit) ? rawLimit : 200));
 
-	const { summary, listings } = await getCatalogCurationReport({ provider, missing, limit });
+	const { summary, listings } = await getCatalogCurationReport(deps, { provider, missing, limit });
 
 	return c.json({ provider, missing, count: listings.length, summary, listings });
 });
 
 admin.post('/curate', async (c) => {
+	const deps = c.var.deps;
 	const parsed = curatePayloadSchema.safeParse(await c.req.json().catch(() => null));
 	if (!parsed.success) {
 		return c.json({ error: 'Invalid curation payload', issues: parsed.error.issues }, 400);
@@ -93,7 +95,7 @@ admin.post('/curate', async (c) => {
 			item.enrichFromAdapters &&
 			item.title &&
 			(item.provider === 'steam' || item.provider === 'epic')
-				? await enrichGameMetadata(item.title, item.provider)
+				? await enrichGameMetadata(deps, item.title, item.provider)
 				: null;
 		if (enriched) {
 			mergeEnrichedMetadata(Object.assign(metadata, { tags: metadata.tags ?? [] }), enriched);
@@ -112,7 +114,7 @@ admin.post('/curate', async (c) => {
 	let notFound = 0;
 
 	for (const patch of prepared) {
-		const ok = await patchListingCuration(patch);
+		const ok = await patchListingCuration(deps, patch);
 		if (ok) updated += 1;
 		else notFound += 1;
 	}

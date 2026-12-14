@@ -73,9 +73,10 @@ type ResolvedEpicCaller =
 	  };
 
 async function resolveCallerEpicSnapshot(c: Context<ApiEnv>): Promise<ResolvedEpicCaller | null> {
+	const deps = c.var.deps;
 	const userId = c.get('userId');
 	if (userId) {
-		const snapshot = await getEpicAccountSnapshot(userId);
+		const snapshot = await getEpicAccountSnapshot(deps, userId);
 		if (!snapshot) return null;
 		return {
 			kind: 'user',
@@ -90,7 +91,7 @@ async function resolveCallerEpicSnapshot(c: Context<ApiEnv>): Promise<ResolvedEp
 
 	const sessionId = getCookie(c, EPIC_SESSION_COOKIE);
 	if (!sessionId) return null;
-	const guest = await readGuestEpicSnapshot(sessionId);
+	const guest = await readGuestEpicSnapshot(deps, sessionId);
 	if (!guest) return null;
 	return {
 		kind: 'guest',
@@ -112,6 +113,7 @@ const epicSyncSchema = z.object({
 });
 
 async function handleEpicSync(c: Context<ApiEnv>) {
+	const deps = c.var.deps;
 	const contentType = c.req.header('content-type') ?? '';
 	if (!contentType.toLowerCase().includes('application/json')) {
 		return c.json({ error: 'Content-Type must be application/json' }, 415);
@@ -121,7 +123,10 @@ async function handleEpicSync(c: Context<ApiEnv>) {
 	if (!parsed.success) return c.json({ error: 'Missing or invalid authorizationCode' }, 400);
 
 	try {
-		const tokens: EpicTokenResponse = await exchangeEpicAuthCode(parsed.data.authorizationCode);
+		const tokens: EpicTokenResponse = await exchangeEpicAuthCode(
+			deps,
+			parsed.data.authorizationCode
+		);
 		const userId = c.get('userId');
 
 		// Phase 1A (authenticated): fetch Epic data and immediately revoke the transient token
@@ -132,12 +137,12 @@ async function handleEpicSync(c: Context<ApiEnv>) {
 
 		try {
 			if (userId) {
-				await assertEpicAccountAvailable(userId, tokens.account_id);
+				await assertEpicAccountAvailable(deps, userId, tokens.account_id);
 			}
 
 			[libraryResult, friendsResult] = await Promise.all([
-				fetchEpicLibraryRecords(tokens.access_token),
-				fetchEpicFriends(tokens.access_token, tokens.account_id)
+				fetchEpicLibraryRecords(deps, tokens.access_token),
+				fetchEpicFriends(deps, tokens.access_token, tokens.account_id)
 					.then((friends) => ({ ok: true as const, friends }))
 					.catch((err) => {
 						console.error(
@@ -149,23 +154,25 @@ async function handleEpicSync(c: Context<ApiEnv>) {
 			]);
 
 			prefetchedBulk = await fetchEpicCatalogBulkForSync(
+				deps,
 				tokens.access_token,
 				libraryResult.records
 			);
 		} finally {
 			// Actively kill the transient Epic session token before any DB persistence
-			await revokeEpicAccessToken(tokens.access_token);
+			await revokeEpicAccessToken(deps, tokens.access_token);
 		}
 
 		// Phase 1B (zero live token): persist all basic listings + user/guest snapshot
 		const { storeGameIds, listingIds, gamesCount } = await persistEpicBasicListings(
+			deps,
 			libraryResult.records,
 			prefetchedBulk
 		);
 		const syncedAt = Date.now();
 
 		if (userId) {
-			const saved = await saveEpicSnapshot(userId, {
+			const saved = await saveEpicSnapshot(deps, userId, {
 				accountId: tokens.account_id,
 				displayName: tokens.displayName ?? null,
 				friends: friendsResult.friends,
@@ -173,6 +180,7 @@ async function handleEpicSync(c: Context<ApiEnv>) {
 				syncedAt
 			});
 			await replaceUserGamesByProvider(
+				deps,
 				userId,
 				'epic',
 				listingIds.map((listingId) => ({ listingId })),
@@ -193,7 +201,7 @@ async function handleEpicSync(c: Context<ApiEnv>) {
 
 		// Guest visitor: preserve existing guest friends if friends fetch failed for same account
 		const prevSessionId = getCookie(c, EPIC_SESSION_COOKIE);
-		const prevGuest = await readGuestEpicSnapshot(prevSessionId);
+		const prevGuest = await readGuestEpicSnapshot(deps, prevSessionId);
 		const sameGuestAccount = prevGuest?.accountId === tokens.account_id;
 		const finalFriends = friendsResult.ok
 			? friendsResult.friends
@@ -204,11 +212,12 @@ async function handleEpicSync(c: Context<ApiEnv>) {
 			friendsResult.ok || Boolean(sameGuestAccount && prevGuest?.friendsSynced);
 
 		if (prevSessionId) {
-			await deleteCache(`epic:snapshot:${prevSessionId}`);
+			await deleteCache(deps, `epic:snapshot:${prevSessionId}`);
 		}
 
 		const sessionId = randomUUID();
 		await setCache<EpicGuestSnapshot>(
+			deps,
 			`epic:snapshot:${sessionId}`,
 			{
 				accountId: tokens.account_id,
@@ -262,11 +271,12 @@ epic.get('/auth/login', (c) => c.redirect(buildEpicLoginUrl()));
 epic.post('/sync', (c) => handleEpicSync(c));
 
 epic.post('/auth/migrate', async (c) => {
+	const deps = c.var.deps;
 	const userId = c.get('userId');
 	const sessionId = getCookie(c, EPIC_SESSION_COOKIE);
 	if (!userId || !sessionId) return c.json({ migrated: false });
 
-	const stored = await readGuestEpicSnapshot(sessionId);
+	const stored = await readGuestEpicSnapshot(deps, sessionId);
 	if (!stored) {
 		await clearGuestEpicSnapshot(c);
 		return c.json({ migrated: false });
@@ -284,7 +294,7 @@ epic.post('/auth/migrate', async (c) => {
 	}
 
 	try {
-		await saveEpicSnapshot(userId, {
+		await saveEpicSnapshot(deps, userId, {
 			accountId: stored.accountId,
 			displayName: stored.displayName,
 			friends: stored.friends,
@@ -294,12 +304,13 @@ epic.post('/auth/migrate', async (c) => {
 
 		const cached =
 			stored.storeGameIds.length > 0
-				? await getCachedListings('epic', stored.storeGameIds)
+				? await getCachedListings(deps, 'epic', stored.storeGameIds)
 				: new Map();
 		const listingIds = stored.storeGameIds
 			.map((id) => cached.get(id)?.listingId)
 			.filter((id): id is string => Boolean(id));
 		await replaceUserGamesByProvider(
+			deps,
 			userId,
 			'epic',
 			listingIds.map((listingId) => ({ listingId }))
@@ -324,15 +335,17 @@ epic.post('/auth/migrate', async (c) => {
 });
 
 epic.post('/auth/disconnect', async (c) => {
+	const deps = c.var.deps;
 	const userId = c.get('userId');
 	if (userId) {
-		await deleteEpicAccount(userId);
+		await deleteEpicAccount(deps, userId);
 	}
 	await clearGuestEpicSnapshot(c);
 	return c.json({ success: true });
 });
 
 epic.get('/library', async (c) => {
+	const deps = c.var.deps;
 	const wantsStream = c.req.query('stream') === '1';
 
 	try {
@@ -350,13 +363,15 @@ epic.get('/library', async (c) => {
 		const storeGameIds =
 			caller.kind === 'guest'
 				? caller.storeGameIds
-				: (await getUserLibraryByProvider(caller.userId, 'epic')).map((row) => row.storeGameId);
+				: (await getUserLibraryByProvider(deps, caller.userId, 'epic')).map(
+						(row) => row.storeGameId
+					);
 
-		const cachedMap = await getCachedListings('epic', storeGameIds);
+		const cachedMap = await getCachedListings(deps, 'epic', storeGameIds);
 		const pendingCount = countPendingEpicPublicEnrichment(storeGameIds, cachedMap);
 
 		const buildPayload = async () => {
-			const games = await loadEpicGamesFromSnapshot(storeGameIds, {
+			const games = await loadEpicGamesFromSnapshot(deps, storeGameIds, {
 				maxEnrich: EPIC_LIBRARY_MAX_NEW,
 				cachedMap
 			});
@@ -389,6 +404,7 @@ epic.get('/library', async (c) => {
 });
 
 epic.get('/friends', async (c) => {
+	const deps = c.var.deps;
 	try {
 		const caller = await resolveCallerEpicSnapshot(c);
 		if (!caller) {
@@ -405,6 +421,7 @@ epic.get('/friends', async (c) => {
 
 		const friends = caller.friends;
 		const qcoopByEpicId = await findQcoopUsersByAccount(
+			deps,
 			'epic',
 			friends.map((f) => f.accountId)
 		);
@@ -428,6 +445,7 @@ epic.get('/friends', async (c) => {
 
 // Returns synced Epic library for a friend who also has a QCoop account (mutual friendship required)
 epic.get('/friend-library/:userId', async (c) => {
+	const deps = c.var.deps;
 	const friendUserId = c.req.param('userId')?.trim();
 	if (!friendUserId) return c.json({ error: 'userId is required' }, 400);
 
@@ -440,7 +458,7 @@ epic.get('/friend-library/:userId', async (c) => {
 			);
 		}
 
-		const target = await getEpicAccountSnapshot(friendUserId);
+		const target = await getEpicAccountSnapshot(deps, friendUserId);
 		if (!target) {
 			return c.json({ error: 'Forbidden' }, 403);
 		}
@@ -462,7 +480,7 @@ epic.get('/friend-library/:userId', async (c) => {
 			}
 		}
 
-		const rows = await getUserLibraryByProvider(friendUserId, 'epic');
+		const rows = await getUserLibraryByProvider(deps, friendUserId, 'epic');
 		const games = rows
 			.filter((row) => !isEpicDlc(row))
 			.map((row) => ({
