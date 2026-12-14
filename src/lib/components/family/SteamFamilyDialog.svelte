@@ -305,8 +305,10 @@
 				<h2 class="text-lg font-semibold">Import from Steam</h2>
 				<p class="text-sm text-muted-foreground">
 					Steam lists every member and shared game, private profiles included. This uses your Steam
-					session key, which gives access to your Steam account for about a day. QuickCoop uses it
-					once to read your family and does not keep it.
+					session key, which
+					<strong class="hl-caution">gives access to your Steam account for about a day</strong>.
+					QuickCoop
+					<strong class="hl-safe">uses it once to read your family and does not keep it</strong>.
 				</p>
 			</div>
 
@@ -322,8 +324,11 @@
 					>
 					in this browser, signed in to your Steam account.
 				</li>
-				<li>Press F12, then open Application, Cookies, store.steampowered.com.</li>
-				<li>Copy the value of <span class="text-foreground">steamLoginSecure</span>.</li>
+				<li>
+					Press <strong class="hl">F12</strong>, then open
+					<strong class="hl">Application, Cookies, store.steampowered.com</strong>.
+				</li>
+				<li>Copy the value of <strong class="hl">steamLoginSecure</strong>.</li>
 			</ol>
 
 			<input

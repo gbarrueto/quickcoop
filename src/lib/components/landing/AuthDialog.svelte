@@ -134,8 +134,8 @@
 			</div>
 			<h2 class="text-lg font-semibold">Link connected accounts?</h2>
 			<p class="mt-1 text-xs text-muted-foreground">
-				We found store accounts connected in this browser. Choose which ones belong to your
-				QuickCoop account.
+				We found store accounts connected in this browser.
+				<strong class="hl">Choose which ones belong to your QuickCoop account</strong>.
 			</p>
 		</div>
 
