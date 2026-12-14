@@ -9,6 +9,7 @@
 	import RecommendationsModal from '$lib/components/matching/RecommendationsModal.svelte';
 	import RequirementsDialog from '$lib/components/matching/RequirementsDialog.svelte';
 	import SpecsDialog from '$lib/components/matching/SpecsDialog.svelte';
+	import { familyStore } from '$lib/stores/family.svelte';
 	import { libraryStore } from '$lib/stores/library.svelte';
 	import { matchingStore } from '$lib/stores/matching.svelte';
 	import { Rotation } from '$lib/rotation.svelte';
@@ -28,6 +29,7 @@
 	const carousel = new Rotation(() => carouselGames.length, 8000);
 
 	$effect(() => libraryStore.followSession());
+	$effect(() => familyStore.followSession());
 
 	function closeDrawers() {
 		categoriesOpen = false;

@@ -6,6 +6,7 @@
 	import PcSection from '$lib/components/account/PcSection.svelte';
 	import ProfileSection from '$lib/components/account/ProfileSection.svelte';
 	import StoresSection from '$lib/components/account/StoresSection.svelte';
+	import { familyStore } from '$lib/stores/family.svelte';
 	import { sessionStore } from '$lib/stores/session.svelte';
 
 	// Account settings need an account. Players without one go where they would land anyway (the
@@ -19,6 +20,8 @@
 			});
 		}
 	});
+
+	$effect(() => familyStore.followSession());
 </script>
 
 <svelte:head>
