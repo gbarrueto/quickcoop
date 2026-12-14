@@ -1,13 +1,14 @@
 import type { ServerDeps } from '../deps';
 import type { Context } from 'hono';
-import { getCookie, deleteCookie } from 'hono/cookie';
+import { getCookie, deleteCookie, setCookie } from 'hono/cookie';
 import { and, eq, inArray } from 'drizzle-orm';
-import { createHmac, timingSafeEqual } from 'node:crypto';
+import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import type { GameCard } from '$lib/types';
 import { getAuthSecret } from '../auth';
 import { deleteCache, getCache } from '../db/kv-cache';
 import { externalAccounts, user as userTable } from '../db/schema';
 import type { EpicFriend } from '../db/epic-accounts';
+import { buildSteamOpenIdUrl, verifySteamOpenIdCallback } from '../providers/steam';
 
 export const EPIC_SESSION_COOKIE = 'qcoop_epic_session';
 export const EPIC_GUEST_SNAPSHOT_TTL = 7 * 24 * 60 * 60; // 7 days
@@ -105,6 +106,44 @@ export function verifySteamProof(token: string | undefined): string | null {
 		.digest('hex');
 	if (!safeEqualStrings(sig, expectedSig)) return null;
 	return steamId;
+}
+
+const STEAM_STATE_COOKIE = 'qcoop_steam_state';
+const STEAM_STATE_TTL_SECONDS = 10 * 60;
+
+/**
+ * Sends the browser to Steam's sign-in, coming back to `returnPath`. A random value goes in a
+ * short-lived cookie and in the return address, so only the browser that started the sign-in can
+ * finish it: someone else's Steam answer can't be slipped into this browser.
+ */
+export function redirectToSteamSignIn(c: Context<ApiEnv>, returnPath: string): Response {
+	const state = randomBytes(16).toString('hex');
+	setCookie(c, STEAM_STATE_COOKIE, state, {
+		httpOnly: true,
+		secure: process.env.NODE_ENV === 'production',
+		sameSite: 'Lax',
+		path: '/api',
+		maxAge: STEAM_STATE_TTL_SECONDS
+	});
+	return c.redirect(buildSteamOpenIdUrl(getPublicOrigin(c), `${returnPath}?state=${state}`));
+}
+
+/**
+ * The SteamID64 that Steam's answer proves, for a sign-in this browser started; null otherwise.
+ * The cookie is cleared, so each sign-in finishes once.
+ */
+export async function finishSteamSignIn(
+	c: Context<ApiEnv>,
+	returnPath: string
+): Promise<string | null> {
+	const state = getCookie(c, STEAM_STATE_COOKIE);
+	deleteCookie(c, STEAM_STATE_COOKIE, { path: '/api' });
+	if (!state || !safeEqualStrings(state, c.req.query('state') ?? '')) return null;
+	return verifySteamOpenIdCallback(
+		c.var.deps,
+		new URL(c.req.url).searchParams,
+		`${getPublicOrigin(c)}${returnPath}?state=${state}`
+	);
 }
 
 export function getPublicOrigin(c: Context<ApiEnv>): string {

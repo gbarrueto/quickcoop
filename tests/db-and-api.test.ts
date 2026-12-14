@@ -27,7 +27,10 @@ import {
 	secondaryAccountGames
 } from '../src/lib/server/db/schema';
 import { mergeEnrichedMetadata } from '../src/lib/server/providers/enrichment';
-import { buildSteamGameDetails } from '../src/lib/server/providers/steam';
+import {
+	buildSteamGameDetails,
+	verifySteamOpenIdCallback
+} from '../src/lib/server/providers/steam';
 
 // Each test builds its own app on an in-memory database. Tests that need the network set
 // `fakeFetch`; any other outgoing request fails the test.
@@ -83,6 +86,37 @@ function secondAccountProblem(run: Promise<unknown>) {
 function jsonResponse(body: unknown): Response {
 	return new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } });
 }
+
+/** Steam's sign-in answer for `steamId`, as it reaches `returnTo`; `changes` edits its fields. */
+function steamAnswer(
+	returnTo: string,
+	steamId: string,
+	changes: Record<string, string> = {}
+): URLSearchParams {
+	const claimedId = `https://steamcommunity.com/openid/id/${steamId}`;
+	return new URLSearchParams({
+		'openid.ns': 'http://specs.openid.net/auth/2.0',
+		'openid.mode': 'id_res',
+		'openid.op_endpoint': 'https://steamcommunity.com/openid/login',
+		'openid.claimed_id': claimedId,
+		'openid.identity': claimedId,
+		'openid.return_to': returnTo,
+		'openid.response_nonce': `${new Date().toISOString().slice(0, 19)}Zn0nce`,
+		'openid.assoc_handle': '1234567890',
+		'openid.signed': 'signed,op_endpoint,claimed_id,identity,return_to,response_nonce,assoc_handle',
+		'openid.sig': 'signature-checked-by-steam',
+		...changes
+	});
+}
+
+/** Steam confirming every signature it is asked about. */
+const steamConfirmsSignatures: typeof fetch = async (input) => {
+	const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+	if (url === 'https://steamcommunity.com/openid/login') {
+		return new Response('ns:http://specs.openid.net/auth/2.0\nis_valid:true\n');
+	}
+	throw new Error(`Unexpected fetch in test: ${url}`);
+};
 
 function webToken(sub: string): string {
 	return [
@@ -1358,6 +1392,56 @@ describe('Turso/libSQL persistence & Hono API', () => {
 			if (originalSteamKey === undefined) delete process.env.STEAM_API_KEY;
 			else process.env.STEAM_API_KEY = originalSteamKey;
 		}
+	});
+
+	it('links a Steam sign-in only in the browser that started it', async () => {
+		const ana = await signUpAndGetCookie('Ana', 'ana@example.com');
+		fakeFetch = steamConfirmsSignatures;
+
+		const start = await api.request('http://localhost:5173/api/steam/login', {
+			headers: { cookie: ana.cookie }
+		});
+		expect(start.status).toBe(302);
+		const stateCookie = extractCookies(start);
+		const returnTo = new URL(start.headers.get('location') ?? '').searchParams.get(
+			'openid.return_to'
+		);
+		expect(stateCookie).toContain('qcoop_steam_state=');
+		const callback = `${returnTo}&${steamAnswer(returnTo ?? '', '76561190000000021')}`;
+		const linked = async () =>
+			(await deps.db.select().from(externalAccounts)).map((a) => a.providerAccountId);
+
+		// Someone else's answer opened in Ana's browser, which never started a sign-in.
+		const slipped = await api.request(callback, { headers: { cookie: ana.cookie } });
+		expect(await slipped.text()).toContain('steam-auth-error');
+		expect(await linked()).toEqual([]);
+
+		const finished = await api.request(callback, {
+			headers: { cookie: `${ana.cookie}; ${stateCookie}` }
+		});
+		expect(await finished.text()).toContain('steam-auth-success');
+		expect(await linked()).toEqual(['76561190000000021']);
+	});
+
+	it("accepts only recent Steam answers with the account fields under Steam's signature", async () => {
+		fakeFetch = steamConfirmsSignatures;
+		const returnTo = 'http://localhost:5173/api/steam/callback?state=abc';
+		const verify = (changes: Record<string, string> = {}) =>
+			verifySteamOpenIdCallback(
+				deps,
+				steamAnswer(returnTo, '76561190000000022', changes),
+				returnTo
+			);
+
+		expect(await verify()).toBe('76561190000000022');
+		expect(
+			await verify({ 'openid.signed': 'signed,op_endpoint,identity,return_to,response_nonce' })
+		).toBeNull();
+		expect(
+			await verify({ 'openid.identity': 'https://steamcommunity.com/openid/id/76561190000000023' })
+		).toBeNull();
+		const tenMinutesAgo = new Date(Date.now() - 10 * 60_000).toISOString().slice(0, 19);
+		expect(await verify({ 'openid.response_nonce': `${tenMinutesAgo}Zn0nce` })).toBeNull();
 	});
 
 	it('keeps a second account apart from every main account, from other users and to three per store', async () => {

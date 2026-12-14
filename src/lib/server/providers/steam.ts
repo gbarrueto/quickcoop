@@ -123,21 +123,49 @@ export function buildSteamOpenIdUrl(origin: string, returnPath = '/api/steam/cal
 	return `${STEAM_OPENID_ENDPOINT}?${params.toString()}`;
 }
 
+/** Fields Steam must sign, so none of them can be swapped in a real answer. */
+const STEAM_SIGNED_FIELDS = [
+	'op_endpoint',
+	'claimed_id',
+	'identity',
+	'return_to',
+	'response_nonce'
+];
+/** How old Steam's answer may be when it reaches QuickCoop. */
+const STEAM_NONCE_MAX_AGE_MS = 5 * 60_000;
+/** Clock difference with Steam tolerated for answers that look slightly from the future. */
+const STEAM_NONCE_MAX_SKEW_MS = 60_000;
+
+/** True when Steam's nonce, which starts with the time Steam answered, is recent. */
+function isFreshSteamNonce(nonce: string | null, now: number): boolean {
+	const issued = nonce?.match(/^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z)/)?.[1];
+	if (!issued) return false;
+	const age = now - Date.parse(issued);
+	return age <= STEAM_NONCE_MAX_AGE_MS && age >= -STEAM_NONCE_MAX_SKEW_MS;
+}
+
+/**
+ * Checks Steam's sign-in answer and returns the SteamID64 it proves, or null. The answer must
+ * come back to `expectedReturnTo`, be recent, have Steam's signature over the account fields,
+ * and Steam must confirm the signature is its own.
+ */
 export async function verifySteamOpenIdCallback(
 	deps: ServerDeps,
 	params: URLSearchParams,
-	expectedReturnTo?: string
+	expectedReturnTo: string
 ): Promise<string | null> {
 	if (params.get('openid.mode') !== 'id_res') return null;
+	if (params.get('openid.return_to') !== expectedReturnTo) return null;
+	if (params.get('openid.op_endpoint') !== STEAM_OPENID_ENDPOINT) return null;
 
-	if (expectedReturnTo) {
-		const returnTo = params.get('openid.return_to');
-		if (!returnTo || returnTo !== expectedReturnTo) return null;
-	}
+	const signed = new Set((params.get('openid.signed') ?? '').split(','));
+	if (!STEAM_SIGNED_FIELDS.every((field) => signed.has(field))) return null;
 
 	const claimedId = params.get('openid.claimed_id') ?? '';
+	if (params.get('openid.identity') !== claimedId) return null;
 	const idMatch = claimedId.match(/^https?:\/\/steamcommunity\.com\/openid\/id\/(\d{17})$/);
 	if (!idMatch) return null;
+	if (!isFreshSteamNonce(params.get('openid.response_nonce'), Date.now())) return null;
 
 	const verifyParams = new URLSearchParams();
 	for (const [key, value] of params.entries()) {

@@ -27,17 +27,13 @@ import {
 	exchangeEpicAuthCode,
 	revokeEpicAccessToken
 } from '../providers/epic-auth';
+import { fetchSteamFriends, fetchSteamOwnedGames, fetchSteamProfiles } from '../providers/steam';
 import {
-	buildSteamOpenIdUrl,
-	fetchSteamFriends,
-	fetchSteamOwnedGames,
-	fetchSteamProfiles,
-	verifySteamOpenIdCallback
-} from '../providers/steam';
-import {
+	finishSteamSignIn,
 	getPublicOrigin,
 	ndjsonLibraryStream,
 	popupCallbackHtml,
+	redirectToSteamSignIn,
 	stripRequirementsRawText,
 	type ApiEnv
 } from './shared';
@@ -94,9 +90,7 @@ secondaryAccounts.delete('/:id', async (c) => {
 // Steam: the player signs in to Steam with the other account in a popup.
 // ---------------------------------------------------------------------------
 
-secondaryAccounts.get('/steam/login', (c) =>
-	c.redirect(buildSteamOpenIdUrl(getPublicOrigin(c), STEAM_CALLBACK_PATH))
-);
+secondaryAccounts.get('/steam/login', (c) => redirectToSteamSignIn(c, STEAM_CALLBACK_PATH));
 
 secondaryAccounts.get('/steam/callback', async (c) => {
 	const deps = c.var.deps;
@@ -106,11 +100,7 @@ secondaryAccounts.get('/steam/callback', async (c) => {
 	if (!userId) return reply({ type: 'steam-second-error', error: SIGN_IN_REQUIRED });
 
 	try {
-		const steamId = await verifySteamOpenIdCallback(
-			deps,
-			new URL(c.req.url).searchParams,
-			`${origin}${STEAM_CALLBACK_PATH}`
-		);
+		const steamId = await finishSteamSignIn(c, STEAM_CALLBACK_PATH);
 		if (!steamId) {
 			return reply({ type: 'steam-second-error', error: 'Steam could not confirm the sign-in.' });
 		}
