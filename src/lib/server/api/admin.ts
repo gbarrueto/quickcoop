@@ -1,5 +1,6 @@
 import { Hono } from 'hono';
 import { z } from 'zod';
+import { STORE_IDS, isStoreId, type StoreId } from '$lib/platforms';
 import {
 	getCatalogCurationReport,
 	patchListingCuration,
@@ -10,7 +11,7 @@ import { mapWithConcurrency } from '../providers/utils';
 import { safeEqualStrings, type ApiEnv } from './shared';
 
 const curateItemSchema = z.object({
-	provider: z.enum(['steam', 'epic', 'xbox']),
+	provider: z.enum(STORE_IDS as [StoreId, ...StoreId[]]),
 	storeGameId: z.string().min(1),
 	title: z.string().optional(),
 	enrichFromAdapters: z.boolean().optional(),
@@ -36,7 +37,6 @@ const curatePayloadSchema = z.object({
 	items: z.array(curateItemSchema).min(1).max(200)
 });
 
-const VALID_CURATE_PROVIDERS = new Set(['epic', 'steam', 'xbox', 'all']);
 const VALID_CURATE_MISSING = new Set<CurationMissingFilter>([
 	'price',
 	'rating',
@@ -59,7 +59,7 @@ admin.use('/curate', async (c, next) => {
 
 admin.get('/curate', async (c) => {
 	const rawProvider = c.req.query('provider')?.trim() || 'epic';
-	const provider = VALID_CURATE_PROVIDERS.has(rawProvider) ? rawProvider : 'epic';
+	const provider = rawProvider === 'all' || isStoreId(rawProvider) ? rawProvider : 'epic';
 	const rawMissing = c.req.query('missing')?.trim() || 'price';
 	const missing: CurationMissingFilter = VALID_CURATE_MISSING.has(
 		rawMissing as CurationMissingFilter

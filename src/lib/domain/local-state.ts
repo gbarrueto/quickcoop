@@ -1,3 +1,4 @@
+import { STORE_IDS } from '../platforms';
 import type { IdentityRef, ImportedGame, Platform, PlayerSystemSpecs } from '../types';
 import { sanitizePlayerSpecs } from './specs';
 
@@ -17,7 +18,7 @@ export type LocalAppState = {
 	mergedFriendGroups: MergedFriendGroup[];
 };
 
-const VALID_PLATFORMS = new Set<Platform>(['steam', 'epic', 'xbox', 'import']);
+const VALID_PLATFORMS = new Set<Platform>([...STORE_IDS, 'import']);
 
 function defaultState(): LocalAppState {
 	return {
