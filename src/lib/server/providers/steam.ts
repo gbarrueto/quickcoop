@@ -49,9 +49,14 @@ export type SteamAppDetails = {
 	price: GamePrice | null;
 	requirements: ParsedRequirements | null;
 	isNsfw: boolean;
+	/** Steam lists the game under Family Sharing (store category 62), so a family can lend it. */
+	familySharing: boolean;
 	kind: 'game' | 'dlc';
 	parentStoreGameId: string | null;
 };
+
+/** Steam store category id for games that Steam Families can lend. */
+const STEAM_FAMILY_SHARING_CATEGORY = 62;
 
 type SteamPlayerSummary = {
 	steamid: string;
@@ -294,7 +299,7 @@ async function fetchSteamAppDetails(
 				is_free?: boolean;
 				content_descriptors?: { ids?: number[] };
 				genres?: Array<{ description?: string }>;
-				categories?: Array<{ description?: string }>;
+				categories?: Array<{ id?: number; description?: string }>;
 				metacritic?: { score?: number };
 				price_overview?: {
 					currency: string;
@@ -361,6 +366,7 @@ async function fetchSteamAppDetails(
 		price,
 		requirements,
 		isNsfw,
+		familySharing: (d.categories ?? []).some((c) => c.id === STEAM_FAMILY_SHARING_CATEGORY),
 		kind: d.type === 'dlc' ? 'dlc' : 'game',
 		parentStoreGameId: d.fullgame?.appid ? String(d.fullgame.appid) : null
 	};
@@ -379,7 +385,11 @@ function toUpsertInput(details: SteamAppDetails): UpsertListingInput {
 		rating: details.rating,
 		maxPlayers: null,
 		price: details.price,
-		providerMeta: { appId: details.appId, isNsfw: details.isNsfw },
+		providerMeta: {
+			appId: details.appId,
+			isNsfw: details.isNsfw,
+			familySharing: details.familySharing
+		},
 		kind: details.kind,
 		isNsfw: details.isNsfw,
 		parentStoreGameId: details.parentStoreGameId

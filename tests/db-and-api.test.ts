@@ -1113,7 +1113,10 @@ describe('Turso/libSQL persistence & Hono API', () => {
 							type: 'game',
 							metacritic: { score: 95 },
 							genres: [{ description: 'Puzzle' }],
-							categories: [{ description: 'Online Co-op' }]
+							categories: [
+								{ id: 38, description: 'Online Co-op' },
+								{ id: 62, description: 'Family Sharing' }
+							]
 						}
 					}
 				});
@@ -1154,6 +1157,10 @@ describe('Turso/libSQL persistence & Hono API', () => {
 			expect(portal?.rating).toBe(95);
 			expect(unrated?.rating).toBe(84);
 			expect(unrated?.tags).toEqual(expect.arrayContaining(['Action', 'Online Co-op', 'Indie']));
+			// Steam Families can lend Portal 2 (store category 62) but not the unrated game.
+			const listings = await getCachedListings(deps, 'steam', ['620', '999']);
+			expect(listings.get('620')?.providerMeta.familySharing).toBe(true);
+			expect(listings.get('999')?.providerMeta.familySharing).toBe(false);
 		} finally {
 			if (originalClientId === undefined) delete process.env.IGDB_CLIENT_ID;
 			else process.env.IGDB_CLIENT_ID = originalClientId;
