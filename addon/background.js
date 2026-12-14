@@ -145,7 +145,8 @@ async function readFamilyInPage(expectedSteamId) {
 		const res = await fetch(`/um/FamilyGroups/${method}/?input_protobuf_encoded=${encoded}`, {
 			credentials: 'include'
 		});
-		if (res.status === 401 || res.status === 403) throw Object.assign(new Error(), { reason: 'signed-out' });
+		if (res.status === 401 || res.status === 403)
+			throw Object.assign(new Error(), { reason: 'signed-out' });
 		if (!res.ok || res.headers.get('x-eresult') !== '1') throw new Error(method);
 		return decode(new Uint8Array(await res.arrayBuffer()));
 	};
