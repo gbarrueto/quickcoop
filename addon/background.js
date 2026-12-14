@@ -73,6 +73,8 @@ function waitForLoad(tabId) {
  * Corre dentro de store.steampowered.com (por eso es autocontenida). Llama a los mismos
  * endpoints que usa la página de familia de Steam, que responden en protobuf.
  */
+// chrome.scripting serializa esta función sola: sus helpers tienen que vivir dentro.
+/* oxlint-disable unicorn/consistent-function-scoping */
 async function readFamilyInPage(expectedSteamId) {
 	const varint = (value) => {
 		let n = BigInt(value);
@@ -205,3 +207,4 @@ async function readFamilyInPage(expectedSteamId) {
 		return { ok: false, reason: err?.reason ?? 'failed' };
 	}
 }
+/* oxlint-enable unicorn/consistent-function-scoping */

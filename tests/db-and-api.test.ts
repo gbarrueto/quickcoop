@@ -55,6 +55,11 @@ async function signUpAndGetCookie(
 }
 
 /** A Steam web token for `sub`; Steam checks the signature, QuickCoop only reads the account. */
+/** A shared-library entry as QCoop Connector sends it. */
+function connectorApp(appId: number, owners: string[], excludeReason = 0) {
+	return { appId, name: `Game ${appId}`, ownerSteamIds: owners, excludeReason };
+}
+
 function webToken(sub: string): string {
 	return [
 		Buffer.from('{"alg":"EdDSA"}').toString('base64url'),
@@ -1288,12 +1293,6 @@ describe('Turso/libSQL persistence & Hono API', () => {
 				headers: { cookie: owner.cookie, 'content-type': 'application/json' },
 				body: JSON.stringify(body)
 			});
-		const app = (appId: number, owners: string[], excludeReason = 0) => ({
-			appId,
-			name: `Game ${appId}`,
-			ownerSteamIds: owners,
-			excludeReason
-		});
 
 		try {
 			// A family the linked account is not in is refused (any fetch fails the test).
@@ -1301,7 +1300,7 @@ describe('Turso/libSQL persistence & Hono API', () => {
 				familyGroupId: '777',
 				name: 'Other',
 				memberSteamIds: [SISTER],
-				apps: [app(620, [SISTER])]
+				apps: [connectorApp(620, [SISTER])]
 			});
 			expect(foreign.status).toBe(403);
 
@@ -1317,7 +1316,12 @@ describe('Turso/libSQL persistence & Hono API', () => {
 				familyGroupId: '778',
 				name: 'Home',
 				memberSteamIds: [OWNER, SISTER],
-				apps: [app(620, [SISTER]), app(730, [SISTER], 3), app(440, [OWNER]), app(570, [STRANGER])]
+				apps: [
+					connectorApp(620, [SISTER]),
+					connectorApp(730, [SISTER], 3),
+					connectorApp(440, [OWNER]),
+					connectorApp(570, [STRANGER])
+				]
 			});
 			expect(res.status).toBe(200);
 			const body = (await res.json()) as {
