@@ -1,15 +1,12 @@
+import type { ServerDeps } from '../deps';
 import { and, eq } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
-import { ensureDbSchema, getDb } from './client';
+import { STORES, type AccountStore } from '$lib/platforms';
 import { externalAccounts } from './schema';
 
-type ExternalProvider = 'steam' | 'epic';
-
-const PROVIDER_NAMES: Record<ExternalProvider, string> = { steam: 'Steam', epic: 'Epic Games' };
-
 export class DuplicateAccountLinkError extends Error {
-	constructor(provider: ExternalProvider) {
-		super(`This ${PROVIDER_NAMES[provider]} account is already linked to another user.`);
+	constructor(provider: AccountStore) {
+		super(`This ${STORES[provider].name} account is already linked to another user.`);
 		this.name = 'DuplicateAccountLinkError';
 	}
 }
@@ -29,12 +26,13 @@ type ExternalAccountRow = typeof externalAccounts.$inferSelect;
 
 /** The caller's current row for a store, and the row (if any) that already holds this store account. */
 export async function getExternalAccountRows(
+	deps: ServerDeps,
 	userId: string,
-	provider: ExternalProvider,
+	provider: AccountStore,
 	providerAccountId: string
 ): Promise<{ byAccount?: ExternalAccountRow; forUser?: ExternalAccountRow }> {
-	await ensureDbSchema();
-	const db = getDb();
+	await deps.ready();
+	const db = deps.db;
 	const [byAccount, forUser] = await Promise.all([
 		db
 			.select()
@@ -57,11 +55,12 @@ export async function getExternalAccountRows(
 
 /** Throws when another QuickCoop user already linked this store account. */
 export async function assertExternalAccountAvailable(
+	deps: ServerDeps,
 	userId: string,
-	provider: ExternalProvider,
+	provider: AccountStore,
 	providerAccountId: string
 ): Promise<void> {
-	const { byAccount } = await getExternalAccountRows(userId, provider, providerAccountId);
+	const { byAccount } = await getExternalAccountRows(deps, userId, provider, providerAccountId);
 	if (byAccount && byAccount.userId !== userId) throw new DuplicateAccountLinkError(provider);
 }
 
@@ -71,18 +70,24 @@ export async function assertExternalAccountAvailable(
  * link it at the same time and the unique index rejects the second write.
  */
 export async function saveExternalAccount(
+	deps: ServerDeps,
 	userId: string,
-	provider: ExternalProvider,
+	provider: AccountStore,
 	providerAccountId: string,
 	fields: Partial<Pick<ExternalAccountRow, 'displayName' | 'friendsJson'>> = {},
 	syncedAt = Date.now()
 ): Promise<string> {
-	const { byAccount, forUser } = await getExternalAccountRows(userId, provider, providerAccountId);
+	const { byAccount, forUser } = await getExternalAccountRows(
+		deps,
+		userId,
+		provider,
+		providerAccountId
+	);
 	if (byAccount && byAccount.userId !== userId) throw new DuplicateAccountLinkError(provider);
 
 	const id = byAccount?.id ?? forUser?.id ?? randomUUID();
 	try {
-		await getDb()
+		await deps.db
 			.insert(externalAccounts)
 			.values({
 				id,

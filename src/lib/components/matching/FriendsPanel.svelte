@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { Users, X } from '@lucide/svelte';
 	import FriendList from '$lib/components/friends/FriendList.svelte';
-	import { matchingStore } from '$lib/stores/matching.svelte';
+	import { friendsStore } from '$lib/stores/friends.svelte';
 
 	let {
 		open = false,
@@ -22,20 +22,20 @@
 		<div class="flex items-center gap-2">
 			<Users class="h-4 w-4 text-secondary" />
 			<h3 class="text-sm font-semibold text-foreground">Friends</h3>
-			{#if matchingStore.selectedProfiles.length > 0}
+			{#if friendsStore.selectedProfiles.length > 0}
 				<span
 					class="rounded-full bg-secondary/20 px-2 py-0.5 text-[11px] font-semibold text-secondary"
 				>
-					{matchingStore.selectedProfiles.length} selected
+					{friendsStore.selectedProfiles.length} selected
 				</span>
 			{/if}
 		</div>
 
 		<div class="flex items-center gap-1.5">
-			{#if matchingStore.selectedProfiles.length > 0}
+			{#if friendsStore.selectedProfiles.length > 0}
 				<button
 					type="button"
-					onclick={() => matchingStore.clearSelectedFriends()}
+					onclick={() => friendsStore.clearSelectedFriends()}
 					class="rounded-md px-2 py-1 text-xs text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground"
 				>
 					Clear

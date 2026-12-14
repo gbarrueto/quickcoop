@@ -5,6 +5,7 @@ import type {
 	GameCard,
 	GamePrice,
 	IdentityRef,
+	ImportedGame,
 	Platform
 } from '../types';
 
@@ -89,6 +90,21 @@ function mergeGamePair(existing: GameCard, incoming: GameCard): GameCard {
 		requirements: primary.requirements ?? secondary.requirements ?? null,
 		playtimeMinutes,
 		dlcs: dlcsMap.size > 0 ? Array.from(dlcsMap.values()) : (primary.dlcs ?? secondary.dlcs)
+	};
+}
+
+/** A game the player added by hand, as a card; titles without a Steam app id get a stable id from the title. */
+export function toImportedGameCard(item: ImportedGame): GameCard {
+	const appId =
+		item.appId && item.appId > 0 ? item.appId : hashIdFromString(`import:${item.title}`);
+	return {
+		appId,
+		storeGameId: item.appId ? String(item.appId) : `import:${appId}`,
+		name: item.title,
+		imageUrl: item.imageUrl ?? '',
+		platform: 'import',
+		tags: item.tags ?? [],
+		rating: null
 	};
 }
 

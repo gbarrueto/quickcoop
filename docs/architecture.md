@@ -16,13 +16,23 @@ Browser (Svelte 5 + Tailwind v4)
                                 └── Turso / libSQL via Drizzle ORM (src/lib/server/db/)
 ```
 
-All backend endpoints live inside a single Hono app (`api = new Hono().basePath('/api')`) mounted through SvelteKit's catch-all route. This keeps routing, cookie handling, Zod validation, and Vitest integration testing (`api.request(...)`) unified with zero extra server processes.
+All backend endpoints live inside a single Hono app built by `createApi(deps)` and mounted through SvelteKit's catch-all route. This keeps routing, cookie handling, Zod validation, and Vitest integration testing (`api.request(...)`) unified with zero extra server processes.
+
+### Server dependencies (`src/lib/server/deps.ts`)
+
+Everything the server reaches outside its own code goes through one `ServerDeps` object: the libSQL `client`, the Drizzle `db`, `fetch`, `ready()` (runs pending migrations once, on local and test databases) and the in-memory cache maps. There are no module-level database clients or caches.
+
+- Every server function that reads or writes the database, the cache or the network takes `deps: ServerDeps` as its **first parameter** and passes it on to the functions it calls. Never import a client or call `globalThis.fetch` from a provider, catalog or cache module.
+- Route handlers read it with `const deps = c.var.deps;`. `createApi(deps)` sets it on every request.
+- Production builds one app from the environment with `createApi(createEnvServerDeps())` in [`src/routes/api/[...paths]/+server.ts`](../src/routes/api/[...paths]/+server.ts).
+- Tests build their own app per test with `createServerDeps({ client: createClient({ url: ':memory:' }), fetch: fakeFetch, migrate: true })`, so no test replaces `globalThis.fetch` or shares a database or cache with another.
+- Better Auth is created once per `ServerDeps` (`getAuth(deps)` in [`src/lib/server/auth.ts`](../src/lib/server/auth.ts)).
 
 ---
 
 ## 2. Database Schema (Turso / Drizzle)
 
-Defined in [`src/lib/server/db/schema.ts`](../src/lib/server/db/schema.ts) Changes ship as versioned SQL migrations in [`drizzle/`](../drizzle), generated with `pnpm db:generate`. Local and test databases apply them on startup through `ensureDbSchema()` in [`src/lib/server/db/client.ts`](../src/lib/server/db/client.ts); Turso is migrated with `pnpm db:migrate`.
+Defined in [`src/lib/server/db/schema.ts`](../src/lib/server/db/schema.ts) Changes ship as versioned SQL migrations in [`drizzle/`](../drizzle), generated with `pnpm db:generate`. Local and test databases apply them on startup through `deps.ready()` (see [Server dependencies](#server-dependencies-srclibserverdepsts)); Turso is migrated with `pnpm db:migrate`.
 
 QuickCoop centers on **6 core tables** (plus Better Auth's 3 standard auth support tables: `session`, `account`, and `verification`):
 

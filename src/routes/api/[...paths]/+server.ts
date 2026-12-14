@@ -1,7 +1,13 @@
 import type { RequestHandler } from '@sveltejs/kit';
-import { api } from '$lib/server/api';
+import { createApi } from '$lib/server/api';
+import { createEnvServerDeps } from '$lib/server/deps';
 
-const handle: RequestHandler = ({ request }) => api.fetch(request);
+let api: ReturnType<typeof createApi> | null = null;
+
+const handle: RequestHandler = ({ request }) => {
+	api ??= createApi(createEnvServerDeps());
+	return api.fetch(request);
+};
 
 export const GET = handle;
 export const POST = handle;

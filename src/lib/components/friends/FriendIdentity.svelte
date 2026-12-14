@@ -2,7 +2,7 @@
 	import type { Snippet } from 'svelte';
 	import Avatar from '$lib/components/Avatar.svelte';
 	import StoreIcons from './StoreIcons.svelte';
-	import { getInitials, getProfileAvatar, getProfileDisplayName } from '$lib/stores/matching.svelte';
+	import { getInitials, getProfileAvatar, getProfileDisplayName } from '$lib/domain/friends';
 	import type { FriendProfile } from '$lib/types';
 
 	let { profile, status }: { profile: FriendProfile; status?: Snippet } = $props();

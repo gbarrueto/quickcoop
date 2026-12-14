@@ -1,3 +1,4 @@
+import type { ServerDeps } from '../deps';
 import { hashIdFromString } from '$lib/domain/matching';
 import type { GameCard } from '$lib/types';
 import { getOrFetchCached } from '../db/kv-cache';
@@ -68,9 +69,9 @@ function pickProductImage(images: Array<{ ImagePurpose?: string; Uri?: string }>
 	return normalizeImageUri(images[0]?.Uri);
 }
 
-async function fetchSiglIds(url: string): Promise<string[]> {
+async function fetchSiglIds(deps: ServerDeps, url: string): Promise<string[]> {
 	try {
-		const res = await fetch(url, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
+		const res = await deps.fetch(url, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
 		if (!res.ok) return [];
 		const data = (await res.json()) as Array<{ id?: string }>;
 		return data.map((item) => item.id).filter((id): id is string => Boolean(id));
@@ -125,13 +126,14 @@ function toGameCard(product: DisplayCatalogProduct): GameCard | null {
 	};
 }
 
-export async function fetchGamePassCatalog(): Promise<GameCard[]> {
+export async function fetchGamePassCatalog(deps: ServerDeps): Promise<GameCard[]> {
 	const { value } = await getOrFetchCached<GameCard[]>(
+		deps,
 		GAMEPASS_CACHE_KEY,
 		async () => {
 			const [pcIds, consoleIds] = await Promise.all([
-				fetchSiglIds(PC_GAMEPASS_SIGL_URL),
-				fetchSiglIds(CONSOLE_GAMEPASS_SIGL_URL)
+				fetchSiglIds(deps, PC_GAMEPASS_SIGL_URL),
+				fetchSiglIds(deps, CONSOLE_GAMEPASS_SIGL_URL)
 			]);
 
 			const uniqueIds = [...new Set([...pcIds, ...consoleIds])];
@@ -145,7 +147,7 @@ export async function fetchGamePassCatalog(): Promise<GameCard[]> {
 			const chunkProducts = await mapWithConcurrency(chunks, 5, async (chunk) => {
 				try {
 					const url = `${DISPLAY_CATALOG_URL}?bigIds=${encodeURIComponent(chunk.join(','))}&market=US&languages=en-us&MS-CV=DGU1mcuYo0WMMp+F.1`;
-					const res = await fetch(url, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
+					const res = await deps.fetch(url, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
 					if (!res.ok) return [] as DisplayCatalogProduct[];
 					const data = (await res.json()) as { Products?: DisplayCatalogProduct[] };
 					return Array.isArray(data.Products) ? data.Products : [];

@@ -2,6 +2,7 @@
 	import { Gamepad2, Loader2, Sparkles } from '@lucide/svelte';
 	import GameCover from '$lib/components/GameCover.svelte';
 	import Modal from '$lib/components/Modal.svelte';
+	import { libraryStore } from '$lib/stores/library.svelte';
 	import { matchingStore } from '$lib/stores/matching.svelte';
 
 	let {
@@ -23,7 +24,7 @@
 			</p>
 		</header>
 
-		{#if matchingStore.loadingRecommendations && matchingStore.recommendedGames.length === 0}
+		{#if libraryStore.loadingRecommendations && matchingStore.recommendedGames.length === 0}
 			<div class="flex flex-col items-center justify-center gap-2 py-14 text-muted-foreground">
 				<Loader2 class="h-6 w-6 animate-spin text-quaternary" />
 				<span class="text-xs">Building personalized recommendations...</span>

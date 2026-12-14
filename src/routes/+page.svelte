@@ -1,11 +1,12 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
+	import { page } from '$app/state';
 	import { createQuery } from '@tanstack/svelte-query';
 	import { CircleCheckBig, Link2Off, Upload } from '@lucide/svelte';
 	import { apiClient } from '$lib/api-client';
 	import { queryKeys } from '$lib/query-client';
 	import { sessionStore } from '$lib/stores/session.svelte';
-	import { PLATFORM_ICONS } from '$lib/platforms';
+	import { STORES } from '$lib/platforms';
 	import BackgroundEffects from '$lib/components/landing/BackgroundEffects.svelte';
 	import AppHeader from '$lib/components/AppHeader.svelte';
 	import SiteFooter from '$lib/components/landing/SiteFooter.svelte';
@@ -27,12 +28,15 @@
 	let trendingGames = $derived(trendingQuery.data?.games ?? []);
 
 	// Returning players with connected libraries skip onboarding; checked once so connecting
-	// an account from this page doesn't yank the user away mid-dialog.
+	// an account from this page doesn't yank the user away mid-dialog. `/?connect` (the lobby's
+	// "Manage" for players without an account) stays here to change stores.
 	let entryChecked = false;
 	$effect(() => {
 		if (entryChecked || !sessionStore.localReady) return;
 		entryChecked = true;
-		if (sessionStore.canBeginMatching) void goto('/lobby', { replaceState: true });
+		if (sessionStore.canBeginMatching && !page.url.searchParams.has('connect')) {
+			void goto('/lobby', { replaceState: true });
+		}
 	});
 
 	function beginMatching() {
@@ -96,8 +100,8 @@
 										class={storeButtonClass(Boolean(sessionStore.steamId))}
 									>
 										{@render storeButtonContent(
-											PLATFORM_ICONS.steam.src,
-											'Steam',
+											STORES.steam.icon,
+											STORES.steam.name,
 											Boolean(sessionStore.steamId)
 										)}
 									</button>
@@ -109,8 +113,8 @@
 										class={storeButtonClass(Boolean(sessionStore.epicAccountId))}
 									>
 										{@render storeButtonContent(
-											PLATFORM_ICONS.epic.src,
-											'Epic Games',
+											STORES.epic.icon,
+											STORES.epic.name,
 											Boolean(sessionStore.epicAccountId)
 										)}
 									</button>
@@ -124,8 +128,8 @@
 										class={storeButtonClass(Boolean(sessionStore.hasGamePass))}
 									>
 										{@render storeButtonContent(
-											PLATFORM_ICONS.xbox.src,
-											'Xbox Game Pass',
+											STORES.xbox.icon,
+											STORES.xbox.name,
 											Boolean(sessionStore.hasGamePass)
 										)}
 									</button>

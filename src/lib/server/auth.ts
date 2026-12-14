@@ -1,10 +1,10 @@
 import { betterAuth } from 'better-auth';
 import { drizzleAdapter } from 'better-auth/adapters/drizzle';
-import { getDb } from './db/client';
+import type { ServerDeps } from './deps';
 import * as schema from './db/schema';
 
-let authInstance: ReturnType<typeof createAuth> | null = null;
-let authDbRef: ReturnType<typeof getDb> | null = null;
+/** One Better Auth instance per app, since each app has its own database. */
+const authByDeps = new WeakMap<ServerDeps, ReturnType<typeof createAuth>>();
 
 function buildTrustedOrigins(): string[] {
 	const origins = new Set<string>(['http://localhost:5173', 'http://127.0.0.1:5173']);
@@ -40,7 +40,7 @@ export function getAuthSecret(options?: { allowTokenKeyFallback?: boolean }): st
 	return DEV_FALLBACK_SECRET;
 }
 
-function createAuth() {
+function createAuth(deps: ServerDeps) {
 	const baseURL =
 		process.env.BETTER_AUTH_URL ||
 		process.env.PUBLIC_APP_URL ||
@@ -51,7 +51,7 @@ function createAuth() {
 		basePath: '/api/auth',
 		secret: getAuthSecret(),
 		trustedOrigins: buildTrustedOrigins(),
-		database: drizzleAdapter(getDb(), {
+		database: drizzleAdapter(deps.db, {
 			provider: 'sqlite',
 			schema
 		}),
@@ -61,11 +61,11 @@ function createAuth() {
 	});
 }
 
-export function getAuth() {
-	const db = getDb();
-	if (!authInstance || authDbRef !== db) {
-		authDbRef = db;
-		authInstance = createAuth();
+export function getAuth(deps: ServerDeps) {
+	let auth = authByDeps.get(deps);
+	if (!auth) {
+		auth = createAuth(deps);
+		authByDeps.set(deps, auth);
 	}
-	return authInstance;
+	return auth;
 }

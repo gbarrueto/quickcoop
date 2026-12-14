@@ -1,32 +1,21 @@
 <script lang="ts">
-	import { PLATFORM_ICONS } from '$lib/platforms';
+	import { STORES } from '$lib/platforms';
 	import type { Platform } from '$lib/types';
 
 	let { platform }: { platform: Platform } = $props();
 
-	const META: Record<Platform, { label: string; icon?: string; classes: string }> = {
-		steam: {
-			label: 'Steam',
-			icon: PLATFORM_ICONS.steam.src,
-			classes: 'border-sky-400/30 bg-sky-500/15 text-sky-200'
-		},
-		epic: {
-			label: 'Epic',
-			icon: PLATFORM_ICONS.epic.src,
-			classes: 'border-zinc-400/30 bg-zinc-500/20 text-zinc-100'
-		},
-		xbox: {
-			label: 'Game Pass',
-			icon: PLATFORM_ICONS.xbox.src,
-			classes: 'border-emerald-400/30 bg-emerald-500/15 text-emerald-200'
-		},
-		import: {
-			label: 'Import',
-			classes: 'border-amber-400/30 bg-amber-500/15 text-amber-200'
-		}
+	const CLASSES: Record<Platform, string> = {
+		steam: 'border-sky-400/30 bg-sky-500/15 text-sky-200',
+		epic: 'border-zinc-400/30 bg-zinc-500/20 text-zinc-100',
+		xbox: 'border-emerald-400/30 bg-emerald-500/15 text-emerald-200',
+		import: 'border-amber-400/30 bg-amber-500/15 text-amber-200'
 	};
 
-	let info = $derived(META[platform]);
+	let info = $derived(
+		platform === 'import'
+			? { label: 'Import', icon: undefined, classes: CLASSES.import }
+			: { label: STORES[platform].shortName, icon: STORES[platform].icon, classes: CLASSES[platform] }
+	);
 </script>
 
 <span

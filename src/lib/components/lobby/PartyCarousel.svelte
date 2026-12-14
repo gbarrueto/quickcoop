@@ -18,7 +18,7 @@
 	import { untrack } from 'svelte';
 	import { ChevronLeft, ChevronRight, List, Loader2, Lock, UserPlus } from '@lucide/svelte';
 	import Avatar from '$lib/components/Avatar.svelte';
-	import { PLATFORM_ICONS, SOURCE_META } from '$lib/platforms';
+	import { SOURCE_META, STORES } from '$lib/platforms';
 
 	let {
 		members,
@@ -144,9 +144,9 @@
 						<List class="h-4 w-4 text-foreground/80" aria-label="Imported list" />
 					{:else}
 						<img
-							src={PLATFORM_ICONS[platform].src}
-							alt={PLATFORM_ICONS[platform].alt}
-							title={PLATFORM_ICONS[platform].alt}
+							src={STORES[platform].icon}
+							alt={STORES[platform].name}
+							title={STORES[platform].name}
 							class="h-4 w-4 opacity-85 invert"
 						/>
 					{/if}
