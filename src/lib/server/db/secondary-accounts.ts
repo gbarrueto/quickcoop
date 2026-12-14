@@ -1,5 +1,5 @@
 import type { ServerDeps } from '../deps';
-import { and, asc, eq } from 'drizzle-orm';
+import { and, asc, eq, sql } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { MAX_SECONDARY_ACCOUNTS, STORES, type AccountStore } from '$lib/platforms';
 import { safeParse } from './catalog';
@@ -64,7 +64,8 @@ export async function listSecondaryAccounts(
 				? and(eq(secondaryAccounts.userId, userId), eq(secondaryAccounts.provider, provider))
 				: eq(secondaryAccounts.userId, userId)
 		)
-		.orderBy(asc(secondaryAccounts.createdAt), asc(secondaryAccounts.id));
+		// Accounts added in the same millisecond keep the order they were added in.
+		.orderBy(asc(secondaryAccounts.createdAt), sql`rowid`);
 	return rows.map(toSecondaryAccount);
 }
 
