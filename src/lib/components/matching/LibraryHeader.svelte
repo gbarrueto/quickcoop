@@ -29,7 +29,7 @@
 		}
 		const visible = matchingStore.visibleGames.length;
 		const shared = matchingStore.sharedGames.length;
-		const total = libraryStore.allUserGames.length;
+		const total = matchingStore.playableGames.length;
 
 		if (selectedFriendsCount > 0) {
 			const friendLabel =

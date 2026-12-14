@@ -45,7 +45,8 @@
 		</p>
 	{:else if libraryStore.ownSteamFriendsPrivate}
 		<p class="px-1 text-xs text-amber-200">
-			Your Steam friends list is private. Make it public in Steam to see Steam friends here.
+			Your Steam friends list is private. <strong class="font-semibold">Make it public in Steam</strong>
+			to see Steam friends here.
 		</p>
 	{:else if libraryStore.epicFriendsNeedResync}
 		<p class="px-1 text-xs text-amber-200">Update your Epic games to load your Epic friends.</p>

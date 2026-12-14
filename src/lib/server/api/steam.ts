@@ -6,6 +6,7 @@ import type { GameCard } from '$lib/types';
 import { getCachedListings } from '../db/catalog';
 import { DuplicateAccountLinkError, saveExternalAccount } from '../db/external-accounts';
 import { externalAccounts } from '../db/schema';
+import { deleteSteamFamily } from '../db/steam-family';
 import {
 	buildSteamGameDetails,
 	buildSteamOpenIdUrl,
@@ -183,6 +184,8 @@ steam.post('/disconnect', async (c) => {
 		await deps.db
 			.delete(externalAccounts)
 			.where(and(eq(externalAccounts.userId, userId), eq(externalAccounts.provider, 'steam')));
+		// The family is built around the user's own Steam account.
+		await deleteSteamFamily(deps, userId);
 	}
 	deleteCookie(c, STEAM_PROOF_COOKIE, { path: '/' });
 	return c.json({ success: true });

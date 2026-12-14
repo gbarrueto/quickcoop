@@ -22,13 +22,15 @@
 		{:else if selectedFriendsCount > 0 && matchingStore.sharedGames.length === 0}
 			<h3 class="text-base font-semibold text-foreground">No shared games found</h3>
 			<p class="text-xs text-muted-foreground">
-				None of your games matched all currently selected friends. Check if a friend's Steam
-				profile is private or try selecting fewer friends.
+				None of your games matched all currently selected friends. Check if
+				<strong class="hl">a friend's Steam profile is private</strong> or try
+				<strong class="hl">selecting fewer friends</strong>.
 			</p>
 		{:else}
 			<h3 class="text-base font-semibold text-foreground">No games match your filters</h3>
 			<p class="text-xs text-muted-foreground">
-				Try disabling the Co-op / Multiplayer toggle or clearing your selected categories.
+				Try disabling the <strong class="hl">Co-op / Multiplayer</strong> toggle or clearing your
+				selected categories.
 			</p>
 		{/if}
 	</div>

@@ -10,6 +10,7 @@
 	import type { Platform } from '$lib/types';
 	import type { LibrarySource } from '$lib/domain/matching';
 	import { getInitials, getProfileAvatar, getProfileDisplayName } from '$lib/domain/friends';
+	import { familyStore } from '$lib/stores/family.svelte';
 	import { friendsStore } from '$lib/stores/friends.svelte';
 	import { libraryStore } from '$lib/stores/library.svelte';
 	import { matchingStore } from '$lib/stores/matching.svelte';
@@ -19,6 +20,7 @@
 	let epicModalOpen = $state(false);
 
 	$effect(() => libraryStore.followSession());
+	$effect(() => familyStore.followSession());
 
 	// Nothing to compare yet: the onboarding page is where accounts get connected.
 	$effect(() => {

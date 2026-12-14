@@ -1,17 +1,21 @@
 {
 	"manifest_version": 3,
-	"name": "QuickCoop Epic Connector",
-	"version": "0.2.3",
-	"description": "Automatiza la conexión de Epic Games para QuickCoop capturando el authorization code.",
+	"name": "QCoop Connector",
+	"version": "0.3.0",
+	"description": "Connects your Epic Games account and your Steam family to QuickCoop.",
 	"action": {
 		"default_popup": "popup.html",
-		"default_title": "QuickCoop"
+		"default_title": "QCoop Connector"
 	},
 	"background": {
 		"service_worker": "background.js"
 	},
-	"permissions": ["tabs"],
-	"host_permissions": ["https://*.epicgames.com/*", "https://quickcoop.me/*"],
+	"permissions": ["tabs", "scripting"],
+	"host_permissions": [
+		"https://*.epicgames.com/*",
+		"https://store.steampowered.com/*",
+		"https://quickcoop.me/*"
+	],
 	"content_scripts": [
 		{
 			"matches": ["https://www.epicgames.com/id/api/redirect*"],

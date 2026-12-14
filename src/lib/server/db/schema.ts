@@ -145,6 +145,62 @@ export const userGames = sqliteTable(
 );
 
 /**
+ * A user's Steam family (Steam Families): who is in it, so their shared library counts in matching.
+ * One group per QuickCoop user. `source` is how it was set up: `manual` (members picked in
+ * QuickCoop) or `steam_sync` (read from Steam).
+ */
+export const steamFamilyGroups = sqliteTable('steam_family_groups', {
+	id: text('id').primaryKey(),
+	ownerUserId: text('owner_user_id')
+		.notNull()
+		.unique()
+		.references(() => user.id, { onDelete: 'cascade' }),
+	source: text('source').notNull(), // 'manual' | 'steam_sync'
+	/** Off keeps the members but leaves the family library out of matching. */
+	enabled: integer('enabled', { mode: 'boolean' }).notNull().default(true),
+	/** Steam's own id for the family, known only when read from Steam. */
+	steamFamilyGroupId: text('steam_family_group_id'),
+	name: text('name'),
+	syncedAt: integer('synced_at'),
+	createdAt: integer('created_at').notNull(),
+	updatedAt: integer('updated_at').notNull()
+});
+
+/** Members of a Steam family by SteamID64; names and libraries are read from Steam when needed. */
+export const steamFamilyMembers = sqliteTable(
+	'steam_family_members',
+	{
+		groupId: text('group_id')
+			.notNull()
+			.references(() => steamFamilyGroups.id, { onDelete: 'cascade' }),
+		steamId: text('steam_id').notNull(),
+		addedAt: integer('added_at').notNull()
+	},
+	(t) => [primaryKey({ columns: [t.groupId, t.steamId] })]
+);
+
+/**
+ * A family's shared library as Steam reports it, kept only for families read from Steam: it also
+ * covers members whose own library is private.
+ */
+export const steamFamilyApps = sqliteTable(
+	'steam_family_apps',
+	{
+		groupId: text('group_id')
+			.notNull()
+			.references(() => steamFamilyGroups.id, { onDelete: 'cascade' }),
+		appId: integer('app_id').notNull(),
+		/** Steam's name for the game, shown until the catalog has its details. */
+		name: text('name'),
+		/** JSON array of the SteamID64 of each member with a license. */
+		ownerSteamIdsJson: text('owner_steam_ids_json').notNull(),
+		/** False when Steam says Family Sharing can't lend it. */
+		shareable: integer('shareable', { mode: 'boolean' }).notNull()
+	},
+	(t) => [primaryKey({ columns: [t.groupId, t.appId] })]
+);
+
+/**
  * Generic TTL cache backed by Turso/SQLite — replaces Upstash Redis,
  * epic_namespace_slug, sync_state, and fragile serverless in-memory Maps.
  */

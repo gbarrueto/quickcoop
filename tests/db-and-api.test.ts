@@ -54,6 +54,20 @@ async function signUpAndGetCookie(
 	return { cookie: extractCookies(res), userId: body.user.id };
 }
 
+/** A Steam web token for `sub`; Steam checks the signature, QuickCoop only reads the account. */
+/** A shared-library entry as QCoop Connector sends it. */
+function connectorApp(appId: number, owners: string[], excludeReason = 0) {
+	return { appId, name: `Game ${appId}`, ownerSteamIds: owners, excludeReason };
+}
+
+function webToken(sub: string): string {
+	return [
+		Buffer.from('{"alg":"EdDSA"}').toString('base64url'),
+		Buffer.from(JSON.stringify({ sub, exp: 9999999999 })).toString('base64url'),
+		'signature-checked-by-steam'
+	].join('.');
+}
+
 describe('Turso/libSQL persistence & Hono API', () => {
 	let client: Client;
 	const originalCurationSecret = process.env.CURATION_SECRET;
@@ -1078,6 +1092,250 @@ describe('Turso/libSQL persistence & Hono API', () => {
 		}
 	});
 
+	it('a Steam family keeps its owner, stays within six members and is shared only with Steam friends', async () => {
+		const originalSteamKey = process.env.STEAM_API_KEY;
+		process.env.STEAM_API_KEY = 'test-steam-key';
+
+		const owner = await signUpAndGetCookie('Owner', 'owner@example.com');
+		const friend = await signUpAndGetCookie('Friend', 'friend@example.com');
+		const stranger = await signUpAndGetCookie('Stranger', 'stranger@example.com');
+		const OWNER = '76561198000000010';
+		const FRIEND = '76561198000000020';
+		const STRANGER = '76561198000000030';
+		await deps.db.insert(externalAccounts).values(
+			[
+				[owner.userId, OWNER],
+				[friend.userId, FRIEND],
+				[stranger.userId, STRANGER]
+			].map(([userId, steamId]) => ({
+				id: `ext-${steamId}`,
+				userId,
+				provider: 'steam',
+				providerAccountId: steamId,
+				createdAt: Date.now()
+			}))
+		);
+
+		fakeFetch = (async (input: string | URL | Request) => {
+			const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+			if (url.includes('GetPlayerSummaries')) {
+				const ids = new URL(url).searchParams.get('steamids')?.split(',') ?? [];
+				return Response.json({
+					response: {
+						players: ids.map((steamid) => ({
+							steamid,
+							personaname: steamid,
+							communityvisibilitystate: 3
+						}))
+					}
+				});
+			}
+			if (url.includes('GetFriendList')) {
+				const of = new URL(url).searchParams.get('steamid');
+				const friends = of === FRIEND ? [{ steamid: OWNER }] : [];
+				return Response.json({ friendslist: { friends } });
+			}
+			throw new Error(`Unexpected fetch in test: ${url}`);
+		}) as typeof fetch;
+
+		const save = (memberSteamIds: string[]) =>
+			api.request('/api/steam/family', {
+				method: 'PUT',
+				headers: { cookie: owner.cookie, 'content-type': 'application/json' },
+				body: JSON.stringify({ memberSteamIds })
+			});
+		const familyOf = (viewer: { cookie: string }) =>
+			api.request(`/api/steam/family/of/${owner.userId}`, { headers: { cookie: viewer.cookie } });
+
+		try {
+			// The owner is always a member, listed first, even when left out of the request.
+			const saved = await save(['76561198000000041', '76561198000000042']);
+			expect(saved.status).toBe(200);
+			const savedBody = (await saved.json()) as { family: { members: Array<{ steamId: string }> } };
+			expect(savedBody.family.members.map((m) => m.steamId)).toEqual([
+				OWNER,
+				'76561198000000041',
+				'76561198000000042'
+			]);
+
+			// Steam Families hold six accounts: the owner plus five more.
+			const sixOthers = Array.from({ length: 6 }, (_, i) => `7656119800000005${i}`);
+			expect((await save(sixOthers)).status).toBe(400);
+
+			// A Steam friend of the owner sees the members; someone else does not.
+			const friendView = await familyOf(friend);
+			expect(friendView.status).toBe(200);
+			expect(((await friendView.json()) as { memberSteamIds: string[] }).memberSteamIds).toContain(
+				OWNER
+			);
+			expect((await familyOf(stranger)).status).toBe(403);
+
+			// Disconnecting Steam removes the family built around that account.
+			await api.request('/api/steam/disconnect', {
+				method: 'POST',
+				headers: { cookie: owner.cookie }
+			});
+			const afterDisconnect = await familyOf(friend);
+			expect(
+				((await afterDisconnect.json()) as { memberSteamIds: null }).memberSteamIds
+			).toBeNull();
+		} finally {
+			if (originalSteamKey === undefined) delete process.env.STEAM_API_KEY;
+			else process.env.STEAM_API_KEY = originalSteamKey;
+		}
+	});
+
+	it('reads a Steam family with the steamLoginSecure key of the linked account only, and never stores it', async () => {
+		const originalSteamKey = process.env.STEAM_API_KEY;
+		process.env.STEAM_API_KEY = 'test-steam-key';
+		const OWNER = '76561198000000010';
+		const SISTER = '76561198000000020';
+		const token = webToken(OWNER);
+
+		const owner = await signUpAndGetCookie('Owner', 'owner@example.com');
+		await deps.db.insert(externalAccounts).values({
+			id: 'ext-owner',
+			userId: owner.userId,
+			provider: 'steam',
+			providerAccountId: OWNER,
+			createdAt: Date.now()
+		});
+
+		const sync = (value: string) =>
+			api.request('/api/steam/family/sync', {
+				method: 'POST',
+				headers: { cookie: owner.cookie, 'content-type': 'application/json' },
+				body: JSON.stringify({ token: value })
+			});
+
+		try {
+			// Another account's token is refused before Steam is asked (any fetch fails the test).
+			expect((await sync(webToken(SISTER))).status).toBe(403);
+
+			fakeFetch = (async (input: string | URL | Request) => {
+				const url =
+					typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+				if (url.includes('GetFamilyGroupForUser')) {
+					return Response.json({
+						response: {
+							family_groupid: '123456',
+							family_group: { name: 'Home', members: [{ steamid: OWNER }, { steamid: SISTER }] }
+						}
+					});
+				}
+				if (url.includes('GetSharedLibraryApps')) {
+					return Response.json({
+						response: {
+							apps: [
+								{ appid: 620, name: 'Portal 2', owner_steamids: [SISTER], exclude_reason: 0 },
+								{ appid: 730, name: 'Excluded', owner_steamids: [SISTER], exclude_reason: 3 },
+								{ appid: 440, name: 'Mine', owner_steamids: [OWNER], exclude_reason: 0 }
+							]
+						}
+					});
+				}
+				if (url.includes('GetPlayerSummaries')) {
+					return Response.json({ response: { players: [] } });
+				}
+				if (url.includes('appdetails')) {
+					return Response.json({ '620': { success: false } });
+				}
+				throw new Error(`Unexpected fetch in test: ${url}`);
+			}) as typeof fetch;
+
+			// Pasted as the steamLoginSecure cookie value: `<steamid>||<token>`, URL-encoded.
+			const res = await sync(`${OWNER}%7C%7C${token}`);
+			expect(res.status).toBe(200);
+			const body = (await res.json()) as {
+				family: {
+					source: string;
+					members: Array<{ steamId: string }>;
+					games: Array<{ appId: number; name: string }>;
+				};
+			};
+			expect(body.family.source).toBe('steam_sync');
+			expect(body.family.members.map((m) => m.steamId)).toEqual([OWNER, SISTER]);
+			// Only what the sister can lend: not the excluded game, not the owner's own.
+			expect(body.family.games.map((g) => g.appId)).toEqual([620]);
+			expect(body.family.games[0].name).toBe('Portal 2');
+
+			const tables = await client.execute(
+				"SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'"
+			);
+			for (const row of tables.rows) {
+				const rows = await client.execute(`SELECT * FROM "${String(row.name)}"`);
+				expect(JSON.stringify(rows.rows)).not.toContain(token.split('.')[1]);
+			}
+		} finally {
+			if (originalSteamKey === undefined) delete process.env.STEAM_API_KEY;
+			else process.env.STEAM_API_KEY = originalSteamKey;
+		}
+	});
+
+	it('imports a Steam family read by QCoop Connector only with the caller in it and member owners', async () => {
+		const originalSteamKey = process.env.STEAM_API_KEY;
+		process.env.STEAM_API_KEY = 'test-steam-key';
+		const OWNER = '76561198000000110';
+		const SISTER = '76561198000000120';
+		const STRANGER = '76561198000000130';
+
+		const owner = await signUpAndGetCookie('Connector', 'connector@example.com');
+		await deps.db.insert(externalAccounts).values({
+			id: 'ext-connector',
+			userId: owner.userId,
+			provider: 'steam',
+			providerAccountId: OWNER,
+			createdAt: Date.now()
+		});
+		const importFamily = (body: unknown) =>
+			api.request('/api/steam/family/import', {
+				method: 'POST',
+				headers: { cookie: owner.cookie, 'content-type': 'application/json' },
+				body: JSON.stringify(body)
+			});
+
+		try {
+			// A family the linked account is not in is refused (any fetch fails the test).
+			const foreign = await importFamily({
+				familyGroupId: '777',
+				name: 'Other',
+				memberSteamIds: [SISTER],
+				apps: [connectorApp(620, [SISTER])]
+			});
+			expect(foreign.status).toBe(403);
+
+			fakeFetch = (async (input: string | URL | Request) => {
+				const url =
+					typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+				if (url.includes('GetPlayerSummaries')) return Response.json({ response: { players: [] } });
+				if (url.includes('appdetails')) return Response.json({});
+				throw new Error(`Unexpected fetch in test: ${url}`);
+			}) as typeof fetch;
+
+			const res = await importFamily({
+				familyGroupId: '778',
+				name: 'Home',
+				memberSteamIds: [OWNER, SISTER],
+				apps: [
+					connectorApp(620, [SISTER]),
+					connectorApp(730, [SISTER], 3),
+					connectorApp(440, [OWNER]),
+					connectorApp(570, [STRANGER])
+				]
+			});
+			expect(res.status).toBe(200);
+			const body = (await res.json()) as {
+				family: { source: string; games: Array<{ appId: number }> };
+			};
+			expect(body.family.source).toBe('steam_sync');
+			// Not the excluded game, not the caller's own, and not one only a non-member owns.
+			expect(body.family.games.map((g) => g.appId)).toEqual([620]);
+		} finally {
+			if (originalSteamKey === undefined) delete process.env.STEAM_API_KEY;
+			else process.env.STEAM_API_KEY = originalSteamKey;
+		}
+	});
+
 	it('mergeEnrichedMetadata keeps an existing rating and Steam enrichment fills only unrated games', async () => {
 		const ratedTarget = {
 			tags: ['Puzzle'],
@@ -1113,7 +1371,10 @@ describe('Turso/libSQL persistence & Hono API', () => {
 							type: 'game',
 							metacritic: { score: 95 },
 							genres: [{ description: 'Puzzle' }],
-							categories: [{ description: 'Online Co-op' }]
+							categories: [
+								{ id: 38, description: 'Online Co-op' },
+								{ id: 62, description: 'Family Sharing' }
+							]
 						}
 					}
 				});
@@ -1154,6 +1415,10 @@ describe('Turso/libSQL persistence & Hono API', () => {
 			expect(portal?.rating).toBe(95);
 			expect(unrated?.rating).toBe(84);
 			expect(unrated?.tags).toEqual(expect.arrayContaining(['Action', 'Online Co-op', 'Indie']));
+			// Steam Families can lend Portal 2 (store category 62) but not the unrated game.
+			const listings = await getCachedListings(deps, 'steam', ['620', '999']);
+			expect(listings.get('620')?.providerMeta.familySharing).toBe(true);
+			expect(listings.get('999')?.providerMeta.familySharing).toBe(false);
 		} finally {
 			if (originalClientId === undefined) delete process.env.IGDB_CLIENT_ID;
 			else process.env.IGDB_CLIENT_ID = originalClientId;

@@ -111,7 +111,8 @@
 				</a>
 			</div>
 			<p class="text-sm text-muted-foreground">
-				By continuing, QCoop will request read access to the following public Steam account data:
+				By continuing, QCoop will request <strong class="hl-safe">read access</strong> to the
+				following <strong class="hl-safe">public</strong> Steam account data:
 			</p>
 			<ul class="mt-3 space-y-1 text-sm text-muted-foreground">
 				<li>Owned game library</li>
@@ -147,7 +148,8 @@
 
 					{#if !sessionStore.user}
 						<p class="text-xs text-muted-foreground">
-							Sign up to keep this connection saved across devices and sessions.
+							<strong class="hl">Sign up</strong> to keep this connection saved across devices and
+							sessions.
 						</p>
 					{/if}
 				</div>

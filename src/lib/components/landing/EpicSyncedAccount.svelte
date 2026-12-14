@@ -37,8 +37,8 @@
 		<p
 			class="rounded-lg border border-amber-400/35 bg-amber-500/10 px-3 py-2 text-xs text-amber-200"
 		>
-			Your Epic friends list isn't synced yet. Re-sync Epic to load your friends and full game
-			library.
+			Your Epic friends list isn't synced yet. <strong class="font-semibold">Re-sync Epic</strong> to
+			load your friends and full game library.
 		</p>
 	{:else}
 		<div
@@ -46,8 +46,8 @@
 		>
 			<Info class="mt-0.5 h-4 w-4 shrink-0 text-primary" />
 			<p>
-				Re-sync anytime you add new games or friends on Epic. Friends' libraries appear once
-				both of you have synced on QCoop.
+				Re-sync anytime you add new games or friends on Epic. Friends' libraries appear
+				<strong class="hl">once both of you have synced on QCoop</strong>.
 			</p>
 		</div>
 	{/if}
@@ -74,7 +74,7 @@
 
 	{#if !sessionStore.user}
 		<p class="text-xs text-muted-foreground">
-			Sign up to keep your synced Epic library saved across devices.
+			<strong class="hl">Sign up</strong> to keep your synced Epic library saved across devices.
 		</p>
 	{/if}
 </div>

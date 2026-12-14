@@ -1,7 +1,9 @@
 <script lang="ts">
 	import Switch from '$lib/components/Switch.svelte';
 	import FriendList from '$lib/components/friends/FriendList.svelte';
+	import SteamFamilyDialog from '$lib/components/family/SteamFamilyDialog.svelte';
 	import { STORES } from '$lib/platforms';
+	import { familyStore } from '$lib/stores/family.svelte';
 	import { sessionStore } from '$lib/stores/session.svelte';
 
 	let {
@@ -11,6 +13,9 @@
 		onConnectSteam: () => void;
 		onOpenEpic: () => void;
 	} = $props();
+
+	let familyOpen = $state(false);
+	let privateCount = $derived(familyStore.privateMembers.length);
 </script>
 
 <aside class="flex min-h-0 flex-1 flex-col gap-8 rounded-3xl bg-surface-raised p-6 shadow-panel">
@@ -28,13 +33,44 @@
 				<img src={STORES.steam.icon} alt="" class="h-5.5 w-5.5 invert" />
 				{#if sessionStore.steamId}
 					Steam Family
-					<span class="text-xs font-normal text-muted-foreground">Soon</span>
+					{#if familyStore.own?.enabled && privateCount > 0}
+						<span class="text-xs font-normal text-amber-200">
+							{privateCount === 1 ? 'Private library' : `${privateCount} private libraries`}
+						</span>
+					{/if}
 				{:else}
 					{STORES.steam.name}
 				{/if}
 			</span>
-			{#if sessionStore.steamId}
-				<Switch checked={false} disabled label="Include the Steam family library" />
+			{#if sessionStore.steamId && !sessionStore.user}
+				<button
+					type="button"
+					onclick={() => (sessionStore.signInRequested = true)}
+					class="pill-btn is-sm"
+				>
+					Sign in
+				</button>
+			{:else if sessionStore.steamId && !familyStore.own}
+				<button
+					type="button"
+					onclick={() => (familyOpen = true)}
+					disabled={familyStore.loadingOwn}
+					class="pill-btn is-sm"
+				>
+					Set up
+				</button>
+			{:else if sessionStore.steamId && familyStore.own}
+				<span class="flex items-center gap-2">
+					<button type="button" onclick={() => (familyOpen = true)} class="pill-btn is-sm is-ghost">
+						Edit
+					</button>
+					<Switch
+						checked={familyStore.own.enabled}
+						disabled={familyStore.saving}
+						label="Include the Steam family library"
+						onchange={() => familyStore.own && void familyStore.setEnabled(!familyStore.own.enabled)}
+					/>
+				</span>
 			{:else}
 				<button type="button" onclick={onConnectSteam} class="pill-btn is-sm">Connect</button>
 			{/if}
@@ -72,3 +108,5 @@
 		<FriendList />
 	</section>
 </aside>
+
+<SteamFamilyDialog bind:open={familyOpen} />

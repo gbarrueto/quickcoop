@@ -2,6 +2,7 @@
 	import PlatformBadge from '$lib/components/PlatformBadge.svelte';
 	import GameCover from '$lib/components/GameCover.svelte';
 	import { formatGamePrice } from '$lib/domain/matching';
+	import { matchingStore } from '$lib/stores/matching.svelte';
 	import type { GameCard } from '$lib/types';
 
 	let {
@@ -40,7 +41,10 @@
 			chipSize="sm"
 		>
 			{#snippet badge()}
-				<PlatformBadge platform={game.platform} />
+				<PlatformBadge
+					platform={game.platform}
+					family={game.platform === 'steam' && matchingStore.borrowedAppIds.has(game.appId)}
+				/>
 			{/snippet}
 		</GameCover>
 	</div>
