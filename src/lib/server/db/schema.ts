@@ -180,6 +180,27 @@ export const steamFamilyMembers = sqliteTable(
 );
 
 /**
+ * A family's shared library as Steam reports it, kept only for families read from Steam: it also
+ * covers members whose own library is private.
+ */
+export const steamFamilyApps = sqliteTable(
+	'steam_family_apps',
+	{
+		groupId: text('group_id')
+			.notNull()
+			.references(() => steamFamilyGroups.id, { onDelete: 'cascade' }),
+		appId: integer('app_id').notNull(),
+		/** Steam's name for the game, shown until the catalog has its details. */
+		name: text('name'),
+		/** JSON array of the SteamID64 of each member with a license. */
+		ownerSteamIdsJson: text('owner_steam_ids_json').notNull(),
+		/** False when Steam says Family Sharing can't lend it. */
+		shareable: integer('shareable', { mode: 'boolean' }).notNull()
+	},
+	(t) => [primaryKey({ columns: [t.groupId, t.appId] })]
+);
+
+/**
  * Generic TTL cache backed by Turso/SQLite — replaces Upstash Redis,
  * epic_namespace_slug, sync_state, and fragile serverless in-memory Maps.
  */

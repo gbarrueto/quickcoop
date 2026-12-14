@@ -6,17 +6,33 @@ import {
 	SteamFamilyError,
 	deleteSteamFamily,
 	getSteamFamily,
+	getSteamFamilyApps,
 	isSteamId64,
 	saveManualSteamFamily,
+	saveSyncedSteamFamily,
 	setSteamFamilyEnabled,
+	type SharedFamilyApp,
 	type SteamFamilyRecord
 } from '../db/steam-family';
-import { fetchSteamFriends, fetchSteamProfiles, resolveSteamAccount } from '../providers/steam';
-import type { ApiEnv } from './shared';
+import {
+	buildSteamGameDetails,
+	fetchSteamFriends,
+	fetchSteamProfiles,
+	resolveSteamAccount,
+	steamHeaderImageUrl
+} from '../providers/steam';
+import {
+	SteamTokenError,
+	fetchSteamFamilyWithToken,
+	steamIdFromWebToken
+} from '../providers/steam-family';
+import type { GameCard } from '$lib/types';
+import { stripRequirementsRawText, type ApiEnv } from './shared';
 
 /**
- * The signed-in user's Steam family (Steam Families), set up by hand: who is in it, so their
- * shared library counts in matching. Every route needs an account with Steam linked.
+ * The signed-in user's Steam family (Steam Families): who is in it and, when read from Steam, its
+ * shared library, so borrowed games count in matching. Every route needs an account with Steam
+ * linked.
  */
 export const steamFamily = new Hono<ApiEnv>();
 
@@ -34,18 +50,66 @@ async function requireSteamUser(
 	return { userId, steamId };
 }
 
-/** The family with each member's public profile; members Steam no longer knows keep their id. */
-async function withProfiles(deps: ServerDeps, family: SteamFamilyRecord) {
-	const profiles = new Map(
-		(await fetchSteamProfiles(deps, family.memberSteamIds)).map((p) => [p.steamId, p])
+/** Most new games to look up on Steam per request; the rest show Steam's name until then. */
+const FAMILY_MAX_NEW_DETAILS = 30;
+
+/** Cards for the games other members can lend `ownSteamId`, from a family read from Steam. */
+async function lendableCards(
+	deps: ServerDeps,
+	apps: SharedFamilyApp[],
+	ownSteamId: string
+): Promise<GameCard[]> {
+	const lendable = apps.filter(
+		(app) =>
+			app.shareable && app.ownerSteamIds.length > 0 && !app.ownerSteamIds.includes(ownSteamId)
 	);
+	const { games, excludedAppIds } = await buildSteamGameDetails(
+		deps,
+		lendable.map((app) => app.appId),
+		{ maxNew: FAMILY_MAX_NEW_DETAILS }
+	);
+	const detailed = new Map(games.map((game) => [game.appId, game]));
+	return lendable
+		.filter((app) => !excludedAppIds.has(app.appId))
+		.map((app) => {
+			const found = detailed.get(app.appId);
+			const card: GameCard = found
+				? stripRequirementsRawText(found)
+				: {
+						appId: app.appId,
+						storeGameId: String(app.appId),
+						name: app.name ?? `Steam App ${app.appId}`,
+						imageUrl: steamHeaderImageUrl(app.appId),
+						platform: 'steam',
+						tags: [],
+						rating: null
+					};
+			// Steam's family answer is newer than the catalog's flag.
+			return { ...card, familySharing: true };
+		});
+}
+
+/**
+ * The family with each member's public profile (members Steam no longer knows keep their id) and,
+ * for a family read from Steam, its shared library and the games it can lend the caller.
+ */
+async function familyPayload(deps: ServerDeps, family: SteamFamilyRecord, ownSteamId: string) {
+	const [profileList, apps] = await Promise.all([
+		fetchSteamProfiles(deps, family.memberSteamIds),
+		family.source === 'steam_sync' ? getSteamFamilyApps(deps, family.id) : Promise.resolve(null)
+	]);
+	const profiles = new Map(profileList.map((p) => [p.steamId, p]));
 	return {
 		source: family.source,
 		enabled: family.enabled,
+		name: family.name,
+		syncedAt: family.syncedAt,
 		members: family.memberSteamIds.map(
 			(steamId) =>
 				profiles.get(steamId) ?? { steamId, name: steamId, avatar: null, isPrivate: true }
-		)
+		),
+		apps: apps?.map(({ appId, ownerSteamIds, shareable }) => ({ appId, ownerSteamIds, shareable })),
+		games: apps ? await lendableCards(deps, apps, ownSteamId) : undefined
 	};
 }
 
@@ -54,7 +118,7 @@ steamFamily.get('/', async (c) => {
 	if (caller instanceof Response) return caller;
 	const family = await getSteamFamily(c.var.deps, caller.userId);
 	return c.json({
-		family: family ? await withProfiles(c.var.deps, family) : null
+		family: family ? await familyPayload(c.var.deps, family, caller.steamId) : null
 	});
 });
 
@@ -74,7 +138,7 @@ steamFamily.put('/', async (c) => {
 			caller.steamId,
 			parsed.data.memberSteamIds
 		);
-		return c.json({ family: await withProfiles(c.var.deps, family) });
+		return c.json({ family: await familyPayload(c.var.deps, family, caller.steamId) });
 	} catch (err) {
 		if (err instanceof SteamFamilyError) return c.json({ error: err.message }, 400);
 		throw err;
@@ -97,6 +161,43 @@ steamFamily.delete('/', async (c) => {
 	if (!userId) return c.json({ error: SIGN_IN_REQUIRED }, 401);
 	await deleteSteamFamily(c.var.deps, userId);
 	return c.json({ success: true });
+});
+
+const syncSchema = z.object({ token: z.string().trim().min(20).max(4096) });
+
+/**
+ * Reads the caller's family from Steam with a web token they copied from Steam. The token is used
+ * for this request only: never stored, logged or sent back.
+ */
+steamFamily.post('/sync', async (c) => {
+	const deps = c.var.deps;
+	const caller = await requireSteamUser(c);
+	if (caller instanceof Response) return caller;
+	const parsed = syncSchema.safeParse(await c.req.json().catch(() => null));
+	const token = parsed.success ? parsed.data.token : '';
+	const tokenSteamId = token ? steamIdFromWebToken(token) : null;
+	if (!tokenSteamId) return c.json({ error: 'That does not look like a Steam token.' }, 400);
+	if (tokenSteamId !== caller.steamId) {
+		return c.json(
+			{ error: 'That token is from another Steam account. Use the one linked to QuickCoop.' },
+			403
+		);
+	}
+
+	try {
+		const sync = await fetchSteamFamilyWithToken(deps, token);
+		if (!sync) return c.json({ error: 'Your Steam account is not in a Steam family.' }, 404);
+		const family = await saveSyncedSteamFamily(deps, caller.userId, caller.steamId, sync);
+		return c.json({ family: await familyPayload(deps, family, caller.steamId) });
+	} catch (err) {
+		if (err instanceof SteamTokenError) return c.json({ error: err.message }, 400);
+		// Messages from the family reader never contain the token.
+		console.error(
+			'[api/steam/family/sync] failed:',
+			err instanceof Error ? err.message : 'unknown'
+		);
+		return c.json({ error: 'Could not read your family from Steam. Try again later.' }, 502);
+	}
 });
 
 /** Finds a Steam account from a SteamID64, profile URL or custom URL name. */
@@ -137,5 +238,13 @@ steamFamily.get('/of/:userId', async (c) => {
 			return c.json({ error: 'Forbidden' }, 403);
 		}
 	}
-	return c.json({ memberSteamIds: family.memberSteamIds });
+	const apps =
+		family.source === 'steam_sync'
+			? (await getSteamFamilyApps(deps, family.id)).map(({ appId, ownerSteamIds, shareable }) => ({
+					appId,
+					ownerSteamIds,
+					shareable
+				}))
+			: undefined;
+	return c.json({ memberSteamIds: family.memberSteamIds, apps });
 });

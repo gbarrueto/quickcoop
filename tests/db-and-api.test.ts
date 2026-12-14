@@ -54,6 +54,15 @@ async function signUpAndGetCookie(
 	return { cookie: extractCookies(res), userId: body.user.id };
 }
 
+/** A Steam web token for `sub`; Steam checks the signature, QuickCoop only reads the account. */
+function webToken(sub: string): string {
+	return [
+		Buffer.from('{"alg":"EdDSA"}').toString('base64url'),
+		Buffer.from(JSON.stringify({ sub, exp: 9999999999 })).toString('base64url'),
+		'signature-checked-by-steam'
+	].join('.');
+}
+
 describe('Turso/libSQL persistence & Hono API', () => {
 	let client: Client;
 	const originalCurationSecret = process.env.CURATION_SECRET;
@@ -1165,6 +1174,92 @@ describe('Turso/libSQL persistence & Hono API', () => {
 			expect(
 				((await afterDisconnect.json()) as { memberSteamIds: null }).memberSteamIds
 			).toBeNull();
+		} finally {
+			if (originalSteamKey === undefined) delete process.env.STEAM_API_KEY;
+			else process.env.STEAM_API_KEY = originalSteamKey;
+		}
+	});
+
+	it('reads a Steam family with a token of the linked account only, and never stores the token', async () => {
+		const originalSteamKey = process.env.STEAM_API_KEY;
+		process.env.STEAM_API_KEY = 'test-steam-key';
+		const OWNER = '76561198000000010';
+		const SISTER = '76561198000000020';
+		const token = webToken(OWNER);
+
+		const owner = await signUpAndGetCookie('Owner', 'owner@example.com');
+		await deps.db.insert(externalAccounts).values({
+			id: 'ext-owner',
+			userId: owner.userId,
+			provider: 'steam',
+			providerAccountId: OWNER,
+			createdAt: Date.now()
+		});
+
+		const sync = (value: string) =>
+			api.request('/api/steam/family/sync', {
+				method: 'POST',
+				headers: { cookie: owner.cookie, 'content-type': 'application/json' },
+				body: JSON.stringify({ token: value })
+			});
+
+		try {
+			// Another account's token is refused before Steam is asked (any fetch fails the test).
+			expect((await sync(webToken(SISTER))).status).toBe(403);
+
+			fakeFetch = (async (input: string | URL | Request) => {
+				const url =
+					typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+				if (url.includes('GetFamilyGroupForUser')) {
+					return Response.json({
+						response: {
+							family_groupid: '123456',
+							family_group: { name: 'Home', members: [{ steamid: OWNER }, { steamid: SISTER }] }
+						}
+					});
+				}
+				if (url.includes('GetSharedLibraryApps')) {
+					return Response.json({
+						response: {
+							apps: [
+								{ appid: 620, name: 'Portal 2', owner_steamids: [SISTER], exclude_reason: 0 },
+								{ appid: 730, name: 'Excluded', owner_steamids: [SISTER], exclude_reason: 3 },
+								{ appid: 440, name: 'Mine', owner_steamids: [OWNER], exclude_reason: 0 }
+							]
+						}
+					});
+				}
+				if (url.includes('GetPlayerSummaries')) {
+					return Response.json({ response: { players: [] } });
+				}
+				if (url.includes('appdetails')) {
+					return Response.json({ '620': { success: false } });
+				}
+				throw new Error(`Unexpected fetch in test: ${url}`);
+			}) as typeof fetch;
+
+			const res = await sync(token);
+			expect(res.status).toBe(200);
+			const body = (await res.json()) as {
+				family: {
+					source: string;
+					members: Array<{ steamId: string }>;
+					games: Array<{ appId: number; name: string }>;
+				};
+			};
+			expect(body.family.source).toBe('steam_sync');
+			expect(body.family.members.map((m) => m.steamId)).toEqual([OWNER, SISTER]);
+			// Only what the sister can lend: not the excluded game, not the owner's own.
+			expect(body.family.games.map((g) => g.appId)).toEqual([620]);
+			expect(body.family.games[0].name).toBe('Portal 2');
+
+			const tables = await client.execute(
+				"SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'"
+			);
+			for (const row of tables.rows) {
+				const rows = await client.execute(`SELECT * FROM "${String(row.name)}"`);
+				expect(JSON.stringify(rows.rows)).not.toContain(token.split('.')[1]);
+			}
 		} finally {
 			if (originalSteamKey === undefined) delete process.env.STEAM_API_KEY;
 			else process.env.STEAM_API_KEY = originalSteamKey;
