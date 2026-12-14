@@ -23,7 +23,7 @@
 			"run_at": "document_end"
 		},
 		{
-			"matches": ["https://quickcoop.me/*", "http://localhost:5173/*"],
+			"matches": ["https://quickcoop.me/*"],
 			"js": ["content-app.js"],
 			"run_at": "document_start"
 		}

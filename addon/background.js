@@ -4,7 +4,7 @@
 //    familia con la sesión del navegador (sin tocar cookies ni tokens) y devuelve solo los datos
 //    de la familia: miembros y juegos compartidos.
 
-const APP_ORIGIN_PATTERNS = ['https://quickcoop.me/*', 'http://localhost:5173/*'];
+const APP_ORIGIN_PATTERNS = ['https://quickcoop.me/*'];
 const FAMILY_PAGE = 'https://store.steampowered.com/account/familymanagement';
 const PAGE_LOAD_TIMEOUT_MS = 30000;
 
