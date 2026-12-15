@@ -27,6 +27,8 @@ class SessionStore {
 	playerSpecs = $state<PlayerSystemSpecs | null>(null);
 	localReady = $state(false);
 	hydrated = $state(false);
+	/** Whether the server answered who is signed in; false while it could not be reached. */
+	serverAnswered = $state(false);
 	/**
 	 * Set by a page that needs an account (such as /account) once its redirect has landed; the app
 	 * header of the page it landed on opens the sign-in dialog and clears it.
@@ -84,6 +86,7 @@ class SessionStore {
 		try {
 			const me = await apiClient.getMe();
 			this.user = me.user;
+			this.serverAnswered = true;
 			// Server is the source of truth for Epic synced snapshots.
 			this.epicAccountId = me.accounts.epicAccountId;
 			this.epicDisplayName = me.accounts.epicDisplayName ?? null;
