@@ -20,7 +20,22 @@
 		return account.displayName ?? account.accountId;
 	}
 
+	/** Confirms the account just added or updated in this store, once its games are read. */
+	let addedNotice = $derived.by(() => {
+		const last = secondAccountsStore.lastAdded;
+		const account = accounts.find((a) => a.id === last?.id);
+		if (!last || !account) return null;
+		const name = `${last.updated ? 'Updated' : 'Added'} ${nameOf(account)}.`;
+		if (secondAccountsStore.loadingLibraries[account.id]) return { name, rest: 'Reading its games…', caution: false };
+		if (secondAccountsStore.privateAccounts.includes(account)) {
+			return { name, rest: 'Steam keeps its games private. Set Game details to Public in that account\'s Steam privacy settings so they count.', caution: true };
+		}
+		const count = secondAccountsStore.libraries[account.id]?.length ?? account.gamesCount ?? 0;
+		return { name, rest: `Its ${count} games now count as yours.`, caution: false };
+	});
+
 	function open(account: SecondAccount | null) {
+		secondAccountsStore.lastAdded = null;
 		updating = account;
 		dialogOpen = true;
 	}
@@ -74,6 +89,11 @@
 
 {#if secondAccountsStore.error && !dialogOpen}
 	<p class="pl-10.5 text-[13px] text-red-300">{secondAccountsStore.error}</p>
+{:else if addedNotice}
+	<p class="pl-10.5 text-[13px] text-muted-foreground" role="status">
+		<strong class="hl">{addedNotice.name}</strong>
+		{#if addedNotice.caution}<strong class="hl-caution">{addedNotice.rest}</strong>{:else}{addedNotice.rest}{/if}
+	</p>
 {/if}
 
 <SecondAccountDialog

@@ -1,6 +1,6 @@
 import { untrack } from 'svelte';
 import { apiClient, type SecondAccount } from '$lib/api-client';
-import { openAuthPopup, type AuthPopup } from '$lib/auth-popup';
+import { listenForPopupAnswers, openAuthPopup, type AuthPopup } from '$lib/auth-popup';
 import { identityKey } from '$lib/domain/matching';
 import { MAX_SECONDARY_ACCOUNTS, type AccountStore } from '$lib/platforms';
 import { queryClient, queryKeys } from '$lib/query-client';
@@ -21,6 +21,8 @@ class SecondAccountsStore {
 	/** Id of the account being removed or added ('steam' or 'epic' while adding). */
 	busy = $state<string | null>(null);
 	error = $state<string | null>(null);
+	/** The account the player just added or updated, to confirm it under its store. */
+	lastAdded = $state<{ id: string; updated: boolean } | null>(null);
 	/** Games of each second account, by account id. */
 	libraries = $state<Record<string, AccountLibrary>>({});
 	loadingLibraries = $state<Record<string, boolean>>({});
@@ -40,6 +42,7 @@ class SecondAccountsStore {
 		this.loadingList = false;
 		this.busy = null;
 		this.error = null;
+		this.lastAdded = null;
 		this.libraries = {};
 		this.loadingLibraries = {};
 		this.loadedFor = null;
@@ -168,38 +171,48 @@ class SecondAccountsStore {
 	 */
 	addSteam(): Promise<{ added: boolean; error: string | null }> {
 		this.error = null;
+		this.lastAdded = null;
 		this.busy = 'steam';
+		const before = new Set(this.of('steam').map((a) => a.id));
 		return new Promise((resolve) => {
 			let done = false;
+			let stopListening: (() => void) | null = null;
 			const finish = (error: string | null, added = false) => {
 				if (done) return;
 				done = true;
-				window.removeEventListener('message', onMessage);
+				stopListening?.();
 				this.steamPopup?.close();
 				this.steamPopup = null;
 				this.busy = null;
 				this.error = error;
 				resolve({ added, error });
 			};
-			const onMessage = (event: MessageEvent) => {
-				if (event.origin !== window.location.origin) return;
-				const data = event.data as { type?: string; error?: string } | null;
+			// Reads the list again and confirms the Steam account that was not there before.
+			const confirmNew = () =>
+				this.refresh().then(
+					(accounts) => {
+						const added = accounts.find((a) => a.store === 'steam' && !before.has(a.id));
+						if (added) this.lastAdded = { id: added.id, updated: false };
+						finish(null, Boolean(added));
+					},
+					(err: unknown) => finish(messageOf(err, 'Could not load your second accounts.'))
+				);
+			stopListening = listenForPopupAnswers((message) => {
+				if (done) return;
+				const data = message as { type?: string; error?: string } | null;
 				if (data?.type === 'steam-second-success') {
 					// The popup closes itself; wait for the new account instead of its closing.
 					this.steamPopup?.stop();
-					void this.refresh().then(
-						() => finish(null, true),
-						(err: unknown) => finish(messageOf(err, 'Could not load your second accounts.'))
-					);
+					void confirmNew();
 				} else if (data?.type === 'steam-second-error') {
 					finish(data.error || 'Could not add the Steam account.');
 				}
-			};
-			window.addEventListener('message', onMessage);
+			});
 			this.steamPopup = openAuthPopup(
 				'/api/secondary-accounts/steam/login',
 				'steam-second-popup',
-				() => finish(null)
+				// No answer reached this page: Steam may still have added the account.
+				() => void confirmNew()
 			);
 			if (!this.steamPopup) finish('Popup blocked. Allow popups for QuickCoop and try again.');
 		});
@@ -208,14 +221,17 @@ class SecondAccountsStore {
 	/** Adds or updates a second Epic account with a code from Epic's sign-in. Returns a notice. */
 	async addEpic(authorizationCode: string): Promise<string> {
 		this.error = null;
+		this.lastAdded = null;
 		this.busy = 'epic';
 		try {
 			const { account, gamesCount } = await apiClient.addEpicSecondAccount(authorizationCode);
+			const updated = this.accounts.some((a) => a.id === account.id);
 			// Its games changed: drop the old list so the refreshed account loads the new one.
 			const libraries = { ...this.libraries };
 			delete libraries[account.id];
 			this.libraries = libraries;
 			await this.refresh();
+			this.lastAdded = { id: account.id, updated };
 			return `Added ${gamesCount} games from ${account.displayName ?? 'this Epic account'}.`;
 		} finally {
 			this.busy = null;
@@ -224,6 +240,7 @@ class SecondAccountsStore {
 
 	async remove(id: string): Promise<void> {
 		this.error = null;
+		this.lastAdded = null;
 		this.busy = id;
 		try {
 			await apiClient.removeSecondAccount(id);
@@ -235,10 +252,11 @@ class SecondAccountsStore {
 		}
 	}
 
-	private async refresh(): Promise<void> {
+	private async refresh(): Promise<SecondAccount[]> {
 		const seq = this.seq;
 		const { accounts } = await apiClient.secondAccounts();
 		if (seq === this.seq) this.apply(accounts);
+		return accounts;
 	}
 }
 

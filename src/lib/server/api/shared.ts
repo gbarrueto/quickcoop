@@ -1,3 +1,4 @@
+import { AUTH_POPUP_CHANNEL } from '$lib/auth-popup';
 import type { ServerDeps } from '../deps';
 import type { Context } from 'hono';
 import { getCookie, deleteCookie, setCookie } from 'hono/cookie';
@@ -226,10 +227,15 @@ export function popupCallbackHtml(origin: string, payload: Record<string, unknow
 <body style="background:#171626;color:#f2f2f2;font-family:system-ui,sans-serif;display:grid;place-items:center;height:100vh;margin:0">
   <p>Authentication complete. You can close this window.</p>
   <script>
+    var payload = ${escapeJsString(JSON.stringify(payload))};
     try {
-      if (window.opener) {
-        window.opener.postMessage(${escapeJsString(JSON.stringify(payload))}, ${escapeJsString(origin)});
-      }
+      if (window.opener) window.opener.postMessage(payload, ${escapeJsString(origin)});
+    } catch (e) {}
+    // Steam's sign-in form drops the link to the opener; the channel still reaches QuickCoop.
+    try {
+      var channel = new BroadcastChannel(${escapeJsString(AUTH_POPUP_CHANNEL)});
+      channel.postMessage(payload);
+      channel.close();
     } catch (e) {}
     window.close();
   </script>
