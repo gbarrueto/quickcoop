@@ -1,3 +1,4 @@
+import { clearFriendGames } from '$lib/friend-games-cache';
 import { goto } from '$app/navigation';
 import { sanitizePlayerSpecs } from '$lib/domain/specs';
 import { browser } from '$app/environment';
@@ -176,6 +177,7 @@ class SessionStore {
 			await apiClient.steamDisconnect();
 		} finally {
 			this.setSteamId(null);
+			if (this.user) void clearFriendGames(this.user.id);
 		}
 	}
 

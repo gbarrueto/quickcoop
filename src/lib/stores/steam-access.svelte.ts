@@ -5,8 +5,10 @@ import {
 	type SteamAccessReadResponse,
 	type SteamAccessSummary
 } from '$lib/api-client';
+import { clearFriendGames, saveFriendGames } from '$lib/friend-games-cache';
 import { readSteamSessionWithConnector, type ConnectorSessionFailure } from '$lib/qcoop-connector';
 import { familyStore } from '$lib/stores/family.svelte';
+import { friendsStore } from '$lib/stores/friends.svelte';
 import { libraryStore } from '$lib/stores/library.svelte';
 import { sessionStore } from '$lib/stores/session.svelte';
 
@@ -29,13 +31,19 @@ class SteamAccessStore {
 	error = $state<string | null>(null);
 	/** What the last read found about the Steam family, until the next read. */
 	lastFamilyRead = $state<SteamAccessReadResponse['familyRead'] | null>(null);
+	/** How many friends' games the last read saved in this browser, until the next read. */
+	lastFriendsRead = $state<number | null>(null);
 
 	private loadedFor: string | null = null;
 	/** Bumped to drop answers that a sign-out or a newer load replaced. */
 	private seq = 0;
 
 	constructor() {
-		sessionStore.registerLogoutCleanup(() => this.reset());
+		sessionStore.registerLogoutCleanup(() => {
+			this.reset();
+			// Friends' games stay in this browser only while their reader is signed in.
+			void clearFriendGames();
+		});
 	}
 
 	reset(): void {
@@ -46,6 +54,7 @@ class SteamAccessStore {
 		this.reading = false;
 		this.error = null;
 		this.lastFamilyRead = null;
+		this.lastFriendsRead = null;
 		this.loadedFor = null;
 	}
 
@@ -111,9 +120,26 @@ class SteamAccessStore {
 			this.access = res.access;
 			this.lastFamilyRead = res.familyRead;
 			if (res.familyRead !== 'unavailable') familyStore.applyOwn(res.family);
+			this.lastFriendsRead = await this.saveFriendsRead(res);
 			// The read is saved: the libraries reload behind the confirmation.
 			void libraryStore.loadAll(true);
+			void friendsStore.reloadSteamLibraries();
 		}, 'Could not read your Steam account.');
+	}
+
+	/**
+	 * Keeps the friends' games of a read in this browser; a read without the friend list keeps the
+	 * ones saved before. Null when this browser could not keep them.
+	 */
+	private async saveFriendsRead(res: SteamAccessReadResponse): Promise<number | null> {
+		const userId = sessionStore.user?.id;
+		if (!userId || res.friendLibraries === null) return null;
+		try {
+			await saveFriendGames(userId, res.friendLibraries);
+			return res.friendLibraries.length;
+		} catch {
+			return null;
+		}
 	}
 
 	/** Reads the account with the Steam session QCoop Connector finds in this browser. */
@@ -126,13 +152,16 @@ class SteamAccessStore {
 		return this.read({ sessionKey: session.sessionKey });
 	}
 
-	/** Forgets the saved games and friends; Steam itself is not changed. */
+	/** Forgets the saved games and friends, here and in this browser; Steam itself is not changed. */
 	async remove(): Promise<boolean> {
 		return this.run(async () => {
 			await apiClient.deleteSteamAccess();
 			this.access = null;
 			this.lastFamilyRead = null;
+			this.lastFriendsRead = null;
+			if (sessionStore.user) await clearFriendGames(sessionStore.user.id);
 			await libraryStore.loadAll(true);
+			void friendsStore.reloadSteamLibraries();
 		}, 'Could not remove your saved Steam games.');
 	}
 

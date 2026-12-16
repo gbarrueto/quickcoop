@@ -46,6 +46,17 @@ export type SteamAccessReadResponse = {
 	/** Whether this read could include the Steam family, and whether there is one. */
 	familyRead: 'found' | 'none' | 'unavailable';
 	family: SteamFamilyResponse | null;
+	/**
+	 * Games of friends Steam showed to this access; the server does not keep them. Null when this
+	 * read could not include the friend list.
+	 */
+	friendLibraries: FriendLibraryRead[] | null;
+};
+
+/** One friend's games as Steam showed them to the player's access. */
+export type FriendLibraryRead = {
+	steamId: string;
+	games: Array<{ appId: number; name: string; playtimeMinutes: number }>;
 };
 
 /** A game the player hid from every library of theirs. */

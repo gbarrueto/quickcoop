@@ -1,6 +1,7 @@
 import { Hono, type Context } from 'hono';
 import { z } from 'zod';
 import { getLinkedAccountId } from '../db/external-accounts';
+import { applyVisibilityByAccount } from '../db/game-visibility';
 import { deleteSteamAccess, getSteamAccessSummary, saveSteamAccess } from '../db/steam-access';
 import { deleteSteamFamily, getSteamFamily, saveSyncedSteamFamily } from '../db/steam-family';
 import { fetchSteamProfiles, forgetSteamFriendIds } from '../providers/steam';
@@ -8,6 +9,7 @@ import { upsertSteamExternalAccount } from './steam';
 import {
 	SteamTokenError,
 	apiKeyFromPaste,
+	readFriendLibraries,
 	readOwnSteamAccount,
 	steamIdFromWebToken,
 	webTokenFromPaste,
@@ -109,6 +111,9 @@ steamSync.post('/', async (c) => {
 		}
 		await saveSteamAccess(deps, userId, steamId, read);
 		forgetSteamFriendIds(deps, steamId);
+		const friendLibraries = read.friendSteamIds
+			? await visibleFriendLibraries(c, credential, read.friendSteamIds)
+			: null;
 
 		if (familySync) {
 			await saveSyncedSteamFamily(deps, userId, steamId, familySync);
@@ -124,7 +129,8 @@ steamSync.post('/', async (c) => {
 			linked: !linkedSteamId,
 			access: await getSteamAccessSummary(deps, userId),
 			familyRead: familySync === undefined ? 'unavailable' : familySync ? 'found' : 'none',
-			family: family ? await familyPayload(deps, family, steamId, userId) : null
+			family: family ? await familyPayload(deps, family, steamId, userId) : null,
+			friendLibraries
 		});
 	} catch (err) {
 		if (err instanceof SteamTokenError) return c.json({ error: err.message }, 400);
@@ -133,6 +139,34 @@ steamSync.post('/', async (c) => {
 		return c.json({ error: 'Could not read your Steam account. Try again later.' }, 502);
 	}
 });
+
+/**
+ * The friends' games read with the caller's access, each without what its owner hid or, unless
+ * they show them, games with sexual content. The server does not keep them.
+ */
+async function visibleFriendLibraries(
+	c: Context<ApiEnv>,
+	credential: SteamCredential,
+	friendSteamIds: string[]
+): Promise<
+	Array<{ steamId: string; games: Array<{ appId: number; name: string; playtimeMinutes: number }> }>
+> {
+	const deps = c.var.deps;
+	const read = await readFriendLibraries(deps, credential, friendSteamIds);
+	const visible = await applyVisibilityByAccount(
+		deps,
+		'steam',
+		new Map(
+			read.map((friend) => [
+				friend.steamId,
+				friend.games.map((game) => ({ ...game, name: game.name ?? '' }))
+			])
+		)
+	);
+	return [...visible]
+		.filter(([, games]) => games.length > 0)
+		.map(([steamId, games]) => ({ steamId, games }));
+}
 
 steamSync.delete('/', async (c) => {
 	const userId = c.get('userId');

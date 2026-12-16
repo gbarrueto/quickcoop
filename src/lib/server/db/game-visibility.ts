@@ -115,6 +115,94 @@ export async function applyOwnerVisibility<T extends { name: string }>(
 	return applyGameVisibility(deps, await getGameVisibility(deps, ownerUserId), list);
 }
 
+/**
+ * Applies to each store account's library the visibility of the user it belongs to, or the default
+ * when it belongs to nobody on QuickCoop. Reads the owners and their choices in a few queries.
+ */
+export async function applyVisibilityByAccount<T extends { name: string }>(
+	deps: ServerDeps,
+	provider: 'steam' | 'epic',
+	libraries: Map<string, T[]>
+): Promise<Map<string, T[]>> {
+	const accountIds = [...libraries.keys()];
+	if (accountIds.length === 0) return new Map();
+	await deps.ready();
+	const owners = new Map<string, string>();
+	for (let i = 0; i < accountIds.length; i += QUERY_CHUNK) {
+		const chunk = accountIds.slice(i, i + QUERY_CHUNK);
+		const [main, additional] = await Promise.all([
+			deps.db
+				.select({ accountId: externalAccounts.providerAccountId, userId: externalAccounts.userId })
+				.from(externalAccounts)
+				.where(
+					and(
+						eq(externalAccounts.provider, provider),
+						inArray(externalAccounts.providerAccountId, chunk)
+					)
+				),
+			deps.db
+				.select({
+					accountId: secondaryAccounts.providerAccountId,
+					userId: secondaryAccounts.userId
+				})
+				.from(secondaryAccounts)
+				.where(
+					and(
+						eq(secondaryAccounts.provider, provider),
+						inArray(secondaryAccounts.providerAccountId, chunk)
+					)
+				)
+		]);
+		for (const row of additional) owners.set(row.accountId, row.userId);
+		for (const row of main) owners.set(row.accountId, row.userId);
+	}
+
+	const ownerIds = [...new Set(owners.values())];
+	const visibilities = new Map<string, GameVisibility>();
+	for (let i = 0; i < ownerIds.length; i += QUERY_CHUNK) {
+		const chunk = ownerIds.slice(i, i + QUERY_CHUNK);
+		const [settings, hidden] = await Promise.all([
+			deps.db
+				.select({ id: user.id, showAdult: user.showAdultGames })
+				.from(user)
+				.where(inArray(user.id, chunk)),
+			deps.db
+				.select({ userId: hiddenGames.userId, matchKey: hiddenGames.matchKey })
+				.from(hiddenGames)
+				.where(inArray(hiddenGames.userId, chunk))
+		]);
+		for (const row of settings) {
+			visibilities.set(row.id, { showAdult: row.showAdult, hiddenKeys: new Set() });
+		}
+		for (const row of hidden) visibilities.get(row.userId)?.hiddenKeys.add(row.matchKey);
+	}
+
+	const keyed = new Map(
+		[...libraries].map(([accountId, list]) => [
+			accountId,
+			list.map((game) => ({ game, key: gameMatchKey(game) }))
+		])
+	);
+	const adult = await adultMatchKeys(
+		deps,
+		[...keyed.values()].flatMap((list) => list.map((entry) => entry.key))
+	);
+	const result = new Map<string, T[]>();
+	for (const [accountId, list] of keyed) {
+		const owner = owners.get(accountId);
+		const visibility = (owner && visibilities.get(owner)) || DEFAULT_GAME_VISIBILITY;
+		result.set(
+			accountId,
+			list
+				.filter(
+					({ key }) => !visibility.hiddenKeys.has(key) && (visibility.showAdult || !adult.has(key))
+				)
+				.map(({ game }) => game)
+		);
+	}
+	return result;
+}
+
 export async function listHiddenGames(deps: ServerDeps, userId: string): Promise<HiddenGame[]> {
 	await deps.ready();
 	const rows = await deps.db.select().from(hiddenGames).where(eq(hiddenGames.userId, userId));

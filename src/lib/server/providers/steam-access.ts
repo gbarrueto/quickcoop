@@ -5,6 +5,10 @@ const STEAM_API_BASE = 'https://api.steampowered.com';
 const FETCH_TIMEOUT_MS = 15_000;
 /** `efriendrelationship` of an accepted friend. */
 const STEAM_RELATIONSHIP_FRIEND = 3;
+/** Friend libraries read at the same time, to stay under Steam's request rate. */
+const FRIEND_READ_CONCURRENCY = 8;
+/** Most friend libraries one read asks Steam for. */
+export const MAX_FRIEND_LIBRARIES = 300;
 
 /** Steam refused the credential, or it belongs to another account. Safe to show to the user. */
 export class SteamTokenError extends Error {}
@@ -152,6 +156,16 @@ export async function readOwnSteamAccount(
 				: 'Steam did not share your games. Copy the key again and retry.'
 		);
 	}
+	const games = toAccessGames(list);
+	return { games, friendSteamIds };
+}
+
+/** A friend's games as Steam shows them to the user who gave access. */
+export type FriendLibraryRead = { steamId: string; games: SteamAccessGame[] };
+
+function toAccessGames(
+	list: NonNullable<OwnedGamesResponse['response']>['games']
+): SteamAccessGame[] {
 	const games: SteamAccessGame[] = [];
 	for (const game of list ?? []) {
 		if (!game.appid || game.appid <= 0) continue;
@@ -161,5 +175,37 @@ export async function readOwnSteamAccount(
 			playtimeMinutes: game.playtime_forever ?? 0
 		});
 	}
-	return { games, friendSteamIds };
+	return games;
+}
+
+/**
+ * Reads the games of the first `MAX_FRIEND_LIBRARIES` friends with access the user gave, so a
+ * friend whose games are visible to friends only is read as Steam shows them to that user. A
+ * friend Steam does not show, or whose read fails, is left out.
+ */
+export async function readFriendLibraries(
+	deps: ServerDeps,
+	credential: SteamCredential,
+	friendSteamIds: string[]
+): Promise<FriendLibraryRead[]> {
+	const queue = friendSteamIds.slice(0, MAX_FRIEND_LIBRARIES);
+	const read: FriendLibraryRead[] = [];
+	const worker = async () => {
+		for (let steamId = queue.shift(); steamId; steamId = queue.shift()) {
+			try {
+				const owned = await callSteam<OwnedGamesResponse>(
+					deps,
+					'IPlayerService/GetOwnedGames/v1',
+					credential,
+					{ steamid: steamId, include_appinfo: '1', include_played_free_games: '1' }
+				);
+				const games = toAccessGames(owned?.response?.games);
+				if (games.length > 0) read.push({ steamId, games });
+			} catch {
+				// One friend's failed read leaves out only that friend.
+			}
+		}
+	};
+	await Promise.all(Array.from({ length: FRIEND_READ_CONCURRENCY }, worker));
+	return read;
 }

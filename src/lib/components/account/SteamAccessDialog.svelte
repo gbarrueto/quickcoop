@@ -57,6 +57,8 @@
 				: null
 	);
 
+	let friendsRead = $derived(steamAccessStore.lastFriendsRead);
+
 	async function remove() {
 		await steamAccessStore.remove();
 	}
@@ -83,6 +85,12 @@
 					<strong class="hl-safe">even if your Steam library is private</strong>.
 					{familyNote ?? ''}
 				</p>
+				{#if friendsRead}
+					<p class="text-sm text-muted-foreground">
+						The games of {friendsRead} {friendsRead === 1 ? 'friend' : 'friends'} were saved
+						<strong class="hl-safe">in this browser only</strong>, for matching with them.
+					</p>
+				{/if}
 			</div>
 			<button type="button" onclick={() => (open = false)} class="pill-btn">Done</button>
 		</div>

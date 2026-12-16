@@ -1635,6 +1635,119 @@ describe('Turso/libSQL persistence & Hono API', () => {
 		}
 	});
 
+	it("returns the friends' games read with the viewer's access without what each owner hid, and keeps none of them", async () => {
+		const originalSteamKey = process.env.STEAM_API_KEY;
+		process.env.STEAM_API_KEY = 'test-steam-key';
+		const VIEWER = '76561198000000510';
+		const CHOOSER = '76561198000000520';
+		const STRANGER = '76561198000000530';
+		const CLOSED = '76561198000000540';
+		const token = webToken(VIEWER);
+
+		const viewer = await signUpAndGetCookie('Viewer', 'viewer-friends@example.com');
+		const chooser = await signUpAndGetCookie('Chooser', 'chooser-friends@example.com');
+		await deps.db.insert(externalAccounts).values([
+			{
+				id: 'ext-viewer-friends',
+				userId: viewer.userId,
+				provider: 'steam',
+				providerAccountId: VIEWER,
+				createdAt: Date.now()
+			},
+			{
+				id: 'ext-chooser-friends',
+				userId: chooser.userId,
+				provider: 'steam',
+				providerAccountId: CHOOSER,
+				createdAt: Date.now()
+			}
+		]);
+		await upsertListings(deps, 'steam', [
+			{
+				storeGameId: '9301',
+				title: 'Adult Game',
+				description: null,
+				images: [],
+				requirements: {},
+				tags: [],
+				price: null,
+				kind: 'game',
+				isNsfw: true,
+				providerMeta: { isNsfw: true, contentDescriptorIds: [3] }
+			}
+		]);
+		const hide = await api.request('/api/me/hidden-games', {
+			method: 'POST',
+			headers: { cookie: chooser.cookie, 'content-type': 'application/json' },
+			body: JSON.stringify({ name: 'Secret Game' })
+		});
+		expect(hide.status).toBe(200);
+
+		const libraries: Record<string, Array<{ appid: number; name: string }>> = {
+			[VIEWER]: [{ appid: 620, name: 'Portal 2' }],
+			[CHOOSER]: [
+				{ appid: 620, name: 'Portal 2' },
+				{ appid: 9302, name: 'Secret Game' }
+			],
+			[STRANGER]: [
+				{ appid: 440, name: 'Team Fortress 2' },
+				{ appid: 9301, name: 'Adult Game' }
+			]
+		};
+		fakeFetch = (async (input: string | URL | Request) => {
+			const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+			if (url.includes('GetOwnedGames') && url.includes(`access_token=${token}`)) {
+				const steamId = new URL(url).searchParams.get('steamid') ?? '';
+				const owned = libraries[steamId];
+				// Steam answers an empty response for a library it does not show to this viewer.
+				return Response.json({ response: owned ? { game_count: owned.length, games: owned } : {} });
+			}
+			if (url.includes('IFriendsListService/GetFriendsList')) {
+				return Response.json({
+					response: {
+						friendslist: {
+							friends: [CHOOSER, STRANGER, CLOSED].map((id) => ({
+								ulfriendid: id,
+								efriendrelationship: 3
+							}))
+						}
+					}
+				});
+			}
+			if (url.includes('GetFamilyGroupForUser')) return Response.json({ response: {} });
+			if (url.includes('GetPlayerSummaries')) return Response.json({ response: { players: [] } });
+			throw new Error(`Unexpected fetch in test: ${url}`);
+		}) as typeof fetch;
+
+		try {
+			const res = await api.request('/api/steam/access', {
+				method: 'POST',
+				headers: { cookie: viewer.cookie, 'content-type': 'application/json' },
+				body: JSON.stringify({ sessionKey: token })
+			});
+			expect(res.status).toBe(200);
+			const body = (await res.json()) as {
+				friendLibraries: Array<{ steamId: string; games: Array<{ name: string }> }>;
+			};
+			const byFriend = Object.fromEntries(
+				body.friendLibraries.map((f) => [f.steamId, f.games.map((g) => g.name)])
+			);
+			// What a QuickCoop friend hid, and adult games of someone who never chose, stay out.
+			expect(byFriend).toEqual({ [CHOOSER]: ['Portal 2'], [STRANGER]: ['Team Fortress 2'] });
+
+			const tables = await client.execute(
+				"SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'"
+			);
+			for (const row of tables.rows) {
+				const rows = await client.execute(`SELECT * FROM "${String(row.name)}"`);
+				expect(JSON.stringify(rows.rows)).not.toContain('Team Fortress 2');
+			}
+		} finally {
+			if (originalSteamKey === undefined) delete process.env.STEAM_API_KEY;
+			else process.env.STEAM_API_KEY = originalSteamKey;
+		}
+	});
+
 	it('reads again from Steam a game flagged as adult for its age rating alone, and counts it', async () => {
 		const originalSteamKey = process.env.STEAM_API_KEY;
 		process.env.STEAM_API_KEY = 'test-steam-key';
