@@ -58,7 +58,7 @@
 			{#if sessionStore.steamId}
 				<DisconnectControl storeName="Steam" onDisconnect={() => sessionStore.disconnectSteam()} />
 			{:else}
-				<button type="button" onclick={() => (steamOpen = true)} class="pill-btn">
+				<button type="button" onclick={() => (accessOpen = true)} class="pill-btn">
 					Connect
 				</button>
 			{/if}
@@ -194,6 +194,6 @@
 
 <SteamConnectDialog bind:open={steamOpen} />
 <SteamFamilyDialog bind:open={familyOpen} />
-<SteamAccessDialog bind:open={accessOpen} />
+<SteamAccessDialog bind:open={accessOpen} onSignIn={() => (steamOpen = true)} />
 <EpicConnectDialog bind:open={epicOpen} />
 <ImportGamesDialog bind:open={importOpen} />

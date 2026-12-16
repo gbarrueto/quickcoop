@@ -77,7 +77,7 @@
 				type="button"
 				onclick={readWithConnector}
 				disabled={steamAccessStore.reading}
-				class="h-11 shrink-0 cursor-pointer self-start rounded-full bg-secondary px-5 text-[15px] font-semibold text-background transition-[filter] hover:brightness-110 active:brightness-95 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:brightness-100"
+				class="h-11 shrink-0 cursor-pointer self-center rounded-full bg-secondary px-5 text-[15px] font-semibold text-background transition-[filter] hover:brightness-110 active:brightness-95 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:brightness-100"
 			>
 				{steamAccessStore.reading ? 'Reading from Steam…' : 'Read with QCoop Connector'}
 			</button>
@@ -95,7 +95,7 @@
 				href={CONNECTOR_STORE_URL}
 				target="_blank"
 				rel="noopener noreferrer"
-				class="pill-btn self-start"
+				class="pill-btn self-center"
 			>
 				{connector ? 'Update QCoop Connector' : 'Install QCoop Connector'}
 			</a>

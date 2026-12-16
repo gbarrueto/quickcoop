@@ -49,14 +49,15 @@ class SteamAccessStore {
 		this.loadedFor = null;
 	}
 
-	/** Only signed-in players with Steam can give access. */
+	/** Signed-in players with Steam have a saved read to load. */
 	private ownerKey = $derived(
 		sessionStore.user && sessionStore.steamId
 			? `${sessionStore.user.id}:${sessionStore.steamId}`
 			: null
 	);
 
-	canGiveAccess = $derived(this.ownerKey !== null);
+	/** A signed-in player can give access; without Steam linked, the read links it. */
+	canGiveAccess = $derived(sessionStore.user !== null);
 
 	/**
 	 * Loads the saved read when the signed-in account changes. Call it inside a page's `$effect`;
@@ -87,22 +88,37 @@ class SteamAccessStore {
 		}
 	}
 
+	private async loadProfile(): Promise<void> {
+		const seq = this.seq;
+		try {
+			const { profile } = await apiClient.steamAccess();
+			if (seq === this.seq) this.profile = profile;
+		} catch {
+			// The row falls back to "Connected" without a name.
+		}
+	}
+
 	/** Reads the own games, friends and, with a session key, the Steam family. */
 	async read(credential: SteamAccessCredential): Promise<boolean> {
 		return this.run(async () => {
 			const res = await apiClient.readSteamAccess(credential);
+			if (res.linked) {
+				sessionStore.setSteamId(res.steamId);
+				// The read belongs to the account just linked: followSession must not reload it.
+				this.loadedFor = this.ownerKey;
+				void this.loadProfile();
+			}
 			this.access = res.access;
 			this.lastFamilyRead = res.familyRead;
 			if (res.familyRead !== 'unavailable') familyStore.applyOwn(res.family);
-			await libraryStore.loadAll(true);
+			// The read is saved: the libraries reload behind the confirmation.
+			void libraryStore.loadAll(true);
 		}, 'Could not read your Steam account.');
 	}
 
 	/** Reads the account with the Steam session QCoop Connector finds in this browser. */
 	async readWithConnector(): Promise<boolean> {
-		const steamId = sessionStore.steamId;
-		if (!steamId) return false;
-		const session = await readSteamSessionWithConnector(steamId);
+		const session = await readSteamSessionWithConnector(sessionStore.steamId);
 		if (!session.ok) {
 			this.error = CONNECTOR_FAILURES[session.reason];
 			return false;

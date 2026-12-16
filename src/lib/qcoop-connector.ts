@@ -45,10 +45,12 @@ export type ConnectorSessionResult =
 	| { ok: false; reason: ConnectorSessionFailure };
 
 /**
- * Asks the extension for the Steam session of `steamId` open in this browser, for one read of the
- * account through QuickCoop.
+ * Asks the extension for the Steam session of `steamId` open in this browser, or for whichever
+ * account is signed in when `steamId` is null, for one read of the account through QuickCoop.
  */
-export function readSteamSessionWithConnector(steamId: string): Promise<ConnectorSessionResult> {
+export function readSteamSessionWithConnector(
+	steamId: string | null
+): Promise<ConnectorSessionResult> {
 	if (typeof window === 'undefined') return Promise.resolve({ ok: false, reason: 'failed' });
 	const requestId = crypto.randomUUID();
 	return new Promise((resolve) => {

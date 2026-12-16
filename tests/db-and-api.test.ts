@@ -1469,6 +1469,77 @@ describe('Turso/libSQL persistence & Hono API', () => {
 		}
 	});
 
+	it('links Steam from a session key Steam confirms, never from a Web API key or a key Steam refuses, nor to an account linked elsewhere', async () => {
+		const originalSteamKey = process.env.STEAM_API_KEY;
+		process.env.STEAM_API_KEY = 'test-steam-key';
+		const NEWCOMER = '76561198000000110';
+		const TAKEN = '76561198000000120';
+		const validTokens = new Set([webToken(NEWCOMER), webToken(TAKEN)]);
+
+		const newcomer = await signUpAndGetCookie('Newcomer', 'newcomer@example.com');
+		const holder = await signUpAndGetCookie('Holder', 'holder@example.com');
+		await deps.db.insert(externalAccounts).values({
+			id: 'ext-holder',
+			userId: holder.userId,
+			provider: 'steam',
+			providerAccountId: TAKEN,
+			createdAt: Date.now()
+		});
+
+		const read = (body: Record<string, string>) =>
+			api.request('/api/steam/access', {
+				method: 'POST',
+				headers: { cookie: newcomer.cookie, 'content-type': 'application/json' },
+				body: JSON.stringify(body)
+			});
+		const linkedSteamId = async () => {
+			const me = await api.request('/api/me', { headers: { cookie: newcomer.cookie } });
+			return ((await me.json()) as { accounts: { steamId: string | null } }).accounts.steamId;
+		};
+
+		try {
+			// A Web API key does not say whose it is: refused before Steam is asked.
+			expect((await read({ apiKey: 'A'.repeat(32) })).status).toBe(409);
+
+			fakeFetch = (async (input: string | URL | Request) => {
+				const url =
+					typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+				const token = new URL(url).searchParams.get('access_token') ?? '';
+				// A public library answers even a forged key; the friend list does not.
+				if (url.includes('GetOwnedGames')) {
+					return Response.json({ response: { game_count: 1, games: [{ appid: 570 }] } });
+				}
+				if (url.includes('IFriendsListService/GetFriendsList')) {
+					if (!validTokens.has(token)) return new Response('', { status: 401 });
+					return Response.json({ response: { friendslist: { friends: [] } } });
+				}
+				if (url.includes('GetFamilyGroupForUser')) {
+					return Response.json({ response: {} });
+				}
+				throw new Error(`Unexpected fetch in test: ${url}`);
+			}) as typeof fetch;
+
+			const forged = webToken(NEWCOMER).replace('signature-checked-by-steam', 'forged');
+			expect((await read({ sessionKey: forged })).status).toBe(400);
+			expect(await linkedSteamId()).toBeNull();
+
+			expect((await read({ sessionKey: webToken(TAKEN) })).status).toBe(409);
+			expect(await linkedSteamId()).toBeNull();
+
+			const res = await read({ sessionKey: webToken(NEWCOMER) });
+			expect(res.status).toBe(200);
+			expect(await res.json()).toMatchObject({
+				steamId: NEWCOMER,
+				linked: true,
+				access: { gameCount: 1 }
+			});
+			expect(await linkedSteamId()).toBe(NEWCOMER);
+		} finally {
+			if (originalSteamKey === undefined) delete process.env.STEAM_API_KEY;
+			else process.env.STEAM_API_KEY = originalSteamKey;
+		}
+	});
+
 	it('serves saved games and friends when Steam keeps them private, and refuses a key that cannot see the library', async () => {
 		const originalSteamKey = process.env.STEAM_API_KEY;
 		process.env.STEAM_API_KEY = 'test-steam-key';

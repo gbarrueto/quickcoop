@@ -39,6 +39,9 @@ export type SteamAccessSummary = {
 export type SteamAccessCredential = { sessionKey: string } | { apiKey: string };
 
 export type SteamAccessReadResponse = {
+	/** The Steam account read; linked to the player by this read when `linked`. */
+	steamId: string;
+	linked: boolean;
 	access: SteamAccessSummary;
 	/** Whether this read could include the Steam family, and whether there is one. */
 	familyRead: 'found' | 'none' | 'unavailable';

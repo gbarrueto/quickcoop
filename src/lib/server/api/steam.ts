@@ -53,7 +53,8 @@ function toBasicSteamCard(game: SteamOwnedGame): GameCard {
 	};
 }
 
-async function upsertSteamExternalAccount(
+/** Links `steamId` as the user's Steam account, unless another QuickCoop account already has it. */
+export async function upsertSteamExternalAccount(
 	deps: ServerDeps,
 	userId: string,
 	steamId: string

@@ -4,6 +4,7 @@ import { getLinkedAccountId } from '../db/external-accounts';
 import { deleteSteamAccess, getSteamAccessSummary, saveSteamAccess } from '../db/steam-access';
 import { deleteSteamFamily, getSteamFamily, saveSyncedSteamFamily } from '../db/steam-family';
 import { fetchSteamProfiles, forgetSteamFriendIds } from '../providers/steam';
+import { upsertSteamExternalAccount } from './steam';
 import {
 	SteamTokenError,
 	apiKeyFromPaste,
@@ -20,6 +21,8 @@ export const steamSync = new Hono<ApiEnv>();
 
 const SIGN_IN_REQUIRED = 'Sign in to give QuickCoop access to your Steam account.';
 const STEAM_REQUIRED = 'Connect your Steam account first.';
+const KEY_NEEDS_STEAM =
+	'A Web API key does not say which Steam account is yours. Connect Steam first, or use QCoop Connector or your session key.';
 const OTHER_ACCOUNT = 'That key is from another Steam account. Use the one linked to QuickCoop.';
 
 async function requireSteamUser(
@@ -53,33 +56,41 @@ const readSchema = z.union([
 /**
  * Reads the caller's own games and friend list with access they paste: the value of their
  * `steamLoginSecure` cookie, or a Steam Web API key of theirs. A session key also reads their
- * Steam family. The credential is used for these requests only.
+ * Steam family, and links its Steam account when the caller has none linked. The credential is
+ * used for these requests only.
  */
 steamSync.post('/', async (c) => {
 	const deps = c.var.deps;
-	const caller = await requireSteamUser(c);
-	if (caller instanceof Response) return caller;
+	const userId = c.get('userId');
+	if (!userId) return c.json({ error: SIGN_IN_REQUIRED }, 401);
+	const linkedSteamId = await getLinkedAccountId(deps, userId, 'steam');
 	const parsed = readSchema.safeParse(await c.req.json().catch(() => null));
 	if (!parsed.success) return c.json({ error: 'Paste your Steam key to continue.' }, 400);
 
 	let credential: SteamCredential;
+	let steamId: string;
 	if ('sessionKey' in parsed.data) {
 		const token = webTokenFromPaste(parsed.data.sessionKey);
 		const tokenSteamId = token ? steamIdFromWebToken(token) : null;
 		if (!token || !tokenSteamId) {
 			return c.json({ error: 'That is not the steamLoginSecure value. Copy it again.' }, 400);
 		}
-		if (tokenSteamId !== caller.steamId) return c.json({ error: OTHER_ACCOUNT }, 403);
+		if (linkedSteamId && tokenSteamId !== linkedSteamId) {
+			return c.json({ error: OTHER_ACCOUNT }, 403);
+		}
 		credential = { kind: 'token', token };
+		steamId = tokenSteamId;
 	} else {
+		if (!linkedSteamId) return c.json({ error: KEY_NEEDS_STEAM }, 409);
 		const key = apiKeyFromPaste(parsed.data.apiKey);
 		if (!key) return c.json({ error: 'That is not a Steam Web API key. Copy it again.' }, 400);
 		credential = { kind: 'key', key };
+		steamId = linkedSteamId;
 	}
 
 	try {
 		const [read, familySync] = await Promise.all([
-			readOwnSteamAccount(deps, credential, caller.steamId),
+			readOwnSteamAccount(deps, credential, steamId),
 			credential.kind === 'token'
 				? fetchSteamFamilyWithToken(deps, credential.token).catch((err: unknown) => {
 						if (err instanceof SteamTokenError) throw err;
@@ -87,22 +98,33 @@ steamSync.post('/', async (c) => {
 					})
 				: Promise.resolve(undefined)
 		]);
-		await saveSteamAccess(deps, caller.userId, caller.steamId, read);
-		forgetSteamFriendIds(deps, caller.steamId);
+		if (!linkedSteamId) {
+			// GetFriendsList answers only to a valid session of its owner, so its answer proves
+			// the key belongs to that account; GetOwnedGames may answer a public library anyway.
+			if (read.friendSteamIds === null) {
+				return c.json({ error: 'Steam could not confirm this key is yours. Try again.' }, 400);
+			}
+			const linked = await upsertSteamExternalAccount(deps, userId, steamId);
+			if (!linked.ok) return c.json({ error: linked.error }, 409);
+		}
+		await saveSteamAccess(deps, userId, steamId, read);
+		forgetSteamFriendIds(deps, steamId);
 
 		if (familySync) {
-			await saveSyncedSteamFamily(deps, caller.userId, caller.steamId, familySync);
+			await saveSyncedSteamFamily(deps, userId, steamId, familySync);
 		} else if (familySync === null) {
 			// Steam says the caller left their family; a family set up by hand stays.
-			const current = await getSteamFamily(deps, caller.userId);
-			if (current?.source === 'steam_sync') await deleteSteamFamily(deps, caller.userId);
+			const current = await getSteamFamily(deps, userId);
+			if (current?.source === 'steam_sync') await deleteSteamFamily(deps, userId);
 		}
-		const family = await getSteamFamily(deps, caller.userId);
+		const family = await getSteamFamily(deps, userId);
 
 		return c.json({
-			access: await getSteamAccessSummary(deps, caller.userId),
+			steamId,
+			linked: !linkedSteamId,
+			access: await getSteamAccessSummary(deps, userId),
 			familyRead: familySync === undefined ? 'unavailable' : familySync ? 'found' : 'none',
-			family: family ? await familyPayload(deps, family, caller.steamId) : null
+			family: family ? await familyPayload(deps, family, steamId) : null
 		});
 	} catch (err) {
 		if (err instanceof SteamTokenError) return c.json({ error: err.message }, 400);

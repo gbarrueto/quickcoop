@@ -37,18 +37,24 @@ function relayEpicCode(code) {
 }
 
 /**
- * La cookie steamLoginSecure de la tienda de Steam, solo si es de `expectedSteamId`. QuickCoop la
- * usa en una sola petición para leer la cuenta desde Steam.
+ * La cookie steamLoginSecure de la tienda de Steam, solo si es de `expectedSteamId`, o de la cuenta
+ * que tenga sesión cuando es `null`. QuickCoop la usa en una sola petición para leer la cuenta
+ * desde Steam.
  */
 async function readSteamSession(expectedSteamId) {
-	if (typeof expectedSteamId !== 'string' || !/^\d{17}$/.test(expectedSteamId)) {
+	if (
+		expectedSteamId !== null &&
+		(typeof expectedSteamId !== 'string' || !/^\d{17}$/.test(expectedSteamId))
+	) {
 		return { ok: false, reason: 'failed' };
 	}
 	const cookie = await chrome.cookies.get({ url: STEAM_STORE, name: 'steamLoginSecure' });
 	if (!cookie?.value) return { ok: false, reason: 'signed-out' };
 	// El valor es `<steamid>||<token>`, codificado para URL.
 	const steamId = decodeURIComponent(cookie.value).split('||')[0];
-	if (steamId !== expectedSteamId) return { ok: false, reason: 'other-account' };
+	if (expectedSteamId !== null && steamId !== expectedSteamId) {
+		return { ok: false, reason: 'other-account' };
+	}
 	return { ok: true, sessionKey: cookie.value };
 }
 

@@ -29,7 +29,7 @@
 
 		if (data?.type === 'qcoop-steam-session-read' && typeof data.requestId === 'string') {
 			chrome.runtime.sendMessage(
-				{ type: 'steam-session-read', steamId: data.steamId },
+				{ type: 'steam-session-read', steamId: data.steamId ?? null },
 				(result) => {
 					window.postMessage(
 						{

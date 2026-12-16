@@ -19,6 +19,12 @@
 		onClose?.();
 	}
 
+	/**
+	 * Whether the press began on the backdrop. A press that begins inside the dialog, such as
+	 * selecting text, does not close it when released outside.
+	 */
+	let pressedOutside = false;
+
 	function handleKeydown(event: KeyboardEvent) {
 		if (open && event.key === 'Escape') {
 			close();
@@ -32,8 +38,12 @@
 	<div
 		class="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4 backdrop-blur-xs"
 		role="presentation"
+		onpointerdown={(e) => {
+			pressedOutside = e.target === e.currentTarget;
+		}}
 		onclick={(e) => {
-			if (e.target === e.currentTarget) close();
+			if (pressedOutside && e.target === e.currentTarget) close();
+			pressedOutside = false;
 		}}
 	>
 		<div

@@ -1,19 +1,32 @@
 <script lang="ts">
+	import { CircleCheckBig } from '@lucide/svelte';
 	import Modal from '$lib/components/Modal.svelte';
+	import { sessionStore } from '$lib/stores/session.svelte';
 	import { steamAccessStore } from '$lib/stores/steam-access.svelte';
 	import SteamAccessForm from './SteamAccessForm.svelte';
 
-	let { open = $bindable(false) }: { open: boolean } = $props();
+	let {
+		open = $bindable(false),
+		onSignIn
+	}: {
+		open: boolean;
+		/** Offered while Steam is not linked: connect it by signing in through Steam instead. */
+		onSignIn?: () => void;
+	} = $props();
 
-	/** Set after a read in this dialog, to confirm what Steam returned. */
-	let justRead = $state(false);
+	/** Whether Steam was linked when the dialog opened, so the read that links it says so. */
+	let linkedBefore = $state(false);
+	/** After a read in this dialog, the dialog shows what Steam returned. */
+	let done = $state(false);
 
 	$effect(() => {
 		if (!open) return;
-		justRead = false;
+		linkedBefore = sessionStore.steamId !== null;
+		done = false;
 		steamAccessStore.error = null;
 	});
 
+	let linked = $derived(sessionStore.steamId !== null);
 	let access = $derived(steamAccessStore.access);
 	let readOn = $derived(
 		access
@@ -45,43 +58,74 @@
 	);
 
 	async function remove() {
-		if (await steamAccessStore.remove()) justRead = false;
+		await steamAccessStore.remove();
+	}
+
+	function signInInstead() {
+		open = false;
+		onSignIn?.();
 	}
 </script>
 
 <Modal bind:open maxWidthClass="max-w-md">
-	<div class="flex flex-col gap-6 p-5 sm:p-6">
-		<div class="flex flex-col gap-3 pr-8">
-			<h2 class="text-lg font-semibold">Steam access</h2>
-			<p class="text-sm text-muted-foreground">
-				QuickCoop reads your games and friend list with your own access to Steam. Your games then
-				count for you and your friends
-				<strong class="hl">even if your Steam library is private</strong>, and you can import your
-				Steam family.
-			</p>
+	{#if done && access}
+		<div role="status" class="flex flex-col items-center gap-4 p-6 text-center sm:p-8">
+			<CircleCheckBig class="h-10 w-10 text-primary" />
+			<div class="flex flex-col gap-2">
+				<h2 class="text-lg font-semibold">
+					{linkedBefore ? 'Steam account read' : 'Steam connected'}
+				</h2>
+				<p class="text-sm text-muted-foreground">
+					{#if !linkedBefore && steamAccessStore.profile}
+						{steamAccessStore.profile.name} is now your Steam account on QuickCoop.
+					{/if}
+					QuickCoop saved <strong class="hl">{counts}</strong>, so they count
+					<strong class="hl-safe">even if your Steam library is private</strong>.
+					{familyNote ?? ''}
+				</p>
+			</div>
+			<button type="button" onclick={() => (open = false)} class="pill-btn">Done</button>
 		</div>
+	{:else}
+		<div class="flex flex-col gap-6 p-5 sm:p-6">
+			<div class="flex flex-col gap-3 pr-8">
+				<h2 class="text-lg font-semibold">{linked ? 'Steam access' : 'Connect Steam'}</h2>
+				<p class="text-sm text-muted-foreground">
+					QuickCoop reads your games, friend list and Steam family with your own access to Steam.
+					Your games then count for you and your friends
+					<strong class="hl">even if your Steam library is private</strong>.
+				</p>
+				{#if access}
+					<p class="text-sm text-muted-foreground">
+						Last read on {readOn}: {counts}. Read again to bring new games.
+					</p>
+				{/if}
+			</div>
 
-		{#if justRead && access}
-			<p role="status" class="text-sm">
-				Read {counts} from Steam.{familyNote ? ` ${familyNote}` : ''}
-			</p>
-		{:else if access}
-			<p class="text-sm text-muted-foreground">
-				Last read on {readOn}: {counts}. Read again to bring new games.
-			</p>
-		{/if}
+			<SteamAccessForm onRead={() => (done = true)} withApiKey={linked} />
 
-		<SteamAccessForm onRead={() => (justRead = true)} />
+			{#if !linked && onSignIn}
+				<div class="flex flex-col gap-2 border-t border-border/60 pt-5">
+					<p class="text-sm text-muted-foreground">
+						Or connect Steam without giving access. QuickCoop then sees only what your Steam
+						privacy settings make public.
+					</p>
+					<button type="button" onclick={signInInstead} class="pill-btn is-sm self-start">
+						Sign in through Steam
+					</button>
+				</div>
+			{/if}
 
-		{#if access}
-			<button
-				type="button"
-				onclick={remove}
-				disabled={steamAccessStore.reading}
-				class="pill-btn is-danger is-ghost self-start"
-			>
-				Forget saved games and friends
-			</button>
-		{/if}
-	</div>
+			{#if access}
+				<button
+					type="button"
+					onclick={remove}
+					disabled={steamAccessStore.reading}
+					class="pill-btn is-danger is-ghost self-start"
+				>
+					Forget saved games and friends
+				</button>
+			{/if}
+		</div>
+	{/if}
 </Modal>

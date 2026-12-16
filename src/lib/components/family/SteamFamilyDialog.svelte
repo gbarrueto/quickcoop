@@ -1,23 +1,22 @@
 <script lang="ts">
-	import { ArrowLeft, Download, Plus, Search } from '@lucide/svelte';
+	import { Download, Plus, Search } from '@lucide/svelte';
 	import Avatar from '$lib/components/Avatar.svelte';
 	import Modal from '$lib/components/Modal.svelte';
 	import SearchField from '$lib/components/SearchField.svelte';
 	import type { SteamProfile } from '$lib/api-client';
-	import SteamAccessForm from '$lib/components/account/SteamAccessForm.svelte';
+	import SteamAccessDialog from '$lib/components/account/SteamAccessDialog.svelte';
 	import { getInitials } from '$lib/domain/friends';
 	import { familyStore } from '$lib/stores/family.svelte';
 	import { friendsStore } from '$lib/stores/friends.svelte';
 	import { sessionStore } from '$lib/stores/session.svelte';
-	import { steamAccessStore } from '$lib/stores/steam-access.svelte';
 
 	let { open = $bindable(false) }: { open: boolean } = $props();
 
 	/** Steam Families hold six accounts. */
 	const MAX_MEMBERS = 6;
 
-	/** The family, or the import from Steam. */
-	let view = $state<'family' | 'import'>('family');
+	/** Reading the family from Steam is the same read as Steam access, in its own dialog. */
+	let accessOpen = $state(false);
 	let others = $state<SteamProfile[]>([]);
 	let query = $state('');
 	let looking = $state(false);
@@ -28,7 +27,6 @@
 	// Start from the saved family each time the dialog opens.
 	$effect(() => {
 		if (!open) return;
-		view = 'family';
 		resetMembers();
 		query = '';
 		notice = null;
@@ -110,19 +108,9 @@
 		if (await familyStore.remove()) open = false;
 	}
 
-	/** Back to the family as Steam just listed it. */
-	function afterRead() {
-		editingByHand = false;
-		resetMembers();
-		notice =
-			steamAccessStore.lastFamilyRead === 'none' ? 'Steam lists you in no Steam family.' : null;
-		view = 'family';
-	}
-
 	function openImport() {
-		familyStore.error = null;
-		steamAccessStore.error = null;
-		view = 'import';
+		open = false;
+		accessOpen = true;
 	}
 </script>
 
@@ -155,7 +143,6 @@
 {/snippet}
 
 <Modal bind:open maxWidthClass="max-w-md">
-	{#if view === 'family'}
 		<div class="flex flex-col gap-5 p-5 sm:p-6">
 			<div class="flex flex-col gap-3 pr-8">
 				<div class="flex flex-wrap items-center justify-between gap-3">
@@ -286,26 +273,6 @@
 				{/if}
 			</div>
 		</div>
-	{:else}
-		<div class="flex flex-col gap-6 p-5 sm:p-6">
-			<div class="flex flex-col gap-3 pr-8">
-				<button
-					type="button"
-					onclick={() => (view = 'family')}
-					class="pill-btn is-sm is-ghost gap-1.5 self-start"
-				>
-					<ArrowLeft class="h-3.5 w-3.5" />
-					Back
-				</button>
-				<h2 class="text-lg font-semibold">Import from Steam</h2>
-				<p class="text-sm text-muted-foreground">
-					Steam lists every member and shared game, private profiles included. The same read
-					<strong class="hl">saves your own games and friends</strong>, so they count even if your
-					Steam library is private.
-				</p>
-			</div>
-
-			<SteamAccessForm onRead={afterRead} withApiKey={false} />
-		</div>
-	{/if}
 </Modal>
+
+<SteamAccessDialog bind:open={accessOpen} />
