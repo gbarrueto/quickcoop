@@ -3,8 +3,7 @@ import type { SharedFamilyApp, SteamFamilySync } from '../db/steam-family';
 
 /**
  * Reads a Steam family with a web token the user pasted. Steam only serves family data to the
- * family's own members, so the token is the user's: it is used for these two requests and never
- * stored, logged or put in an error message.
+ * family's own members.
  */
 
 const FAMILY_API = 'https://api.steampowered.com/IFamilyGroupsService';

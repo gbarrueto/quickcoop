@@ -129,8 +129,7 @@ async function handleEpicSync(c: Context<ApiEnv>) {
 		);
 		const userId = c.get('userId');
 
-		// Phase 1A (authenticated): fetch Epic data and immediately revoke the transient token
-		// BEFORE performing any database writes so the live token window stays minimal.
+		// Every read that needs the token happens here, before the revoke and any database write.
 		let libraryResult: Awaited<ReturnType<typeof fetchEpicLibraryRecords>>;
 		let friendsResult: { ok: true; friends: EpicFriend[] } | { ok: false; friends: EpicFriend[] };
 		let prefetchedBulk: Awaited<ReturnType<typeof fetchEpicCatalogBulkForSync>>;
@@ -159,11 +158,9 @@ async function handleEpicSync(c: Context<ApiEnv>) {
 				libraryResult.records
 			);
 		} finally {
-			// Actively kill the transient Epic session token before any DB persistence
 			await revokeEpicAccessToken(deps, tokens.access_token);
 		}
 
-		// Phase 1B (zero live token): persist all basic listings + user/guest snapshot
 		const { storeGameIds, listingIds, gamesCount } = await persistEpicBasicListings(
 			deps,
 			libraryResult.records,
@@ -443,7 +440,6 @@ epic.get('/friends', async (c) => {
 	}
 });
 
-// Returns synced Epic library for a friend who also has a QCoop account (mutual friendship required)
 epic.get('/friend-library/:userId', async (c) => {
 	const deps = c.var.deps;
 	const friendUserId = c.req.param('userId')?.trim();

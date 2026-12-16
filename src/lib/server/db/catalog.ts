@@ -114,8 +114,7 @@ export async function getCachedListings(
 
 /**
  * Upserts canonical `games` and store-specific `game_listings` without creating
- * orphan `games` rows on re-enrichment. Uses batched libSQL writes so importing
- * dozens of games over remote Turso HTTP takes ~1-2 roundtrips instead of N*3.
+ * orphan `games` rows on re-enrichment, in batched libSQL writes.
  */
 export async function upsertListings(
 	deps: ServerDeps,
@@ -616,8 +615,7 @@ export async function getCatalogCurationReport(
 }
 
 /**
- * Last-resort curation patch — lets an offline curation script (like curate_epic_offers.py)
- * fill missing tags, price, images, rating or description on existing listings.
+ * Curation patch: fills missing tags, price, images, rating or description on existing listings.
  */
 export async function patchListingCuration(
 	deps: ServerDeps,

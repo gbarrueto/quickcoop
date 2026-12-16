@@ -7,6 +7,7 @@ import {
 	EPIC_GUEST_MIGRATE_MAX_AGE_MS,
 	EPIC_SESSION_COOKIE,
 	STEAM_PROOF_COOKIE,
+	STEAM_PROOF_LINK_MAX_AGE_SECONDS,
 	readGuestEpicSnapshot,
 	verifySteamProof,
 	type ApiEnv
@@ -61,7 +62,9 @@ me.get('/', async (c) => {
 	const linkedSteamId = accounts.steamId;
 	const linkedEpicId = accounts.epicAccountId;
 
-	const proofSteamId = verifySteamProof(getCookie(c, STEAM_PROOF_COOKIE));
+	const proofSteamId = verifySteamProof(getCookie(c, STEAM_PROOF_COOKIE), {
+		maxAgeSeconds: STEAM_PROOF_LINK_MAX_AGE_SECONDS
+	});
 	const guestEpic = await readGuestEpicSnapshot(deps, getCookie(c, EPIC_SESSION_COOKIE));
 
 	if (!currentUser && guestEpic) {

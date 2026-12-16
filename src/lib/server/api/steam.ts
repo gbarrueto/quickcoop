@@ -1,5 +1,5 @@
 import type { ServerDeps } from '../deps';
-import { Hono, type Context } from 'hono';
+import { Hono } from 'hono';
 import { getCookie, setCookie, deleteCookie } from 'hono/cookie';
 import { and, eq } from 'drizzle-orm';
 import type { GameCard } from '$lib/types';
@@ -18,6 +18,7 @@ import {
 } from '../providers/steam';
 import {
 	STEAM_PROOF_COOKIE,
+	STEAM_PROOF_LINK_MAX_AGE_SECONDS,
 	STEAM_PROOF_TTL_SECONDS,
 	findQcoopUsersByAccount,
 	finishSteamSignIn,
@@ -30,8 +31,13 @@ import {
 	verifySteamProof,
 	type ApiEnv
 } from './shared';
+import { canSeeSteamLibrary, viewerSteamIds } from './steam-access';
 
 const STEAM_LIBRARY_MAX_NEW = 30;
+
+const CONNECT_STEAM_FIRST = 'Connect your Steam account again to load Steam libraries.';
+const NOT_YOUR_FRIEND =
+	'You can only see the Steam games of your own accounts and of your Steam friends.';
 
 function toBasicSteamCard(game: SteamOwnedGame): GameCard {
 	return {
@@ -58,20 +64,6 @@ async function upsertSteamExternalAccount(
 		if (err instanceof DuplicateAccountLinkError) return { ok: false, error: err.message };
 		throw err;
 	}
-}
-
-async function callerOwnsSteamId(c: Context<ApiEnv>, steamId: string): Promise<boolean> {
-	const deps = c.var.deps;
-	if (verifySteamProof(getCookie(c, STEAM_PROOF_COOKIE)) === steamId) return true;
-	const userId = c.get('userId');
-	if (!userId) return false;
-	await deps.ready();
-	const linked = await deps.db
-		.select({ id: externalAccounts.providerAccountId })
-		.from(externalAccounts)
-		.where(and(eq(externalAccounts.userId, userId), eq(externalAccounts.provider, 'steam')))
-		.get();
-	return linked?.id === steamId;
 }
 
 export const steam = new Hono<ApiEnv>();
@@ -139,7 +131,9 @@ steam.post('/link', async (c) => {
 		return c.json({ error: 'Invalid steamId' }, 400);
 	}
 
-	const proofSteamId = verifySteamProof(getCookie(c, STEAM_PROOF_COOKIE));
+	const proofSteamId = verifySteamProof(getCookie(c, STEAM_PROOF_COOKIE), {
+		maxAgeSeconds: STEAM_PROOF_LINK_MAX_AGE_SECONDS
+	});
 	if (!proofSteamId || proofSteamId !== steamId) {
 		return c.json({ error: 'Steam ownership verification required' }, 403);
 	}
@@ -192,6 +186,13 @@ steam.get('/library', async (c) => {
 	const deps = c.var.deps;
 	const steamId = c.req.query('steamId')?.trim();
 	if (!steamId) return c.json({ error: 'steamId is required' }, 400);
+	if (!(await canSeeSteamLibrary(c, steamId))) {
+		const signedIn = (await viewerSteamIds(c)).length > 0;
+		return c.json(
+			{ error: signedIn ? NOT_YOUR_FRIEND : CONNECT_STEAM_FIRST },
+			signedIn ? 403 : 401
+		);
+	}
 
 	const includeNsfw = c.req.query('includeNsfw') === 'true';
 	const enrich = c.req.query('enrich') !== 'false';
@@ -264,16 +265,21 @@ steam.get('/friends', async (c) => {
 	const steamId = c.req.query('steamId')?.trim();
 	if (!steamId) return c.json({ error: 'steamId is required' }, 400);
 
+	const viewer = await viewerSteamIds(c);
+	if (!viewer.includes(steamId)) {
+		return c.json(
+			{ error: viewer.length > 0 ? NOT_YOUR_FRIEND : CONNECT_STEAM_FIRST },
+			viewer.length > 0 ? 403 : 401
+		);
+	}
+
 	try {
 		const result = await fetchSteamFriends(deps, steamId);
-		// Only the owner of this Steam account learns which friends are on QuickCoop.
-		const qcoopBySteamId = (await callerOwnsSteamId(c, steamId))
-			? await findQcoopUsersByAccount(
-					deps,
-					'steam',
-					result.friends.map((f) => f.steamId)
-				)
-			: new Map<string, { userId: string; username: string }>();
+		const qcoopBySteamId = await findQcoopUsersByAccount(
+			deps,
+			'steam',
+			result.friends.map((f) => f.steamId)
+		);
 		return c.json({
 			...result,
 			friends: result.friends.map((f) => ({

@@ -49,7 +49,7 @@ export type SecondAccount = {
 	displayName: string | null;
 	/** When its games were last read (epoch ms). */
 	lastSyncedAt: number;
-	/** Games kept for an Epic account; Steam accounts are read on every load. */
+	/** Games kept for an Epic account. */
 	gamesCount: number | null;
 };
 

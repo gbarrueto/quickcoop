@@ -21,10 +21,7 @@ const PUBLIC_API_PREFIXES = [
 	'/api/admin/'
 ];
 
-/**
- * Builds the app's HTTP API on the given dependencies. Production builds one from the environment
- * (`createEnvServerDeps`); tests build their own on an in-memory database and a fake `fetch`.
- */
+/** Builds the app's HTTP API on the given dependencies. */
 export function createApi(deps: ServerDeps) {
 	const api = new Hono<ApiEnv>().basePath('/api');
 
@@ -39,9 +36,7 @@ export function createApi(deps: ServerDeps) {
 		c.set('user', null);
 
 		const cookieHeader = c.req.header('cookie') ?? '';
-		const isPublic =
-			PUBLIC_API_PREFIXES.some((prefix) => c.req.path.startsWith(prefix)) ||
-			(c.req.path === '/api/steam/library' && c.req.query('enrich') === 'false');
+		const isPublic = PUBLIC_API_PREFIXES.some((prefix) => c.req.path.startsWith(prefix));
 
 		if (!isPublic && cookieHeader.includes('better-auth.session_token')) {
 			try {

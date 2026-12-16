@@ -47,10 +47,9 @@ function extractBasicImages(
 }
 
 /**
- * Post-revocation persistence step: writes ALL owned catalogItemIds into
- * `game_listings` (using already-fetched `bulkItems` so no live user token is
- * needed during DB writes). Items whose bulk chunk failed are marked
- * `bulkResolved: false` so a subsequent re-sync retries them.
+ * Writes every owned catalogItemId into `game_listings` from the already-fetched
+ * `bulkItems`. Items whose bulk chunk failed are marked `bulkResolved: false`
+ * so a later sync retries them.
  */
 export async function persistEpicBasicListings(
 	deps: ServerDeps,
@@ -145,7 +144,7 @@ export async function persistEpicBasicListings(
 }
 
 // ---------------------------------------------------------------------------
-// Phase 2 (Zero-Token Public Enrichment): Store-Content + IGDB/ITAD
+// Public enrichment: store-content and IGDB/ITAD
 // ---------------------------------------------------------------------------
 
 export function isEpicDlc(listing: {
@@ -191,7 +190,7 @@ function toEpicGameCard(source: GameCardListingSource, dlcs: GameDlc[]): GameCar
 }
 
 /**
- * Phase 2 (zero user token): loads Epic GameCards from the synced storeGameIds,
+ * Loads Epic GameCards from the synced storeGameIds,
  * enriching up to `maxEnrich` unenriched base games using public Epic
  * `store-content` + optional IGDB/ITAD adapters.
  */

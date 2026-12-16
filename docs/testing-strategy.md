@@ -6,7 +6,7 @@ QuickCoop v2 keeps its test suite small, fast, and focused on real regressions r
 
 Tests live in `tests/` and run with Vitest (`pnpm test`):
 
-- **Public seams over internals:** Tests target pure domain entrypoints (`src/lib/domain/`), encryption invariants (`src/lib/server/crypto.ts`), and real persistence/HTTP contracts (`src/lib/server/db/` + `api.request(...)` against an isolated `:memory:` libSQL database).
+- **Public seams over internals:** Tests target pure domain entrypoints (`src/lib/domain/`) and real persistence/HTTP contracts (`src/lib/server/db/` + `api.request(...)` against an isolated `:memory:` libSQL database).
 - **Bug-first rule:** Every test must name a concrete regression or business-logic failure it prevents. Tautologies, duplicated paths, static-constant assertions, and over-mocked tests are deleted rather than rewritten.
 - **Static checks carry their weight:** Type safety (`pnpm check`) and linting (`pnpm lint`) handle structural correctness so unit tests stay focused on behavior.
 

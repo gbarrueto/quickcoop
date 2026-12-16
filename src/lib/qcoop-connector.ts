@@ -70,7 +70,7 @@ export function detectConnector(timeoutMs = DETECT_TIMEOUT_MS): Promise<Connecto
 
 /**
  * Asks the extension to read the Steam family of `steamId` with the Steam session open in this
- * browser. No Steam cookie or token reaches this page: only the family's members and games.
+ * browser.
  */
 export function readSteamFamilyWithConnector(steamId: string): Promise<ConnectorReadResult> {
 	if (typeof window === 'undefined') return Promise.resolve({ ok: false, reason: 'failed' });

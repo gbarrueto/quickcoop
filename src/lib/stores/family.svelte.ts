@@ -25,8 +25,8 @@ const OWN_FAMILY_ID = 'self';
 /** A member's Steam library: the games, or null when Steam keeps it private. */
 type MemberLibrary = GameCard[] | null;
 
-/** A friend's family: its members and, when read from Steam, its shared library. */
-type FriendFamily = { memberSteamIds: string[]; apps?: SharedFamilyApp[] };
+/** A friend's family: its members and its shared library, both as the server sends them. */
+type FriendFamily = { memberSteamIds: string[]; apps: SharedFamilyApp[] };
 
 /** What to tell the player when QCoop Connector cannot read their family. */
 const CONNECTOR_FAILURES: Record<ConnectorFailure, string> = {
@@ -38,8 +38,7 @@ const CONNECTOR_FAILURES: Record<ConnectorFailure, string> = {
 };
 
 /**
- * The player's Steam family (set up by hand, signed-in players only) and the families of the
- * friends in the party, with the Steam libraries of their members.
+ * The player's Steam family and the families of the friends in the party.
  */
 class FamilyStore {
 	/** The player's own family as saved, or null when there is none. */
@@ -113,17 +112,7 @@ class FamilyStore {
 				const family = userId ? this.friendFamilies[userId] : null;
 				if (!userId || !family || seen.has(userId)) continue;
 				seen.add(userId);
-				families.push(
-					family.apps
-						? steamFamilyFromApps(`user:${userId}`, family.memberSteamIds, family.apps)
-						: buildSteamFamily(
-								`user:${userId}`,
-								family.memberSteamIds.map((steamId) => ({
-									steamId,
-									games: this.memberLibraries[steamId] ?? null
-								}))
-							)
-				);
+				families.push(steamFamilyFromApps(`user:${userId}`, family.memberSteamIds, family.apps));
 			}
 		}
 		return families;
@@ -191,7 +180,7 @@ class FamilyStore {
 		this.own = family;
 		// A family read from Steam brings its shared library; one set up by hand reads it from members.
 		if (family?.enabled && family.source === 'manual') {
-			for (const member of family.members) void this.loadMemberLibrary(member.steamId, true);
+			for (const member of family.members) void this.loadMemberLibrary(member.steamId);
 		}
 	}
 
@@ -207,37 +196,25 @@ class FamilyStore {
 			});
 			if (seq !== this.seq) return;
 			const family = res.memberSteamIds
-				? { memberSteamIds: res.memberSteamIds, apps: res.apps }
+				? { memberSteamIds: res.memberSteamIds, apps: res.apps ?? [] }
 				: null;
 			this.friendFamilies = { ...this.friendFamilies, [userId]: family };
-			if (family && !family.apps) {
-				for (const steamId of family.memberSteamIds) void this.loadMemberLibrary(steamId, false);
-			}
 		} catch {
 			// A friend's family is a bonus: without it their own games still count.
 		}
 	}
 
-	/**
-	 * Loads one member's Steam library. Members of the own family load with store details, so
-	 * their games can be shown and lent; other families only need to know who owns what.
-	 */
-	private async loadMemberLibrary(steamId: string, withDetails: boolean): Promise<void> {
+	/** Loads one member's Steam library with store details, so their games can be shown and lent. */
+	private async loadMemberLibrary(steamId: string): Promise<void> {
 		if (steamId in this.memberLibraries || this.loadingMembers[steamId]) return;
 		const seq = this.seq;
 		this.loadingMembers = { ...this.loadingMembers, [steamId]: true };
 		try {
-			const res = withDetails
-				? await queryClient.fetchQuery({
-						queryKey: queryKeys.steamLibrary(steamId),
-						queryFn: () => apiClient.steamLibrary(steamId),
-						staleTime: 10 * 60_000
-					})
-				: await queryClient.fetchQuery({
-						queryKey: queryKeys.steamFriendLibrary(steamId),
-						queryFn: () => apiClient.steamLibrary(steamId, { enrich: false }),
-						staleTime: 10 * 60_000
-					});
+			const res = await queryClient.fetchQuery({
+				queryKey: queryKeys.steamLibrary(steamId),
+				queryFn: () => apiClient.steamLibrary(steamId),
+				staleTime: 10 * 60_000
+			});
 			if (seq !== this.seq) return;
 			this.memberLibraries = {
 				...this.memberLibraries,
@@ -263,8 +240,7 @@ class FamilyStore {
 	}
 
 	/**
-	 * Reads the family from Steam with a web token the player copied from Steam. The token goes to
-	 * QuickCoop's server for this one request and is not kept anywhere.
+	 * Reads the family from Steam with a web token the player copied from Steam.
 	 */
 	async syncFromSteam(token: string): Promise<boolean> {
 		return this.mutate(async () => {
@@ -275,7 +251,7 @@ class FamilyStore {
 
 	/**
 	 * Reads the family with QCoop Connector, which uses the Steam session already open in this
-	 * browser. Only the family's members and games reach QuickCoop.
+	 * browser.
 	 */
 	async importWithConnector(): Promise<boolean> {
 		const steamId = sessionStore.steamId;
