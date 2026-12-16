@@ -66,8 +66,10 @@
 		);
 	});
 
-	async function hide() {
-		if (game && (await gameVisibilityStore.hide(game))) onClose();
+	function hide() {
+		if (!game) return;
+		gameVisibilityStore.hide(game);
+		onClose();
 	}
 
 	let displayTags = $derived(
@@ -367,16 +369,12 @@
 						<button
 							type="button"
 							onclick={hide}
-							disabled={gameVisibilityStore.saving}
 							class="pill-btn is-sm is-ghost gap-1.5"
 						>
 							<EyeOff class="h-3.5 w-3.5" />
 							Hide game
 						</button>
 					</div>
-					{#if gameVisibilityStore.error}
-						<p role="alert" class="text-[13px] text-red-300">{gameVisibilityStore.error}</p>
-					{/if}
 				{/if}
 			</div>
 		</div>

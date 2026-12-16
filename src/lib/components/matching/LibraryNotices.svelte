@@ -1,5 +1,6 @@
 <script lang="ts">
-	import { AlertTriangle, EyeOff, Info, Loader2, RefreshCw } from '@lucide/svelte';
+	import { AlertTriangle, EyeOff, Info, Loader2, RefreshCw, X } from '@lucide/svelte';
+	import TimedNotice from '$lib/components/TimedNotice.svelte';
 	import { friendsStore } from '$lib/stores/friends.svelte';
 	import { gameVisibilityStore } from '$lib/stores/game-visibility.svelte';
 	import { libraryStore } from '$lib/stores/library.svelte';
@@ -8,31 +9,41 @@
 <div class="flex flex-col gap-2 px-4 pt-3 sm:px-5 empty:hidden">
 	{#if gameVisibilityStore.lastHidden}
 		{@const hidden = gameVisibilityStore.lastHidden}
+		{#key hidden.matchKey}
+			<TimedNotice
+				onexpire={() => (gameVisibilityStore.lastHidden = null)}
+				class="flex items-center justify-between gap-2 rounded-xl border border-border/70 bg-background/60 px-3.5 py-2 text-xs text-foreground"
+			>
+				<span class="flex min-w-0 items-center gap-2">
+					<EyeOff class="h-4 w-4 shrink-0 text-muted-foreground" />
+					Game hidden.
+				</span>
+				<span class="flex shrink-0 items-center gap-1">
+					<button
+						type="button"
+						onclick={() => gameVisibilityStore.show(hidden.matchKey)}
+						class="pill-btn is-sm"
+					>
+						Undo
+					</button>
+					<button
+						type="button"
+						onclick={() => (gameVisibilityStore.lastHidden = null)}
+						aria-label="Dismiss"
+						class="pill-btn is-icon size-[2.125rem]"
+					>
+						<X class="h-3.5 w-3.5" />
+					</button>
+				</span>
+			</TimedNotice>
+		{/key}
+	{:else if gameVisibilityStore.error}
 		<div
-			role="status"
-			class="flex items-center justify-between gap-2 rounded-xl border border-border/70 bg-background/60 px-3.5 py-2 text-xs text-foreground"
+			role="alert"
+			class="flex items-center gap-2 rounded-xl border border-destructive/40 bg-destructive/15 px-3.5 py-2 text-xs text-red-200"
 		>
-			<span class="flex min-w-0 items-center gap-2">
-				<EyeOff class="h-4 w-4 shrink-0 text-muted-foreground" />
-				<span class="truncate">{hidden.name} is hidden. Show it again from Account.</span>
-			</span>
-			<span class="flex shrink-0 items-center gap-1">
-				<button
-					type="button"
-					onclick={() => gameVisibilityStore.show(hidden.matchKey)}
-					disabled={gameVisibilityStore.saving}
-					class="pill-btn is-sm"
-				>
-					Undo
-				</button>
-				<button
-					type="button"
-					onclick={() => (gameVisibilityStore.lastHidden = null)}
-					class="pill-btn is-sm is-ghost"
-				>
-					Dismiss
-				</button>
-			</span>
+			<AlertTriangle class="h-4 w-4 shrink-0" />
+			<span>{gameVisibilityStore.error}</span>
 		</div>
 	{/if}
 

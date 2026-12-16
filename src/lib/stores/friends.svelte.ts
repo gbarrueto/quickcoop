@@ -68,7 +68,8 @@ class FriendsStore {
 	loadingSecondOwners = $state<Record<string, boolean>>({});
 	loadingFriendIds = $state<Record<string, boolean>>({});
 	friendNotices = $state<Record<string, string>>({});
-	mergeNotice = $state<string | null>(null);
+	/** The outcome of the last link or unlink; `done` when it went through. */
+	mergeNotice = $state<{ text: string; done: boolean } | null>(null);
 
 	private incoming: Record<AccountStore, FriendProfile[]> = { steam: [], epic: [] };
 	/** The player's own second accounts, which their main account may list as friends. */
@@ -272,12 +273,15 @@ class FriendsStore {
 	linkAccounts(targetProfileId: string, sourceProfileIds: string[]): boolean {
 		const result = linkFriendProfiles(this.friends, targetProfileId, sourceProfileIds);
 		if (!result.ok) {
-			if (result.reason) this.mergeNotice = result.reason;
+			if (result.reason) this.mergeNotice = { text: result.reason, done: false };
 			return false;
 		}
 		this.friends = result.friends;
 		this.persistMergedGroups();
-		this.mergeNotice = `Linked ${result.linked} ${result.linked === 1 ? 'account' : 'accounts'} to ${getProfileDisplayName(result.merged)}.`;
+		this.mergeNotice = {
+			text: `Linked ${result.linked} ${result.linked === 1 ? 'account' : 'accounts'} to ${getProfileDisplayName(result.merged)}.`,
+			done: true
+		};
 		if (result.merged.selected) void this.ensureFriendLibrariesLoaded(result.merged);
 		return true;
 	}
@@ -288,7 +292,10 @@ class FriendsStore {
 		if (!result) return;
 		this.friends = result.friends;
 		this.persistMergedGroups();
-		this.mergeNotice = `Unlinked ${result.account.displayName} from ${getProfileDisplayName(result.kept)}.`;
+		this.mergeNotice = {
+			text: `Unlinked ${result.account.displayName} from ${getProfileDisplayName(result.kept)}.`,
+			done: true
+		};
 	}
 
 	clearMergeNotice(): void {

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import TimedNotice from '$lib/components/TimedNotice.svelte';
 	import { CircleCheckBig, Info, RefreshCw } from '@lucide/svelte';
 	import { sessionStore } from '$lib/stores/session.svelte';
 	import type { EpicConnectFlow } from './epic-connect-flow.svelte';
@@ -28,11 +29,14 @@
 	</div>
 
 	{#if flow.syncNotice}
-		<p
-			class="rounded-lg border border-emerald-400/30 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-200"
-		>
-			{flow.syncNotice}
-		</p>
+		{#key flow.syncNotice}
+			<TimedNotice
+				onexpire={() => (flow.syncNotice = null)}
+				class="rounded-lg border border-emerald-400/30 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-200"
+			>
+				{flow.syncNotice}
+			</TimedNotice>
+		{/key}
 	{:else if sessionStore.epicNeedsResync}
 		<p
 			class="rounded-lg border border-amber-400/35 bg-amber-500/10 px-3 py-2 text-xs text-amber-200"

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import TimedNotice from '$lib/components/TimedNotice.svelte';
 	import { Link2, Loader2, Lock, UserPlus, Users, X } from '@lucide/svelte';
 	import SearchField from '$lib/components/SearchField.svelte';
 	import LinkAccountDialog from '$lib/components/friends/LinkAccountDialog.svelte';
@@ -31,9 +32,26 @@
 <div class="flex min-h-0 flex-1 flex-col gap-3">
 	<SearchField bind:value={searchQuery} label="Search friends" />
 
-	{#if friendsStore.mergeNotice}
-		<p class="flex items-start justify-between gap-2 px-1 text-xs text-foreground/80">
-			{friendsStore.mergeNotice}
+	{#if friendsStore.mergeNotice?.done}
+		{#key friendsStore.mergeNotice}
+			<TimedNotice
+				onexpire={() => friendsStore.clearMergeNotice()}
+				class="flex items-start justify-between gap-2 px-1 pb-1.5 text-xs text-foreground/80"
+			>
+				{friendsStore.mergeNotice.text}
+				<button
+					type="button"
+					onclick={() => friendsStore.clearMergeNotice()}
+					aria-label="Dismiss"
+					class="cursor-pointer text-muted-foreground hover:text-foreground"
+				>
+					<X class="h-3.5 w-3.5" />
+				</button>
+			</TimedNotice>
+		{/key}
+	{:else if friendsStore.mergeNotice}
+		<p role="alert" class="flex items-start justify-between gap-2 px-1 text-xs text-foreground/80">
+			{friendsStore.mergeNotice.text}
 			<button
 				type="button"
 				onclick={() => friendsStore.clearMergeNotice()}
