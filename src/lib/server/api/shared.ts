@@ -15,7 +15,13 @@ export const EPIC_SESSION_COOKIE = 'qcoop_epic_session';
 export const EPIC_GUEST_SNAPSHOT_TTL = 7 * 24 * 60 * 60; // 7 days
 export const EPIC_GUEST_MIGRATE_MAX_AGE_MS = 60 * 60 * 1000; // 60 minutes (limits shared-PC link window)
 export const STEAM_PROOF_COOKIE = 'qcoop_steam_proof';
-export const STEAM_PROOF_TTL_SECONDS = 24 * 60 * 60; // 24 hours
+/**
+ * How long a browser keeps showing the Steam account it signed in with. Guests read their own
+ * library and their friends' with it, so it outlasts a day of play.
+ */
+export const STEAM_PROOF_TTL_SECONDS = 30 * 24 * 60 * 60;
+/** How recent a Steam sign-in must be to link that account to a QuickCoop account. */
+export const STEAM_PROOF_LINK_MAX_AGE_SECONDS = 24 * 60 * 60;
 
 export type EpicGuestSnapshot = {
 	accountId: string;
@@ -93,7 +99,14 @@ export function signSteamProof(steamId: string): string {
 	return `${payload}.${sig}`;
 }
 
-export function verifySteamProof(token: string | undefined): string | null {
+/**
+ * The SteamID64 a browser proved with a Steam sign-in, or null. `maxAgeSeconds` also refuses a
+ * sign-in older than that, for actions that need a recent one.
+ */
+export function verifySteamProof(
+	token: string | undefined,
+	options: { maxAgeSeconds?: number } = {}
+): string | null {
 	if (!token) return null;
 	const parts = token.split('.');
 	if (parts.length !== 3) return null;
@@ -101,6 +114,10 @@ export function verifySteamProof(token: string | undefined): string | null {
 	if (!/^\d{17}$/.test(steamId)) return null;
 	const expiresAt = Number(expiresRaw);
 	if (!Number.isFinite(expiresAt) || Date.now() > expiresAt) return null;
+	if (options.maxAgeSeconds !== undefined) {
+		const signedAt = expiresAt - STEAM_PROOF_TTL_SECONDS * 1000;
+		if (Date.now() - signedAt > options.maxAgeSeconds * 1000) return null;
+	}
 
 	const expectedSig = createHmac('sha256', getAuthSecret({ allowTokenKeyFallback: true }))
 		.update(`${steamId}.${expiresRaw}`)

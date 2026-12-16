@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { createClient, type Client } from '@libsql/client';
 import { count, eq } from 'drizzle-orm';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApi } from '../src/lib/server/api';
 import { createServerDeps, type ServerDeps } from '../src/lib/server/deps';
 import { getCachedListings, upsertListings } from '../src/lib/server/db/catalog';
@@ -26,6 +26,7 @@ import {
 	kvCache,
 	secondaryAccountGames
 } from '../src/lib/server/db/schema';
+import { STEAM_PROOF_COOKIE, signSteamProof } from '../src/lib/server/api/shared';
 import { mergeEnrichedMetadata } from '../src/lib/server/providers/enrichment';
 import {
 	buildSteamGameDetails,
@@ -121,6 +122,19 @@ const steamConfirmsSignatures: typeof fetch = async (input) => {
 /** The store accounts linked as someone's main account. */
 async function linkedAccountIds(): Promise<string[]> {
 	return (await deps.db.select().from(externalAccounts)).map((a) => a.providerAccountId);
+}
+
+/** The cookie a browser keeps after signing in with `steamId` on Steam. */
+function steamProofCookie(steamId: string): string {
+	return `${STEAM_PROOF_COOKIE}=${signSteamProof(steamId)}`;
+}
+
+/** The status `/api/steam/library` answers for `steamId`, sent with `cookie`. */
+async function libraryStatus(steamId: string, cookie?: string): Promise<number> {
+	const res = await api.request(`/api/steam/library?steamId=${steamId}&enrich=false`, {
+		headers: cookie ? { cookie } : {}
+	});
+	return res.status;
 }
 
 function webToken(sub: string): string {
@@ -619,7 +633,11 @@ describe('Turso/libSQL persistence & Hono API', () => {
 
 		try {
 			// First load: 1 game (400) is uncached -> NDJSON stream with progress event followed by done
-			const firstRes = await api.request('/api/steam/library?steamId=76561198000000001&stream=1');
+			const asOwner = { headers: { cookie: steamProofCookie('76561198000000001') } };
+			const firstRes = await api.request(
+				'/api/steam/library?steamId=76561198000000001&stream=1',
+				asOwner
+			);
 			expect(firstRes.status).toBe(200);
 			expect(firstRes.headers.get('content-type')).toContain('application/x-ndjson');
 
@@ -637,7 +655,10 @@ describe('Turso/libSQL persistence & Hono API', () => {
 			expect(doneGames.map((g) => g.appId)).toEqual([620, 400]);
 
 			// Second load: both games are now cached -> fast JSON response without streaming overhead
-			const secondRes = await api.request('/api/steam/library?steamId=76561198000000001&stream=1');
+			const secondRes = await api.request(
+				'/api/steam/library?steamId=76561198000000001&stream=1',
+				asOwner
+			);
 			expect(secondRes.status).toBe(200);
 			expect(secondRes.headers.get('content-type')).toContain('application/json');
 			const secondBody = (await secondRes.json()) as { games: Array<{ appId: number }> };
@@ -1086,7 +1107,7 @@ describe('Turso/libSQL persistence & Hono API', () => {
 		expect(((await carolLib.json()) as { gamesCount: number }).gamesCount).toBe(1);
 	});
 
-	it('GET /api/steam/friends tells only the Steam account owner which friends are on QuickCoop', async () => {
+	it('GET /api/steam/friends answers only the owner of the Steam account, with who is on QuickCoop', async () => {
 		const originalSteamKey = process.env.STEAM_API_KEY;
 		process.env.STEAM_API_KEY = 'test-steam-key';
 
@@ -1145,10 +1166,84 @@ describe('Turso/libSQL persistence & Hono API', () => {
 			expect(qcoopIdOf(ownerBody, '76561198000000020')).toBe(friend.userId);
 			expect(qcoopIdOf(ownerBody, '76561198000000030')).toBeNull();
 
-			// Anyone can list a public friends list, but not learn who is on QuickCoop.
-			const strangerRes = await api.request('/api/steam/friends?steamId=76561198000000010');
-			const strangerBody = (await strangerRes.json()) as FriendsBody;
-			expect(qcoopIdOf(strangerBody, '76561198000000020')).toBeNull();
+			// Nobody else reads that friends list, not even another QuickCoop user.
+			expect((await api.request('/api/steam/friends?steamId=76561198000000010')).status).toBe(401);
+			const otherRes = await api.request('/api/steam/friends?steamId=76561198000000010', {
+				headers: { cookie: friend.cookie }
+			});
+			expect(otherRes.status).toBe(403);
+		} finally {
+			if (originalSteamKey === undefined) delete process.env.STEAM_API_KEY;
+			else process.env.STEAM_API_KEY = originalSteamKey;
+		}
+	});
+
+	it('serves a Steam library only to its owner, their Steam friends and their own family, and links only a recent sign-in', async () => {
+		const originalSteamKey = process.env.STEAM_API_KEY;
+		process.env.STEAM_API_KEY = 'test-steam-key';
+		const ME = '76561198000000010';
+		const FRIEND = '76561198000000020';
+		const STRANGER = '76561198000000030';
+		const SISTER = '76561198000000040';
+
+		fakeFetch = (async (input: string | URL | Request) => {
+			const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+			if (url.includes('GetFriendList')) {
+				const of = new URL(url).searchParams.get('steamid');
+				return Response.json({ friendslist: { friends: of === ME ? [{ steamid: FRIEND }] : [] } });
+			}
+			if (url.includes('GetOwnedGames')) {
+				return Response.json({ response: { game_count: 1, games: [{ appid: 620 }] } });
+			}
+			if (url.includes('GetPlayerSummaries')) {
+				const ids = new URL(url).searchParams.get('steamids')?.split(',') ?? [];
+				return Response.json({
+					response: {
+						players: ids.map((steamid) => ({
+							steamid,
+							personaname: steamid,
+							communityvisibilitystate: 3
+						}))
+					}
+				});
+			}
+			throw new Error(`Unexpected fetch in test: ${url}`);
+		}) as typeof fetch;
+
+		try {
+			// Without Steam connected, no library is served, not even a public one.
+			expect(await libraryStatus(ME)).toBe(401);
+
+			// A guest who signed in with Steam sees their own games and their Steam friends' games.
+			const guest = steamProofCookie(ME);
+			expect(await libraryStatus(ME, guest)).toBe(200);
+			expect(await libraryStatus(FRIEND, guest)).toBe(200);
+			expect(await libraryStatus(STRANGER, guest)).toBe(403);
+			expect(await libraryStatus(SISTER, guest)).toBe(403);
+
+			// A Steam sign-in from two days ago still shows the games, but is too old to link.
+			vi.useFakeTimers({ now: Date.now() - 2 * 24 * 60 * 60 * 1000, toFake: ['Date'] });
+			const oldGuest = steamProofCookie(ME);
+			vi.useRealTimers();
+			expect(await libraryStatus(FRIEND, oldGuest)).toBe(200);
+			const player = await signUpAndGetCookie('Player', 'player@example.com');
+			const lateLink = await api.request('/api/steam/link', {
+				method: 'POST',
+				headers: { cookie: `${player.cookie}; ${oldGuest}`, 'content-type': 'application/json' },
+				body: JSON.stringify({ steamId: ME })
+			});
+			expect(lateLink.status).toBe(403);
+
+			// A family member added by hand counts as one of the player's own accounts.
+			await saveExternalAccount(deps, player.userId, 'steam', ME);
+			const saved = await api.request('/api/steam/family', {
+				method: 'PUT',
+				headers: { cookie: player.cookie, 'content-type': 'application/json' },
+				body: JSON.stringify({ memberSteamIds: [SISTER] })
+			});
+			expect(saved.status).toBe(200);
+			expect(await libraryStatus(SISTER, player.cookie)).toBe(200);
+			expect(await libraryStatus(STRANGER, player.cookie)).toBe(403);
 		} finally {
 			if (originalSteamKey === undefined) delete process.env.STEAM_API_KEY;
 			else process.env.STEAM_API_KEY = originalSteamKey;
@@ -1198,6 +1293,11 @@ describe('Turso/libSQL persistence & Hono API', () => {
 				const friends = of === FRIEND ? [{ steamid: OWNER }] : [];
 				return Response.json({ friendslist: { friends } });
 			}
+			if (url.includes('GetOwnedGames')) {
+				const of = new URL(url).searchParams.get('steamid');
+				const owned = of === '76561198000000041' ? [{ appid: 620, name: 'Portal 2' }] : [];
+				return Response.json({ response: { game_count: owned.length, games: owned } });
+			}
 			throw new Error(`Unexpected fetch in test: ${url}`);
 		}) as typeof fetch;
 
@@ -1228,9 +1328,19 @@ describe('Turso/libSQL persistence & Hono API', () => {
 			// A Steam friend of the owner sees the members; someone else does not.
 			const friendView = await familyOf(friend);
 			expect(friendView.status).toBe(200);
-			expect(((await friendView.json()) as { memberSteamIds: string[] }).memberSteamIds).toContain(
-				OWNER
-			);
+			const friendFamily = (await friendView.json()) as {
+				memberSteamIds: string[];
+				apps: Array<{ appId: number; ownerSteamIds: string[] }>;
+			};
+			expect(friendFamily.memberSteamIds).toContain(OWNER);
+			// The members' games come with the family: the friend may not know those accounts.
+			expect(friendFamily.apps).toEqual([
+				expect.objectContaining({ appId: 620, ownerSteamIds: ['76561198000000041'] })
+			]);
+			const memberLibrary = await api.request('/api/steam/library?steamId=76561198000000041', {
+				headers: { cookie: friend.cookie }
+			});
+			expect(memberLibrary.status).toBe(403);
 			expect((await familyOf(stranger)).status).toBe(403);
 
 			// Disconnecting Steam removes the family built around that account.

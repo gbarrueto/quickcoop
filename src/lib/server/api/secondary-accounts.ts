@@ -4,8 +4,6 @@ import type { GameCard } from '$lib/types';
 import { hashIdFromString } from '$lib/domain/matching';
 import type { ServerDeps } from '../deps';
 import { getCachedListings } from '../db/catalog';
-import { getEpicAccountSnapshot } from '../db/epic-accounts';
-import { getLinkedAccountId } from '../db/external-accounts';
 import {
 	SecondaryAccountError,
 	deleteSecondaryAccount,
@@ -27,7 +25,7 @@ import {
 	exchangeEpicAuthCode,
 	revokeEpicAccessToken
 } from '../providers/epic-auth';
-import { fetchSteamFriends, fetchSteamOwnedGames, fetchSteamProfiles } from '../providers/steam';
+import { fetchSteamOwnedGames, fetchSteamProfiles } from '../providers/steam';
 import {
 	finishSteamSignIn,
 	getPublicOrigin,
@@ -37,6 +35,7 @@ import {
 	stripRequirementsRawText,
 	type ApiEnv
 } from './shared';
+import { areQcoopFriends } from './steam-access';
 
 /**
  * Second accounts: extra Steam and Epic accounts of a signed-in user that only add games to their
@@ -227,28 +226,6 @@ secondaryAccounts.get('/:id/library', async (c) => {
 // A friend's second accounts, so their games count when the friend is in the party.
 // ---------------------------------------------------------------------------
 
-/** True when the two users are friends on Steam, or friends on Epic both ways. */
-async function areFriends(deps: ServerDeps, userId: string, otherId: string): Promise<boolean> {
-	const [ownSteam, otherSteam] = await Promise.all([
-		getLinkedAccountId(deps, userId, 'steam'),
-		getLinkedAccountId(deps, otherId, 'steam')
-	]);
-	if (ownSteam && otherSteam) {
-		const { friends } = await fetchSteamFriends(deps, ownSteam).catch(() => ({ friends: [] }));
-		if (friends.some((f) => f.steamId === otherSteam)) return true;
-	}
-	const [ownEpic, otherEpic] = await Promise.all([
-		getEpicAccountSnapshot(deps, userId),
-		getEpicAccountSnapshot(deps, otherId)
-	]);
-	return Boolean(
-		ownEpic &&
-		otherEpic &&
-		(ownEpic.friends ?? []).some((f) => f.accountId === otherEpic.accountId) &&
-		(otherEpic.friends ?? []).some((f) => f.accountId === ownEpic.accountId)
-	);
-}
-
 type LibraryEntry = Pick<GameCard, 'appId' | 'name'>;
 
 secondaryAccounts.get('/of/:userId', async (c) => {
@@ -259,7 +236,7 @@ secondaryAccounts.get('/of/:userId', async (c) => {
 
 	const accounts = await listSecondaryAccounts(deps, targetId);
 	if (accounts.length === 0) return c.json({ steam: [], epic: [] });
-	if (targetId !== userId && !(await areFriends(deps, userId, targetId))) {
+	if (targetId !== userId && !(await areQcoopFriends(deps, userId, targetId))) {
 		return c.json({ error: 'Forbidden' }, 403);
 	}
 

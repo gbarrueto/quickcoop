@@ -39,9 +39,7 @@ export function createApi(deps: ServerDeps) {
 		c.set('user', null);
 
 		const cookieHeader = c.req.header('cookie') ?? '';
-		const isPublic =
-			PUBLIC_API_PREFIXES.some((prefix) => c.req.path.startsWith(prefix)) ||
-			(c.req.path === '/api/steam/library' && c.req.query('enrich') === 'false');
+		const isPublic = PUBLIC_API_PREFIXES.some((prefix) => c.req.path.startsWith(prefix));
 
 		if (!isPublic && cookieHeader.includes('better-auth.session_token')) {
 			try {

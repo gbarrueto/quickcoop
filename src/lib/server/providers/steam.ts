@@ -294,25 +294,50 @@ export async function fetchSteamOwnedGames(
 	return { games: [], isPrivate: profilePrivate || gamesHidden };
 }
 
+/** How long a friend list read for an access check stays in memory. */
+const FRIEND_IDS_TTL_MS = 5 * 60_000;
+
+/** The SteamID64s on a friend list, or null when Steam keeps the list private. */
+async function requestSteamFriendIds(deps: ServerDeps, steamId: string): Promise<string[] | null> {
+	const key = getSteamApiKey();
+	const url = `${STEAM_API_BASE}/ISteamUser/GetFriendList/v1/?key=${encodeURIComponent(key)}&steamid=${encodeURIComponent(steamId)}&relationship=friend`;
+	const res = await deps.fetch(url, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
+	if (res.status === 401 || res.status === 403) return null;
+	if (!res.ok) throw new Error(`Steam GetFriendList failed (${res.status})`);
+	const data = (await res.json()) as {
+		friendslist?: { friends?: Array<{ steamid: string }> };
+	};
+	return (data.friendslist?.friends ?? []).map((f) => f.steamid).filter(Boolean);
+}
+
+/**
+ * The SteamID64s of an account's Steam friends, for access checks; empty when the list is private.
+ * Kept in this process's memory only, for a few minutes, so a lobby loading many friends asks Steam
+ * once. The friend graph is never written to `kv_cache`.
+ */
+export async function fetchSteamFriendIds(deps: ServerDeps, steamId: string): Promise<Set<string>> {
+	const cacheKey = `steam:friend-ids:${steamId}`;
+	const hit = deps.memoryCache.get(cacheKey);
+	if (hit && hit.expiresAt > Date.now()) return new Set(hit.value as string[]);
+
+	const running = deps.inFlightFetches.get(cacheKey) as Promise<string[]> | undefined;
+	const request =
+		running ??
+		requestSteamFriendIds(deps, steamId)
+			.then((ids) => ids ?? [])
+			.finally(() => deps.inFlightFetches.delete(cacheKey));
+	if (!running) deps.inFlightFetches.set(cacheKey, request);
+	const ids = await request;
+	deps.memoryCache.set(cacheKey, { value: ids, expiresAt: Date.now() + FRIEND_IDS_TTL_MS });
+	return new Set(ids);
+}
+
 export async function fetchSteamFriends(
 	deps: ServerDeps,
 	steamId: string
 ): Promise<{ friends: SteamFriend[]; isPrivate: boolean }> {
-	const key = getSteamApiKey();
-	const url = `${STEAM_API_BASE}/ISteamUser/GetFriendList/v1/?key=${encodeURIComponent(key)}&steamid=${encodeURIComponent(steamId)}&relationship=friend`;
-	const res = await deps.fetch(url, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
-
-	if (res.status === 401 || res.status === 403) {
-		return { friends: [], isPrivate: true };
-	}
-	if (!res.ok) {
-		throw new Error(`Steam GetFriendList failed (${res.status})`);
-	}
-
-	const data = (await res.json()) as {
-		friendslist?: { friends?: Array<{ steamid: string }> };
-	};
-	const rawIds = (data.friendslist?.friends ?? []).map((f) => f.steamid).filter(Boolean);
+	const rawIds = await requestSteamFriendIds(deps, steamId);
+	if (rawIds === null) return { friends: [], isPrivate: true };
 	if (rawIds.length === 0) {
 		const [self] = await fetchPlayerSummaries(deps, [steamId]);
 		return { friends: [], isPrivate: self ? self.communityvisibilitystate !== 3 : false };

@@ -17,7 +17,8 @@ import {
 } from '../db/steam-family';
 import {
 	buildSteamGameDetails,
-	fetchSteamFriends,
+	fetchSteamFriendIds,
+	fetchSteamOwnedGames,
 	fetchSteamProfiles,
 	resolveSteamAccount,
 	steamHeaderImageUrl
@@ -28,6 +29,7 @@ import {
 	steamIdFromWebToken,
 	webTokenFromPaste
 } from '../providers/steam-family';
+import { buildSteamFamily } from '$lib/domain/steam-family';
 import type { GameCard } from '$lib/types';
 import { stripRequirementsRawText, type ApiEnv } from './shared';
 
@@ -282,8 +284,30 @@ steamFamily.get('/resolve', async (c) => {
 });
 
 /**
- * A friend's family members, so their family library counts when they are picked. Shared with
- * members of that family and with the friend's Steam friends.
+ * The shared library of a family set up by hand, from its members' Steam libraries. Members whose
+ * library Steam keeps private add nothing.
+ */
+async function manualFamilyApps(deps: ServerDeps, memberSteamIds: string[]) {
+	const members = await Promise.all(
+		memberSteamIds.map(async (steamId) => {
+			const owned = await fetchSteamOwnedGames(deps, steamId).catch(() => null);
+			return { steamId, games: owned?.games.map((game) => ({ appId: game.appid })) ?? null };
+		})
+	);
+	const family = buildSteamFamily('manual', members);
+	return [...family.apps].map(([appId, app]) => ({
+		appId,
+		ownerSteamIds: app.ownerSteamIds,
+		shareable: app.shareable
+	}));
+}
+
+/**
+ * A friend's family, so their family library counts when they are picked. Shared with members of
+ * that family and with the friend's Steam friends.
+ *
+ * The members' games come from here, never from `/api/steam/library`: the caller sees them
+ * because the friend added those accounts to their family, not because the caller knows them.
  */
 steamFamily.get('/of/:userId', async (c) => {
 	const deps = c.var.deps;
@@ -297,8 +321,8 @@ steamFamily.get('/of/:userId', async (c) => {
 	const isMember = family.memberSteamIds.includes(caller.steamId);
 	if (!isMember) {
 		const targetSteamId = await getLinkedAccountId(deps, targetUserId, 'steam');
-		const { friends } = await fetchSteamFriends(deps, caller.steamId);
-		if (!targetSteamId || !friends.some((f) => f.steamId === targetSteamId)) {
+		const friends = await fetchSteamFriendIds(deps, caller.steamId);
+		if (!targetSteamId || !friends.has(targetSteamId)) {
 			return c.json({ error: 'Forbidden' }, 403);
 		}
 	}
@@ -309,6 +333,6 @@ steamFamily.get('/of/:userId', async (c) => {
 					ownerSteamIds,
 					shareable
 				}))
-			: undefined;
+			: await manualFamilyApps(deps, family.memberSteamIds);
 	return c.json({ memberSteamIds: family.memberSteamIds, apps });
 });
