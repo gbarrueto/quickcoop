@@ -6,6 +6,7 @@ import { getTopPlayedTags } from '$lib/domain/recommendations';
 import { STORE_IDS, type AccountStore, type StoreId } from '$lib/platforms';
 import { queryClient, queryKeys } from '$lib/query-client';
 import { friendsStore } from '$lib/stores/friends.svelte';
+import { gameVisibilityStore } from '$lib/stores/game-visibility.svelte';
 import { secondAccountsStore } from '$lib/stores/second-accounts.svelte';
 import { sessionStore } from '$lib/stores/session.svelte';
 import type { GameCard, RecommendedGame } from '$lib/types';
@@ -31,6 +32,10 @@ function perStore<T>(value: () => T): Record<StoreId, T> {
 }
 
 /** The player's own games and friend lists from every connected store, and what is loading. */
+function isCounted(game: GameCard): boolean {
+	return gameVisibilityStore.isVisible(game);
+}
+
 class LibraryStore {
 	games = $state<Record<StoreId, GameCard[]>>(perStore(() => []));
 	loading = $state<Record<LoadKey, boolean>>(idle(false));
@@ -53,6 +58,7 @@ class LibraryStore {
 
 	constructor() {
 		sessionStore.registerLogoutCleanup(() => this.reset());
+		gameVisibilityStore.onServerChange(() => void this.loadAll(true));
 	}
 
 	reset(): void {
@@ -72,13 +78,18 @@ class LibraryStore {
 		this.loadedRecommendationsSignature = '';
 	}
 
-	importedGameCards = $derived(sessionStore.importedGames.map(toImportedGameCard));
+	importedGameCards = $derived(
+		sessionStore.importedGames.map(toImportedGameCard).filter(isCounted)
+	);
 
-	/** The player's games per store, their second accounts included. */
+	/**
+	 * The player's games per store, their second accounts included, without the games they hid.
+	 * The server already leaves those out; this drops a game the moment it is hidden.
+	 */
 	ownedGames = $derived<Record<StoreId, GameCard[]>>({
-		steam: [...this.games.steam, ...secondAccountsStore.games.steam],
-		epic: [...this.games.epic, ...secondAccountsStore.games.epic],
-		xbox: this.games.xbox
+		steam: [...this.games.steam, ...secondAccountsStore.games.steam].filter(isCounted),
+		epic: [...this.games.epic, ...secondAccountsStore.games.epic].filter(isCounted),
+		xbox: this.games.xbox.filter(isCounted)
 	});
 
 	allUserGames = $derived(

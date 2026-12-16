@@ -15,6 +15,7 @@ import {
 import { queryClient, queryKeys } from '$lib/query-client';
 import { friendsStore } from '$lib/stores/friends.svelte';
 import { libraryStore } from '$lib/stores/library.svelte';
+import { gameVisibilityStore } from '$lib/stores/game-visibility.svelte';
 import { sessionStore } from '$lib/stores/session.svelte';
 import type { GameCard } from '$lib/types';
 
@@ -51,6 +52,7 @@ class FamilyStore {
 
 	constructor() {
 		sessionStore.registerLogoutCleanup(() => this.reset());
+		gameVisibilityStore.onServerChange(() => void this.loadOwn(this.loadedFor));
 	}
 
 	reset(): void {
@@ -113,12 +115,18 @@ class FamilyStore {
 	lendableGames = $derived.by<GameCard[]>(() => {
 		if (!this.own?.enabled || !sessionStore.steamId) return [];
 		const ownLibrary = toLibrarySnapshot(libraryStore.allUserGames);
-		if (this.own.games) return familyLendableGames([this.own.games], ownLibrary);
+		if (this.own.games) {
+			return familyLendableGames([this.own.games], ownLibrary).filter((game) =>
+				gameVisibilityStore.isVisible(game)
+			);
+		}
 		const ownSteamId = sessionStore.steamId;
 		const others = this.own.members
 			.filter((m) => m.steamId !== ownSteamId)
 			.map((m) => this.memberLibraries[m.steamId] ?? []);
-		return familyLendableGames(others, ownLibrary);
+		return familyLendableGames(others, ownLibrary).filter((game) =>
+			gameVisibilityStore.isVisible(game)
+		);
 	});
 
 	/**

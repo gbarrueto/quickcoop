@@ -5,8 +5,10 @@
 	import LeaveSection from '$lib/components/account/LeaveSection.svelte';
 	import PcSection from '$lib/components/account/PcSection.svelte';
 	import ProfileSection from '$lib/components/account/ProfileSection.svelte';
+	import GamesSection from '$lib/components/account/GamesSection.svelte';
 	import StoresSection from '$lib/components/account/StoresSection.svelte';
 	import { familyStore } from '$lib/stores/family.svelte';
+	import { gameVisibilityStore } from '$lib/stores/game-visibility.svelte';
 	import { secondAccountsStore } from '$lib/stores/second-accounts.svelte';
 	import { sessionStore } from '$lib/stores/session.svelte';
 	import { steamAccessStore } from '$lib/stores/steam-access.svelte';
@@ -22,6 +24,7 @@
 		}
 	});
 
+	$effect(() => gameVisibilityStore.followSession());
 	$effect(() => familyStore.followSession());
 	$effect(() => secondAccountsStore.followSession());
 	$effect(() => steamAccessStore.followSession());
@@ -45,6 +48,7 @@
 			{#if sessionStore.user}
 				<ProfileSection />
 				<StoresSection />
+				<GamesSection />
 				<PcSection />
 				<LeaveSection />
 			{:else if sessionStore.hydrated && !sessionStore.serverAnswered}

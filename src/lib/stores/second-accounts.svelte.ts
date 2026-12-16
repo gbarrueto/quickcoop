@@ -5,6 +5,7 @@ import { identityKey } from '$lib/domain/matching';
 import { MAX_SECONDARY_ACCOUNTS, type AccountStore } from '$lib/platforms';
 import { queryClient, queryKeys } from '$lib/query-client';
 import { friendsStore } from '$lib/stores/friends.svelte';
+import { gameVisibilityStore } from '$lib/stores/game-visibility.svelte';
 import { sessionStore } from '$lib/stores/session.svelte';
 import type { GameCard } from '$lib/types';
 
@@ -33,6 +34,7 @@ class SecondAccountsStore {
 
 	constructor() {
 		sessionStore.registerLogoutCleanup(() => this.reset());
+		gameVisibilityStore.onServerChange(() => void this.load(this.loadedFor));
 	}
 
 	reset(): void {

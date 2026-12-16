@@ -4,6 +4,7 @@
 		AlertTriangle,
 		CheckCircle2,
 		Cpu,
+		EyeOff,
 		Layers,
 		Loader2,
 		SlidersHorizontal,
@@ -15,14 +16,18 @@
 	import { coverImageUrl } from '$lib/domain/covers';
 	import PlatformBadge from '$lib/components/PlatformBadge.svelte';
 	import SpecsFields from '$lib/components/matching/SpecsFields.svelte';
-	import { formatGamePrice } from '$lib/domain/matching';
+	import { formatGamePrice, gameMatchKey } from '$lib/domain/matching';
 	import {
 		evaluateParticipantCompatibility,
 		inferCpuTier,
 		inferGpuTier
 	} from '$lib/domain/specs';
 	import { getProfileDisplayName } from '$lib/domain/friends';
+	import { familyStore } from '$lib/stores/family.svelte';
 	import { friendsStore } from '$lib/stores/friends.svelte';
+	import { gameVisibilityStore } from '$lib/stores/game-visibility.svelte';
+	import { libraryStore } from '$lib/stores/library.svelte';
+	import { sessionStore } from '$lib/stores/session.svelte';
 	import { requirementsStore } from '$lib/stores/requirements.svelte';
 	import type { GameCard, PlayerSystemSpecs, RequirementsParticipant } from '$lib/types';
 
@@ -51,6 +56,19 @@
 			});
 		}
 	});
+
+	/** Only a signed-in player can hide a game, and only one counted as theirs. */
+	let canHide = $derived.by(() => {
+		if (!game || !sessionStore.user) return false;
+		const key = gameMatchKey(game);
+		return [...libraryStore.allUserGames, ...familyStore.lendableGames].some(
+			(owned) => gameMatchKey(owned) === key
+		);
+	});
+
+	async function hide() {
+		if (game && (await gameVisibilityStore.hide(game))) onClose();
+	}
 
 	let displayTags = $derived(
 		game ? [...new Set([...game.tags, ...(game.coopModes ?? [])])].slice(0, 6) : []
@@ -338,6 +356,28 @@
 						{/each}
 					</div>
 				</section>
+
+				{#if canHide}
+					<div
+						class="flex flex-wrap items-center justify-between gap-3 border-t border-border/60 pt-5"
+					>
+						<p class="text-sm text-muted-foreground">
+							Leaves it out of your libraries, for you and your friends.
+						</p>
+						<button
+							type="button"
+							onclick={hide}
+							disabled={gameVisibilityStore.saving}
+							class="pill-btn is-sm is-ghost gap-1.5"
+						>
+							<EyeOff class="h-3.5 w-3.5" />
+							Hide game
+						</button>
+					</div>
+					{#if gameVisibilityStore.error}
+						<p role="alert" class="text-[13px] text-red-300">{gameVisibilityStore.error}</p>
+					{/if}
+				{/if}
 			</div>
 		</div>
 	{/if}

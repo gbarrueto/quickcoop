@@ -48,6 +48,12 @@ export type SteamAccessReadResponse = {
 	family: SteamFamilyResponse | null;
 };
 
+/** A game the player hid from every library of theirs. */
+export type HiddenGame = { matchKey: string; name: string; hiddenAt: number };
+
+/** Which of the player's games count: adult games, and the games they hid. */
+export type GameVisibilityResponse = { showAdultGames: boolean; hiddenGames: HiddenGame[] };
+
 export type SteamFamilyResponse = {
 	source: 'manual' | 'steam_sync';
 	enabled: boolean;
@@ -330,6 +336,27 @@ export const apiClient = {
 
 	deleteSteamAccess: () =>
 		fetchJson<{ success: boolean }>('/api/steam/access', { method: 'DELETE' }),
+
+	gameVisibility: () => fetchJson<GameVisibilityResponse>('/api/me/game-visibility'),
+
+	setShowAdultGames: (showAdultGames: boolean) =>
+		fetchJson<GameVisibilityResponse>('/api/me/game-visibility', {
+			method: 'PATCH',
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify({ showAdultGames })
+		}),
+
+	hideGame: (name: string) =>
+		fetchJson<GameVisibilityResponse>('/api/me/hidden-games', {
+			method: 'POST',
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify({ name })
+		}),
+
+	showHiddenGame: (matchKey: string) =>
+		fetchJson<GameVisibilityResponse>(`/api/me/hidden-games/${encodeURIComponent(matchKey)}`, {
+			method: 'DELETE'
+		}),
 
 	secondAccounts: () => fetchJson<{ accounts: SecondAccount[] }>('/api/secondary-accounts'),
 
