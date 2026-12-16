@@ -24,6 +24,7 @@ const STEAM_STORE_BASE = 'https://store.steampowered.com/api';
 const TRENDING_CACHE_KEY = 'steam:trending_multiplayer';
 const TRENDING_TTL_SECONDS = 24 * 60 * 60;
 const FETCH_TIMEOUT_MS = 10_000;
+/** Steam content descriptors for sexual content: adult only (3), frequent nudity or sexual (4). */
 const STEAM_ADULT_DESCRIPTORS = new Set([3, 4]);
 
 export type SteamOwnedGame = {
@@ -49,7 +50,9 @@ export type SteamAppDetails = {
 	rating: number | null;
 	price: GamePrice | null;
 	requirements: ParsedRequirements | null;
+	/** Steam describes it with sexual content; an 18+ age rating alone does not count. */
 	isNsfw: boolean;
+	contentDescriptorIds: number[];
 	/** Steam lists the game under Family Sharing (store category 62), so a family can lend it. */
 	familySharing: boolean;
 	kind: 'game' | 'dlc';
@@ -414,7 +417,6 @@ async function fetchSteamAppDetails(
 				type?: string;
 				header_image?: string;
 				short_description?: string;
-				required_age?: number | string;
 				is_free?: boolean;
 				content_descriptors?: { ids?: number[] };
 				genres?: Array<{ description?: string }>;
@@ -448,9 +450,10 @@ async function fetchSteamAppDetails(
 	const coopModes = categories.filter(isCoopOrMultiplayerLabel);
 	const tags = [...new Set([...genres, ...coopModes])];
 
-	const requiredAge = Number(d.required_age) || 0;
-	const descriptorIds = Array.isArray(d.content_descriptors?.ids) ? d.content_descriptors.ids : [];
-	const isNsfw = requiredAge >= 18 || descriptorIds.some((id) => STEAM_ADULT_DESCRIPTORS.has(id));
+	const descriptorIds = Array.isArray(d.content_descriptors?.ids)
+		? d.content_descriptors.ids.filter((id) => Number.isInteger(id))
+		: [];
+	const isNsfw = descriptorIds.some((id) => STEAM_ADULT_DESCRIPTORS.has(id));
 
 	let price: GamePrice | null = null;
 	if (d.is_free) {
@@ -485,6 +488,7 @@ async function fetchSteamAppDetails(
 		price,
 		requirements,
 		isNsfw,
+		contentDescriptorIds: descriptorIds,
 		familySharing: (d.categories ?? []).some((c) => c.id === STEAM_FAMILY_SHARING_CATEGORY),
 		kind: d.type === 'dlc' ? 'dlc' : 'game',
 		parentStoreGameId: d.fullgame?.appid ? String(d.fullgame.appid) : null
@@ -507,12 +511,24 @@ function toUpsertInput(details: SteamAppDetails): UpsertListingInput {
 		providerMeta: {
 			appId: details.appId,
 			isNsfw: details.isNsfw,
+			contentDescriptorIds: details.contentDescriptorIds,
 			familySharing: details.familySharing
 		},
 		kind: details.kind,
 		isNsfw: details.isNsfw,
 		parentStoreGameId: details.parentStoreGameId
 	};
+}
+
+/**
+ * Listings saved before the flag followed sexual-content descriptors only, flagged for their age
+ * rating alone, are read again from Steam.
+ */
+function flaggedByOldAdultRule(listing: CachedListing): boolean {
+	return (
+		listing.providerMeta?.isNsfw === true &&
+		!Array.isArray(listing.providerMeta?.contentDescriptorIds)
+	);
 }
 
 function toSteamGameCard(source: GameCardListingSource): GameCard {
@@ -547,7 +563,10 @@ export async function buildSteamGameDetails(
 		));
 
 	const missingIds = uniqueIds
-		.filter((id) => !cachedMap.has(String(id)))
+		.filter((id) => {
+			const cached = cachedMap.get(String(id));
+			return !cached || flaggedByOldAdultRule(cached);
+		})
 		.slice(0, Math.max(0, maxNew));
 
 	const fetchedDetails = await mapWithConcurrency(missingIds, 5, async (id) => {
@@ -580,24 +599,21 @@ export async function buildSteamGameDetails(
 
 	for (const appId of uniqueIds) {
 		const storeId = String(appId);
+		const freshInput = newlyUpsertedIds.has(storeId) ? inputByStoreId.get(storeId) : undefined;
 		const cached = cachedMap.get(storeId);
-		if (cached) {
+		if (freshInput) {
+			if (!includeNsfw && freshInput.isNsfw) {
+				excludedAppIds.add(appId);
+				continue;
+			}
+			games.push(toSteamGameCard(freshInput));
+		} else if (cached) {
 			if (!includeNsfw && cached.providerMeta?.isNsfw === true) {
 				excludedAppIds.add(appId);
 				continue;
 			}
 			games.push(toSteamGameCard(cached));
-			continue;
 		}
-
-		const freshInput = inputByStoreId.get(storeId);
-		if (!freshInput || !newlyUpsertedIds.has(storeId)) continue;
-		if (!includeNsfw && freshInput.isNsfw) {
-			excludedAppIds.add(appId);
-			continue;
-		}
-
-		games.push(toSteamGameCard(freshInput));
 	}
 
 	return { games, excludedAppIds };

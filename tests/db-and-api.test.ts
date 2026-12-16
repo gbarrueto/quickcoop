@@ -124,6 +124,15 @@ function steamProofCookie(steamId: string): string {
 	return `${STEAM_PROOF_COOKIE}=${signSteamProof(steamId)}`;
 }
 
+/** The names of the games `/api/steam/library` returns for `steamId`, sent with `cookie`. */
+async function steamLibraryNames(steamId: string, cookie: string): Promise<string[]> {
+	const res = await api.request(`/api/steam/library?steamId=${steamId}&enrich=false`, {
+		headers: { cookie }
+	});
+	expect(res.status).toBe(200);
+	return ((await res.json()) as { games: Array<{ name: string }> }).games.map((g) => g.name);
+}
+
 /** The status `/api/steam/library` answers for `steamId`, sent with `cookie`. */
 async function libraryStatus(steamId: string, cookie?: string): Promise<number> {
 	const res = await api.request(`/api/steam/library?steamId=${steamId}&enrich=false`, {
@@ -1534,6 +1543,150 @@ describe('Turso/libSQL persistence & Hono API', () => {
 				access: { gameCount: 1 }
 			});
 			expect(await linkedSteamId()).toBe(NEWCOMER);
+		} finally {
+			if (originalSteamKey === undefined) delete process.env.STEAM_API_KEY;
+			else process.env.STEAM_API_KEY = originalSteamKey;
+		}
+	});
+
+	it('serves a Steam library without the games its owner hid, and with adult games only when its owner shows them', async () => {
+		const originalSteamKey = process.env.STEAM_API_KEY;
+		process.env.STEAM_API_KEY = 'test-steam-key';
+		const OWNER = '76561198000000310';
+		const STRANGER = '76561198000000320';
+		const VIEWER = '76561198000000330';
+
+		const owner = await signUpAndGetCookie('Chooser', 'chooser@example.com');
+		await deps.db.insert(externalAccounts).values({
+			id: 'ext-chooser',
+			userId: owner.userId,
+			provider: 'steam',
+			providerAccountId: OWNER,
+			createdAt: Date.now()
+		});
+		const adultListing = {
+			title: 'Adult Game',
+			description: null,
+			images: [],
+			requirements: {},
+			tags: [],
+			price: null,
+			kind: 'game' as const,
+			isNsfw: true,
+			providerMeta: { isNsfw: true, contentDescriptorIds: [3] }
+		};
+		await upsertListings(deps, 'steam', [{ ...adultListing, storeGameId: '9001' }]);
+
+		const library = [
+			{ appid: 620, name: 'Portal 2' },
+			{ appid: 9001, name: 'Adult Game' },
+			{ appid: 9002, name: 'Embarrassing Game' }
+		];
+		fakeFetch = (async (input: string | URL | Request) => {
+			const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+			if (url.includes('GetOwnedGames')) {
+				return Response.json({ response: { game_count: library.length, games: library } });
+			}
+			if (url.includes('ISteamUser/GetFriendList')) {
+				return Response.json({ friendslist: { friends: [{ steamid: VIEWER }] } });
+			}
+			throw new Error(`Unexpected fetch in test: ${url}`);
+		}) as typeof fetch;
+
+		const asOwner = (path: string, method: string, body?: unknown) =>
+			api.request(path, {
+				method,
+				headers: { cookie: owner.cookie, 'content-type': 'application/json' },
+				body: body === undefined ? undefined : JSON.stringify(body)
+			});
+
+		try {
+			// Nobody chose for an account outside QuickCoop: adult games stay out.
+			expect(await steamLibraryNames(STRANGER, steamProofCookie(STRANGER))).toEqual([
+				'Portal 2',
+				'Embarrassing Game'
+			]);
+
+			expect(
+				(await asOwner('/api/me/hidden-games', 'POST', { name: 'Embarrassing Game™' })).status
+			).toBe(200);
+			// Hidden for the owner too, and for a friend.
+			expect(await steamLibraryNames(OWNER, owner.cookie)).toEqual(['Portal 2']);
+			expect(await steamLibraryNames(OWNER, steamProofCookie(VIEWER))).toEqual(['Portal 2']);
+
+			expect(
+				(await asOwner('/api/me/game-visibility', 'PATCH', { showAdultGames: true })).status
+			).toBe(200);
+			expect(await steamLibraryNames(OWNER, steamProofCookie(VIEWER))).toEqual([
+				'Portal 2',
+				'Adult Game'
+			]);
+
+			const listed = (await (await asOwner('/api/me/game-visibility', 'GET')).json()) as {
+				hiddenGames: Array<{ matchKey: string; name: string }>;
+			};
+			expect(listed.hiddenGames.map((g) => g.name)).toEqual(['Embarrassing Game™']);
+			const key = encodeURIComponent(listed.hiddenGames[0].matchKey);
+			expect((await asOwner(`/api/me/hidden-games/${key}`, 'DELETE')).status).toBe(200);
+			expect(await steamLibraryNames(OWNER, steamProofCookie(VIEWER))).toHaveLength(3);
+		} finally {
+			if (originalSteamKey === undefined) delete process.env.STEAM_API_KEY;
+			else process.env.STEAM_API_KEY = originalSteamKey;
+		}
+	});
+
+	it('reads again from Steam a game flagged as adult for its age rating alone, and counts it', async () => {
+		const originalSteamKey = process.env.STEAM_API_KEY;
+		process.env.STEAM_API_KEY = 'test-steam-key';
+		const PLAYER = '76561198000000410';
+		// Saved by the earlier rule: an 18+ rating made it adult, and no descriptors were kept.
+		await upsertListings(deps, 'steam', [
+			{
+				storeGameId: '9100',
+				title: 'Gory Shooter',
+				description: null,
+				images: [],
+				requirements: {},
+				tags: [],
+				price: null,
+				kind: 'game',
+				isNsfw: true,
+				providerMeta: { appId: 9100, isNsfw: true }
+			}
+		]);
+		fakeFetch = (async (input: string | URL | Request) => {
+			const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+			if (url.includes('GetOwnedGames')) {
+				return Response.json({
+					response: { game_count: 1, games: [{ appid: 9100, name: 'Gory Shooter' }] }
+				});
+			}
+			if (url.includes('appdetails')) {
+				return Response.json({
+					'9100': {
+						success: true,
+						data: {
+							type: 'game',
+							name: 'Gory Shooter',
+							required_age: 18,
+							content_descriptors: { ids: [2, 5] },
+							categories: [{ id: 9, description: 'Co-op' }]
+						}
+					}
+				});
+			}
+			throw new Error(`Unexpected fetch in test: ${url}`);
+		}) as typeof fetch;
+
+		try {
+			const res = await api.request(`/api/steam/library?steamId=${PLAYER}`, {
+				headers: { cookie: steamProofCookie(PLAYER) }
+			});
+			expect(res.status).toBe(200);
+			const body = (await res.json()) as { games: Array<{ name: string }> };
+			expect(body.games.map((g) => g.name)).toEqual(['Gory Shooter']);
+			const [row] = await deps.db.select().from(games).where(eq(games.name, 'Gory Shooter'));
+			expect(row.isNsfw).toBe(false);
 		} finally {
 			if (originalSteamKey === undefined) delete process.env.STEAM_API_KEY;
 			else process.env.STEAM_API_KEY = originalSteamKey;

@@ -5,6 +5,7 @@ import { and, eq } from 'drizzle-orm';
 import type { GameCard } from '$lib/types';
 import { getCachedListings } from '../db/catalog';
 import { DuplicateAccountLinkError, saveExternalAccount } from '../db/external-accounts';
+import { applyGameVisibility, getGameVisibility, ownerOfStoreAccount } from '../db/game-visibility';
 import { externalAccounts } from '../db/schema';
 import { deleteSteamAccess, getSavedSteamGames, steamIdsWithSavedGames } from '../db/steam-access';
 import { deleteSteamFamily } from '../db/steam-family';
@@ -197,12 +198,15 @@ steam.get('/library', async (c) => {
 		);
 	}
 
-	const includeNsfw = c.req.query('includeNsfw') === 'true';
 	const enrich = c.req.query('enrich') !== 'false';
 	const wantsStream = c.req.query('stream') === '1';
 
 	try {
-		let owned = await fetchSteamOwnedGames(deps, steamId);
+		const [ownerVisibility, ownedLive] = await Promise.all([
+			ownerOfStoreAccount(deps, 'steam', steamId).then((owner) => getGameVisibility(deps, owner)),
+			fetchSteamOwnedGames(deps, steamId)
+		]);
+		let owned = ownedLive;
 		let savedAt: number | null = null;
 		if (owned.isPrivate) {
 			const saved = await getSavedSteamGames(deps, steamId);
@@ -227,7 +231,7 @@ steam.get('/library', async (c) => {
 				steamId,
 				isPrivate: false,
 				savedAt,
-				games: owned.games.map(toBasicSteamCard)
+				games: await applyGameVisibility(deps, ownerVisibility, owned.games.map(toBasicSteamCard))
 			});
 		}
 
@@ -244,7 +248,8 @@ steam.get('/library', async (c) => {
 		const buildPayload = async () => {
 			const { games: detailed, excludedAppIds } = await buildSteamGameDetails(deps, uniqueIds, {
 				maxNew: STEAM_LIBRARY_MAX_NEW,
-				includeNsfw,
+				// The owner's choice decides below, together with the games they hid.
+				includeNsfw: true,
 				cachedMap
 			});
 			const detailedByApp = new Map(detailed.map((g) => [g.appId, g]));
@@ -262,7 +267,12 @@ steam.get('/library', async (c) => {
 					return toBasicSteamCard(g);
 				});
 
-			return { steamId, isPrivate: false, savedAt, games };
+			return {
+				steamId,
+				isPrivate: false,
+				savedAt,
+				games: await applyGameVisibility(deps, ownerVisibility, games)
+			};
 		};
 
 		if (wantsStream && uncachedCount > 0) {

@@ -10,6 +10,7 @@ import {
 	replaceUserGamesByProvider
 } from '../db/catalog';
 import { DuplicateAccountLinkError } from '../db/external-accounts';
+import { applyOwnerVisibility } from '../db/game-visibility';
 import { deleteCache, setCache } from '../db/kv-cache';
 import {
 	assertEpicAccountAvailable,
@@ -372,7 +373,9 @@ epic.get('/library', async (c) => {
 				maxEnrich: EPIC_LIBRARY_MAX_NEW,
 				cachedMap
 			});
-			const leanGames = games.map(stripRequirementsRawText);
+			const leanGames = (
+				await applyOwnerVisibility(deps, caller.kind === 'user' ? caller.userId : null, games)
+			).map(stripRequirementsRawText);
 			return {
 				accountId: caller.accountId,
 				synced: true,
@@ -477,12 +480,16 @@ epic.get('/friend-library/:userId', async (c) => {
 		}
 
 		const rows = await getUserLibraryByProvider(deps, friendUserId, 'epic');
-		const games = rows
-			.filter((row) => !isEpicDlc(row))
-			.map((row) => ({
-				appId: hashIdFromString(row.storeGameId),
-				name: row.title
-			}));
+		const games = await applyOwnerVisibility(
+			deps,
+			friendUserId,
+			rows
+				.filter((row) => !isEpicDlc(row))
+				.map((row) => ({
+					appId: hashIdFromString(row.storeGameId),
+					name: row.title
+				}))
+		);
 
 		return c.json({ userId: friendUserId, games });
 	} catch (err) {

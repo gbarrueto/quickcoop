@@ -5,6 +5,11 @@ import { hashIdFromString } from '$lib/domain/matching';
 import type { ServerDeps } from '../deps';
 import { getCachedListings } from '../db/catalog';
 import {
+	applyGameVisibility,
+	applyOwnerVisibility,
+	getGameVisibility
+} from '../db/game-visibility';
+import {
 	SecondaryAccountError,
 	deleteSecondaryAccount,
 	getSecondaryAccountGames,
@@ -199,7 +204,9 @@ secondaryAccounts.get('/:id/library', async (c) => {
 				maxEnrich: EPIC_LIBRARY_MAX_NEW,
 				cachedMap
 			});
-			return { games: games.map(stripRequirementsRawText) };
+			return {
+				games: (await applyOwnerVisibility(deps, userId, games)).map(stripRequirementsRawText)
+			};
 		};
 		if (c.req.query('stream') === '1' && pendingCount > 0) {
 			return ndjsonLibraryStream(
@@ -250,5 +257,10 @@ secondaryAccounts.get('/of/:userId', async (c) => {
 			}
 		})
 	);
-	return c.json(libraries);
+	const visibility = await getGameVisibility(deps, targetId);
+	const [steam, epic] = await Promise.all([
+		applyGameVisibility(deps, visibility, libraries.steam),
+		applyGameVisibility(deps, visibility, libraries.epic)
+	]);
+	return c.json({ steam, epic });
 });

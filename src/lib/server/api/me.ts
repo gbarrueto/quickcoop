@@ -1,7 +1,16 @@
-import { Hono } from 'hono';
+import { Hono, type Context } from 'hono';
 import { getCookie } from 'hono/cookie';
 import { eq } from 'drizzle-orm';
 import { sanitizePlayerSpecs } from '$lib/domain/specs';
+import { z } from 'zod';
+import { gameMatchKey } from '$lib/domain/matching';
+import {
+	getGameVisibility,
+	hideGame,
+	listHiddenGames,
+	setShowAdultGames,
+	showHiddenGame
+} from '../db/game-visibility';
 import { externalAccounts, user as userTable } from '../db/schema';
 import {
 	EPIC_GUEST_MIGRATE_MAX_AGE_MS,
@@ -105,4 +114,57 @@ me.patch('/specs', async (c) => {
 		.where(eq(userTable.id, userId));
 
 	return c.json({ saved: true });
+});
+
+const SIGN_IN_TO_CHOOSE = 'Sign in to choose which of your games count.';
+
+function requireUserId(c: Context<ApiEnv>): string | Response {
+	return c.get('userId') ?? c.json({ error: SIGN_IN_TO_CHOOSE }, 401);
+}
+
+async function gameVisibilityPayload(c: Context<ApiEnv>, userId: string) {
+	const deps = c.var.deps;
+	const [visibility, hiddenGames] = await Promise.all([
+		getGameVisibility(deps, userId),
+		listHiddenGames(deps, userId)
+	]);
+	return { showAdultGames: visibility.showAdult, hiddenGames };
+}
+
+/** Which of the caller's games count: games with sexual content, and the games they hid. */
+me.get('/game-visibility', async (c) => {
+	const userId = requireUserId(c);
+	if (userId instanceof Response) return userId;
+	return c.json(await gameVisibilityPayload(c, userId));
+});
+
+me.patch('/game-visibility', async (c) => {
+	const userId = requireUserId(c);
+	if (userId instanceof Response) return userId;
+	const parsed = z
+		.object({ showAdultGames: z.boolean() })
+		.safeParse(await c.req.json().catch(() => null));
+	if (!parsed.success) return c.json({ error: 'showAdultGames must be true or false' }, 400);
+	await setShowAdultGames(c.var.deps, userId, parsed.data.showAdultGames);
+	return c.json(await gameVisibilityPayload(c, userId));
+});
+
+me.post('/hidden-games', async (c) => {
+	const userId = requireUserId(c);
+	if (userId instanceof Response) return userId;
+	const parsed = z
+		.object({ name: z.string().trim().min(1).max(300) })
+		.safeParse(await c.req.json().catch(() => null));
+	if (!parsed.success || !gameMatchKey(parsed.data)) {
+		return c.json({ error: 'Name the game to hide.' }, 400);
+	}
+	await hideGame(c.var.deps, userId, parsed.data.name);
+	return c.json(await gameVisibilityPayload(c, userId));
+});
+
+me.delete('/hidden-games/:matchKey', async (c) => {
+	const userId = requireUserId(c);
+	if (userId instanceof Response) return userId;
+	await showHiddenGame(c.var.deps, userId, c.req.param('matchKey'));
+	return c.json(await gameVisibilityPayload(c, userId));
 });

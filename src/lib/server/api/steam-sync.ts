@@ -124,7 +124,7 @@ steamSync.post('/', async (c) => {
 			linked: !linkedSteamId,
 			access: await getSteamAccessSummary(deps, userId),
 			familyRead: familySync === undefined ? 'unavailable' : familySync ? 'found' : 'none',
-			family: family ? await familyPayload(deps, family, steamId) : null
+			family: family ? await familyPayload(deps, family, steamId, userId) : null
 		});
 	} catch (err) {
 		if (err instanceof SteamTokenError) return c.json({ error: err.message }, 400);

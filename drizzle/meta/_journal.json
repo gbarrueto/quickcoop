@@ -43,6 +43,13 @@
       "when": 1797395566452,
       "tag": "0005_steam_access",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "6",
+      "when": 1797406534734,
+      "tag": "0006_game_visibility",
+      "breakpoints": true
     }
   ]
 }

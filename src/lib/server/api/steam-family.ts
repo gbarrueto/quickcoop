@@ -2,6 +2,7 @@ import { Hono, type Context } from 'hono';
 import { z } from 'zod';
 import type { ServerDeps } from '../deps';
 import { getLinkedAccountId } from '../db/external-accounts';
+import { applyOwnerVisibility } from '../db/game-visibility';
 import {
 	SteamFamilyError,
 	deleteSteamFamily,
@@ -56,7 +57,8 @@ async function lendableCards(
 	const { games, excludedAppIds } = await buildSteamGameDetails(
 		deps,
 		lendable.map((app) => app.appId),
-		{ maxNew: FAMILY_MAX_NEW_DETAILS }
+		// The family owner's choice decides, in familyPayload.
+		{ maxNew: FAMILY_MAX_NEW_DETAILS, includeNsfw: true }
 	);
 	const detailed = new Map(games.map((game) => [game.appId, game]));
 	return lendable
@@ -86,7 +88,8 @@ async function lendableCards(
 export async function familyPayload(
 	deps: ServerDeps,
 	family: SteamFamilyRecord,
-	ownSteamId: string
+	ownSteamId: string,
+	ownerUserId: string
 ) {
 	const [profileList, apps] = await Promise.all([
 		fetchSteamProfiles(deps, family.memberSteamIds),
@@ -103,7 +106,9 @@ export async function familyPayload(
 				profiles.get(steamId) ?? { steamId, name: steamId, avatar: null, isPrivate: true }
 		),
 		apps: apps?.map(({ appId, ownerSteamIds, shareable }) => ({ appId, ownerSteamIds, shareable })),
-		games: apps ? await lendableCards(deps, apps, ownSteamId) : undefined
+		games: apps
+			? await applyOwnerVisibility(deps, ownerUserId, await lendableCards(deps, apps, ownSteamId))
+			: undefined
 	};
 }
 
@@ -112,7 +117,7 @@ steamFamily.get('/', async (c) => {
 	if (caller instanceof Response) return caller;
 	const family = await getSteamFamily(c.var.deps, caller.userId);
 	return c.json({
-		family: family ? await familyPayload(c.var.deps, family, caller.steamId) : null
+		family: family ? await familyPayload(c.var.deps, family, caller.steamId, caller.userId) : null
 	});
 });
 
@@ -132,7 +137,9 @@ steamFamily.put('/', async (c) => {
 			caller.steamId,
 			parsed.data.memberSteamIds
 		);
-		return c.json({ family: await familyPayload(c.var.deps, family, caller.steamId) });
+		return c.json({
+			family: await familyPayload(c.var.deps, family, caller.steamId, caller.userId)
+		});
 	} catch (err) {
 		if (err instanceof SteamFamilyError) return c.json({ error: err.message }, 400);
 		throw err;
@@ -179,15 +186,18 @@ steamFamily.get('/resolve', async (c) => {
  * library Steam keeps private add nothing.
  */
 async function manualFamilyApps(deps: ServerDeps, memberSteamIds: string[]) {
+	const names = new Map<number, string>();
 	const members = await Promise.all(
 		memberSteamIds.map(async (steamId) => {
 			const owned = await fetchSteamOwnedGames(deps, steamId).catch(() => null);
+			for (const game of owned?.games ?? []) if (game.name) names.set(game.appid, game.name);
 			return { steamId, games: owned?.games.map((game) => ({ appId: game.appid })) ?? null };
 		})
 	);
 	const family = buildSteamFamily('manual', members);
 	return [...family.apps].map(([appId, app]) => ({
 		appId,
+		name: names.get(appId) ?? null,
 		ownerSteamIds: app.ownerSteamIds,
 		shareable: app.shareable
 	}));
@@ -211,13 +221,23 @@ steamFamily.get('/of/:userId', async (c) => {
 			return c.json({ error: 'Forbidden' }, 403);
 		}
 	}
-	const apps =
+	const named =
 		family.source === 'steam_sync'
-			? (await getSteamFamilyApps(deps, family.id)).map(({ appId, ownerSteamIds, shareable }) => ({
-					appId,
-					ownerSteamIds,
-					shareable
-				}))
+			? await getSteamFamilyApps(deps, family.id)
 			: await manualFamilyApps(deps, family.memberSteamIds);
+	// The family's games count for its owner, so their choices apply; a game Steam did not name
+	// cannot be matched to a hidden or adult game and stays.
+	const visible = new Set(
+		(
+			await applyOwnerVisibility(
+				deps,
+				targetUserId,
+				named.flatMap((app) => (app.name ? [{ appId: app.appId, name: app.name }] : []))
+			)
+		).map((app) => app.appId)
+	);
+	const apps = named
+		.filter((app) => !app.name || visible.has(app.appId))
+		.map(({ appId, ownerSteamIds, shareable }) => ({ appId, ownerSteamIds, shareable }));
 	return c.json({ memberSteamIds: family.memberSteamIds, apps });
 });

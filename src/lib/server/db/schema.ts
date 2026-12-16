@@ -17,6 +17,8 @@ export const user = sqliteTable('user', {
 	emailVerified: integer('email_verified', { mode: 'boolean' }).notNull().default(false),
 	image: text('image'),
 	playerSpecsJson: text('player_specs_json'),
+	/** Games with sexual content count in this player's libraries, for them and their friends. */
+	showAdultGames: integer('show_adult_games', { mode: 'boolean' }).notNull().default(false),
 	createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
 	updatedAt: integer('updated_at', { mode: 'timestamp_ms' }).notNull()
 });
@@ -272,6 +274,21 @@ export const steamAccessFriends = sqliteTable(
 		friendSteamId: text('friend_steam_id').notNull()
 	},
 	(t) => [primaryKey({ columns: [t.userId, t.friendSteamId] })]
+);
+
+/** Games a player left out of every library counted as theirs, by `gameMatchKey`. */
+export const hiddenGames = sqliteTable(
+	'hidden_games',
+	{
+		userId: text('user_id')
+			.notNull()
+			.references(() => user.id, { onDelete: 'cascade' }),
+		matchKey: text('match_key').notNull(),
+		/** The name shown in the list of hidden games. */
+		name: text('name').notNull(),
+		createdAt: integer('created_at').notNull()
+	},
+	(t) => [primaryKey({ columns: [t.userId, t.matchKey] })]
 );
 
 /** Key-value cache with an expiry time. */
