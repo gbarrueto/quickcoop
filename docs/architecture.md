@@ -26,6 +26,8 @@ Flujo de ramas: cada cambio sale de `development` en su propia rama, entra por P
 | Preview (Vercel)            | `development` | `qcoop-dev`                                                   |
 | Servidor local (`pnpm dev`) | -             | `qcoop-dev` vía `.env.local`, o `file:local.db` sin variables |
 
+Las ramas de trabajo no despliegan (`"**": false` en `vercel.json`; `*` no cubre nombres con `/`, como `fix/...`), así que nunca construyen sin base.
+
 `qcoop-dev` se creó el 2026-12-16 como copia de `qcoop` (`turso db create --from-db`), así que tiene datos reales de producción de esa fecha.
 
 ### Variables de entorno
@@ -389,7 +391,7 @@ Extensión MV3 publicada en Chrome Web Store (mismo id que la antigua extensión
 | 2026-12-14 | Familia de Steam: tres vías por confiabilidad; `steamLoginSecure` usado una vez; extensión renombrada a QCoop Connector; solo usuarios con cuenta                    | PR #75                    |
 | 2026-12-15 | Cuentas adicionales (opción B): hasta 3 por tienda, propiedad probada iniciando sesión, cuentan para amigos de QuickCoop                                             | PR #77                    |
 | 2026-12-15 | El servidor decide quién ve una biblioteca de Steam: dueño, amigos de Steam y amigos de QuickCoop; prueba de Steam 30 días para ver, 24 h para vincular              | PR #78                    |
-| 2026-12-16 | Base aparte `qcoop-dev` para `development` y el servidor local; cada despliegue migra su base en el build de Vercel; CI exige la migración de cada cambio de esquema | `chore/deploy-migrations` |
+| 2026-12-16 | Base aparte `qcoop-dev` para `development` y el servidor local; cada despliegue migra su base en el build de Vercel; CI exige la migración de cada cambio de esquema; las ramas con `/` dejan de desplegar previews | `chore/deploy-migrations` |
 
 ### Pendiente conocido
 

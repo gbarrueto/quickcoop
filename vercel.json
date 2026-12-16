@@ -5,7 +5,7 @@
 		"deploymentEnabled": {
 			"main": true,
 			"development": true,
-			"*": false
+			"**": false
 		}
 	}
 }
