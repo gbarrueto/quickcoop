@@ -364,7 +364,7 @@
 						class="flex flex-wrap items-center justify-between gap-3 border-t border-border/60 pt-5"
 					>
 						<p class="text-sm text-muted-foreground">
-							Leaves it out of your libraries, for you and your friends.
+							Hidden games don't count for you or your friends.
 						</p>
 						<button
 							type="button"

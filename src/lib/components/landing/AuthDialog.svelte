@@ -66,7 +66,7 @@
 					: await authClient.signUp.email({ email: cleanEmail, password, name: cleanName });
 
 			if (res.error) {
-				error = res.error.message || 'Authentication failed. Please check your credentials.';
+				error = res.error.message || 'Could not sign in. Check your email and password.';
 				return;
 			}
 
@@ -81,7 +81,7 @@
 
 			finishSignIn();
 		} catch (err) {
-			error = err instanceof Error ? err.message : 'Authentication failed.';
+			error = err instanceof Error ? err.message : 'Could not sign in.';
 		} finally {
 			loading = false;
 		}
@@ -117,7 +117,7 @@
 			pendingGuest = null;
 			finishSignIn();
 		} catch (err) {
-			error = err instanceof Error ? err.message : 'Could not clear temporary connections.';
+			error = err instanceof Error ? err.message : 'Could not discard the accounts connected in this browser.';
 		} finally {
 			confirming = false;
 		}

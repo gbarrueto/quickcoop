@@ -15,11 +15,11 @@
 	<div
 		class="space-y-2 rounded-xl border border-emerald-400/20 bg-emerald-400/5 px-4 py-3 text-xs text-emerald-300"
 	>
-		<p class="font-medium">Automatic mode (QCoop browser extension detected)</p>
+		<p class="font-medium">QCoop Connector captures the code for you</p>
 		<ol class="list-inside list-decimal space-y-1 text-left">
 			<li>Click "Sync with Epic" below</li>
 			<li>Log in to your Epic account in the popup</li>
-			<li>We capture the code and import your {reads} automatically</li>
+			<li>QuickCoop imports your {reads}</li>
 		</ol>
 	</div>
 {:else}

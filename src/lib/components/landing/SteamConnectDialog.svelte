@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import { CircleCheckBig, SquareArrowOutUpRight } from '@lucide/svelte';
+	import { CircleCheckBig } from '@lucide/svelte';
 	import Modal from '$lib/components/Modal.svelte';
 	import { STORES } from '$lib/platforms';
 	import { sessionStore } from '$lib/stores/session.svelte';
@@ -67,7 +67,7 @@
 			answered = true;
 			popup?.close();
 			isWaiting = false;
-			steamError = msg.error || 'Steam authentication failed.';
+			steamError = msg.error || 'Could not sign in with Steam.';
 		}
 	}
 
@@ -101,30 +101,6 @@
 	</div>
 
 	<div class="space-y-5 px-6 py-6">
-		<section
-			class="rounded-2xl border border-border bg-tertiary/10 p-4 text-center"
-			aria-labelledby="steam-privacy-title"
-		>
-			<div class="mb-2 flex items-center justify-center gap-2">
-				<h3 id="steam-privacy-title" class="font-semibold">Privacy information</h3>
-				<a
-					href="/privacy"
-					class="text-primary/80 transition-colors hover:text-primary"
-					aria-label="Read privacy policy"
-				>
-					<SquareArrowOutUpRight class="h-4 w-4" />
-				</a>
-			</div>
-			<p class="text-sm text-muted-foreground">
-				By continuing, QCoop will request <strong class="hl-safe">read access</strong> to the
-				following <strong class="hl-safe">public</strong> Steam account data:
-			</p>
-			<ul class="mt-3 space-y-1 text-sm text-muted-foreground">
-				<li>Owned game library</li>
-				<li>Friends list</li>
-			</ul>
-		</section>
-
 		<section class="space-y-3 text-center" aria-labelledby="steam-auth-title">
 			<h3 id="steam-auth-title" class="font-semibold">Sign in with Steam</h3>
 
@@ -134,7 +110,7 @@
 						class="flex flex-col items-center gap-1 rounded-xl border border-primary/30 bg-primary/10 px-4 py-3 text-sm text-primary"
 					>
 						<div class="flex items-center gap-2 font-medium">
-							Steam authenticated successfully
+							Steam connected
 							<CircleCheckBig class="h-4 w-4" />
 						</div>
 						<span class="font-mono text-xs text-muted-foreground">
@@ -159,6 +135,12 @@
 					{/if}
 				</div>
 			{:else}
+				<p class="text-sm text-muted-foreground">
+					QuickCoop reads your <strong class="hl-safe">public</strong> game library and friends list.
+					<a href="/privacy" class="text-primary/80 underline-offset-2 hover:text-primary hover:underline">
+						Privacy policy
+					</a>
+				</p>
 				<div class="flex justify-center">
 					<button
 						type="button"
@@ -178,7 +160,7 @@
 			{/if}
 
 			{#if isWaiting}
-				<p class="text-sm text-primary">Waiting for Steam authentication...</p>
+				<p class="text-sm text-primary">Waiting for Steam…</p>
 			{/if}
 
 			{#if steamError}

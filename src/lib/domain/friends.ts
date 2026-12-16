@@ -144,13 +144,13 @@ export function buildFriendNotices(
 			notices.push({
 				profileId: profile.profileId,
 				name,
-				message: 'Private Steam profile — game library is hidden.'
+				message: 'Private Steam profile. Its games are hidden.'
 			});
 		} else if (status === 'unlinked') {
 			notices.push({
 				profileId: profile.profileId,
 				name,
-				message: 'Not on QuickCoop yet — ask them to sign in to share their Epic library.'
+				message: 'Not on QuickCoop. Their Epic games show once they sign up and connect Epic.'
 			});
 		}
 		for (const id of profile.identities) {

@@ -10,7 +10,7 @@
 
 <AccountSection
 	title="Games"
-	description="Choose which of your games count, for you and for your friends."
+	description="Choose which of your games count in matches."
 	bodyClass="flex flex-col gap-5"
 >
 	<div class="flex items-center gap-3.5">

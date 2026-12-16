@@ -117,7 +117,7 @@ steam.get('/callback', async (c) => {
 		return c.html(
 			popupCallbackHtml(origin, {
 				type: 'steam-auth-error',
-				error: 'Steam authentication failed'
+				error: 'Could not sign in with Steam.'
 			})
 		);
 	}
@@ -126,7 +126,7 @@ steam.get('/callback', async (c) => {
 steam.post('/link', async (c) => {
 	const deps = c.var.deps;
 	const userId = c.get('userId');
-	if (!userId) return c.json({ error: 'Authentication required' }, 401);
+	if (!userId) return c.json({ error: 'Sign in to QuickCoop first.' }, 401);
 
 	const body = (await c.req.json().catch(() => null)) as { steamId?: unknown } | null;
 	const steamId = typeof body?.steamId === 'string' ? body.steamId.trim() : '';
@@ -138,7 +138,7 @@ steam.post('/link', async (c) => {
 		maxAgeSeconds: STEAM_PROOF_LINK_MAX_AGE_SECONDS
 	});
 	if (!proofSteamId || proofSteamId !== steamId) {
-		return c.json({ error: 'Steam ownership verification required' }, 403);
+		return c.json({ error: 'Sign in with Steam again to link this account.' }, 403);
 	}
 
 	await deps.ready();

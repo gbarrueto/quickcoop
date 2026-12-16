@@ -156,9 +156,9 @@
 					{#if synced}
 						{familyStore.own?.name ?? 'Your family'} as Steam listed it{syncedOn
 							? ` on ${syncedOn}`
-							: ''}. Games it can lend you count as yours, one player per copy.
+							: ''}. Games it can lend you count as yours. Each copy covers one player.
 					{:else}
-						Games your family can lend you count as yours, one player per copy.
+						Games your family can lend you count as yours. Each copy covers one player.
 					{/if}
 				</p>
 			</div>
