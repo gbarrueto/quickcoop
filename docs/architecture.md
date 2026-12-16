@@ -86,36 +86,37 @@ flowchart LR
 
 ### 4.1 Por dato
 
-| Dato                                        | Origen                                                       | Dónde vive                                                                                                      | Duración                                  |
-| ------------------------------------------- | ------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------- | ----------------------------------------- |
-| Cuenta de QuickCoop                         | Registro con email                                           | `user`, `session`, `account` (Better Auth)                                                                      | Hasta borrar la cuenta                    |
-| Cuenta principal de Steam                   | Inicio de sesión OpenID                                      | Con sesión: `external_accounts`. Sin sesión: cookie `qcoop_steam_proof` y `localStorage`                        | Cookie 30 días                            |
-| Biblioteca de Steam (propia o de un amigo)  | `IPlayerService/GetOwnedGames` con la clave del servidor     | No se guarda: se lee en cada carga. El navegador la tiene en la caché de TanStack Query                         | 5 a 30 min en el navegador                |
-| Lista de amigos de Steam                    | `ISteamUser/GetFriendList` + `GetPlayerSummaries`            | No se guarda. Para revisar permisos, solo los SteamID quedan en memoria del proceso                             | 5 min en memoria                          |
-| Cuenta de Epic y sus amigos                 | OAuth de Epic, token usado una vez                           | Con sesión: `external_accounts` (`display_name`, `friends_json`). Sin sesión: `kv_cache` `epic:snapshot:<uuid>` | Invitado: 7 días                          |
-| Biblioteca de Epic                          | Library service de Epic durante la sincronización            | Con sesión: `user_games`. Sin sesión: dentro del snapshot de invitado                                           | Hasta la próxima sincronización           |
-| Cuentas adicionales de Steam                | OpenID con esa cuenta                                        | `secondary_accounts`; sus juegos se leen en cada carga                                                          | Hasta quitarla                            |
-| Cuentas adicionales de Epic                 | OAuth de Epic, token usado una vez                           | `secondary_accounts` + `secondary_account_games`                                                                | Hasta la próxima actualización ("Update") |
-| Familia de Steam                            | A mano, QCoop Connector o `steamLoginSecure` pegado          | `steam_family_groups`, `steam_family_members`; leída de Steam también `steam_family_apps`                       | Hasta borrarla o desconectar Steam        |
-| Game Pass del jugador                       | El jugador marca que lo tiene                                | `localStorage` (`hasGamePass`)                                                                                  | En ese navegador                          |
-| Catálogo de Game Pass                       | Catálogo público de Microsoft                                | `kv_cache` `xbox:gamepass_catalog`                                                                              | 24 h                                      |
-| Lista importada de juegos                   | El jugador la arma en el diálogo de importar                 | `localStorage` (`importedGames`)                                                                                | En ese navegador                          |
-| Specs del PC propio                         | El jugador                                                   | Con sesión: `user.player_specs_json` y `localStorage`. Sin sesión: `localStorage`                               | Hasta cambiarlas                          |
-| Specs de otros jugadores del grupo          | El jugador, en el diálogo de requisitos                      | Solo memoria (`requirementsStore.playerSpecsById`)                                                              | Hasta recargar                            |
-| Uniones manuales de amigos                  | El jugador, con "Link account"                               | `localStorage` (`mergedFriendGroups`)                                                                           | En ese navegador                          |
-| Uniones automáticas de amigos               | Cuentas de un mismo usuario de QuickCoop                     | No se guardan: se derivan de `external_accounts` en cada carga                                                  | -                                         |
-| Datos de juegos (nombre, tags, co-op, etc.) | Steam `appdetails`, Epic store-content y catalog, IGDB, ITAD | `games` + `game_listings` (catálogo compartido)                                                                 | Se refresca al faltar datos               |
-| Requisitos de PC                            | `pc_requirements` de Steam                                   | `game_listings.requirements_json`                                                                               | Con el listado                            |
-| Juegos populares                            | Steam                                                        | `kv_cache` `steam:trending_multiplayer`                                                                         | 24 h                                      |
-| Token de IGDB                               | Twitch `client_credentials`                                  | `kv_cache` `igdb:oauth_token`                                                                                   | Su expiración menos 5 min                 |
-| Mapa de productos de Epic                   | `store-content` de Epic                                      | `kv_cache` `epic:product_mapping`                                                                               | 24 h                                      |
+| Dato                                        | Origen                                                                      | Dónde vive                                                                                                      | Duración                                     |
+| ------------------------------------------- | --------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- | -------------------------------------------- |
+| Cuenta de QuickCoop                         | Registro con email                                                          | `user`, `session`, `account` (Better Auth)                                                                      | Hasta borrar la cuenta                       |
+| Cuenta principal de Steam                   | Inicio de sesión OpenID                                                     | Con sesión: `external_accounts`. Sin sesión: cookie `qcoop_steam_proof` y `localStorage`                        | Cookie 30 días                               |
+| Biblioteca de Steam (propia o de un amigo)  | `IPlayerService/GetOwnedGames` con la clave del servidor                    | No se guarda: se lee en cada carga. El navegador la tiene en la caché de TanStack Query                         | 5 a 30 min en el navegador                   |
+| Juegos y amigos propios leídos con acceso   | `GetOwnedGames` y `IFriendsListService` con el acceso del usuario           | `steam_access`, `steam_access_games` (con horas jugadas), `steam_access_friends` (solo SteamID)                 | Hasta la próxima lectura o desconectar Steam |
+| Lista de amigos de Steam                    | `ISteamUser/GetFriendList` + `GetPlayerSummaries`                           | No se guarda. Para revisar permisos, solo los SteamID quedan en memoria del proceso                             | 5 min en memoria                             |
+| Cuenta de Epic y sus amigos                 | OAuth de Epic, token usado una vez                                          | Con sesión: `external_accounts` (`display_name`, `friends_json`). Sin sesión: `kv_cache` `epic:snapshot:<uuid>` | Invitado: 7 días                             |
+| Biblioteca de Epic                          | Library service de Epic durante la sincronización                           | Con sesión: `user_games`. Sin sesión: dentro del snapshot de invitado                                           | Hasta la próxima sincronización              |
+| Cuentas adicionales de Steam                | OpenID con esa cuenta                                                       | `secondary_accounts`; sus juegos se leen en cada carga                                                          | Hasta quitarla                               |
+| Cuentas adicionales de Epic                 | OAuth de Epic, token usado una vez                                          | `secondary_accounts` + `secondary_account_games`                                                                | Hasta la próxima actualización ("Update")    |
+| Familia de Steam                            | A mano, o en la lectura con acceso a Steam (Connector o `steamLoginSecure`) | `steam_family_groups`, `steam_family_members`; leída de Steam también `steam_family_apps`                       | Hasta borrarla o desconectar Steam           |
+| Game Pass del jugador                       | El jugador marca que lo tiene                                               | `localStorage` (`hasGamePass`)                                                                                  | En ese navegador                             |
+| Catálogo de Game Pass                       | Catálogo público de Microsoft                                               | `kv_cache` `xbox:gamepass_catalog`                                                                              | 24 h                                         |
+| Lista importada de juegos                   | El jugador la arma en el diálogo de importar                                | `localStorage` (`importedGames`)                                                                                | En ese navegador                             |
+| Specs del PC propio                         | El jugador                                                                  | Con sesión: `user.player_specs_json` y `localStorage`. Sin sesión: `localStorage`                               | Hasta cambiarlas                             |
+| Specs de otros jugadores del grupo          | El jugador, en el diálogo de requisitos                                     | Solo memoria (`requirementsStore.playerSpecsById`)                                                              | Hasta recargar                               |
+| Uniones manuales de amigos                  | El jugador, con "Link account"                                              | `localStorage` (`mergedFriendGroups`)                                                                           | En ese navegador                             |
+| Uniones automáticas de amigos               | Cuentas de un mismo usuario de QuickCoop                                    | No se guardan: se derivan de `external_accounts` en cada carga                                                  | -                                            |
+| Datos de juegos (nombre, tags, co-op, etc.) | Steam `appdetails`, Epic store-content y catalog, IGDB, ITAD                | `games` + `game_listings` (catálogo compartido)                                                                 | Se refresca al faltar datos                  |
+| Requisitos de PC                            | `pc_requirements` de Steam                                                  | `game_listings.requirements_json`                                                                               | Con el listado                               |
+| Juegos populares                            | Steam                                                                       | `kv_cache` `steam:trending_multiplayer`                                                                         | 24 h                                         |
+| Token de IGDB                               | Twitch `client_credentials`                                                 | `kv_cache` `igdb:oauth_token`                                                                                   | Su expiración menos 5 min                    |
+| Mapa de productos de Epic                   | `store-content` de Epic                                                     | `kv_cache` `epic:product_mapping`                                                                               | 24 h                                         |
 
 ### 4.2 Lo que nunca se guarda
 
 - **Tokens de Epic** (`access_token`, `refresh_token`): se usan en memoria durante una petición y se revocan con `sessions/kill` en un `finally`. Ninguna tabla, caché, cookie ni `localStorage` los recibe.
-- **`steamLoginSecure` y el JWT de Steam**: se usan una vez para leer la familia y se descartan. No se registran en logs.
-- **Contraseña o sesión de Steam**: el inicio de sesión es OpenID; QuickCoop solo recibe el SteamID64.
-- **Cookies de Steam en la extensión**: QCoop Connector no pide el permiso `cookies`.
+- **`steamLoginSecure`, el JWT de Steam y la clave de la Web API de un usuario**: se usan en una sola petición para leer su cuenta y se descartan. No se registran en logs ni aparecen en errores.
+- **Contraseña de Steam**: el inicio de sesión es OpenID; QuickCoop solo recibe el SteamID64.
+- **La sesión de Steam que entrega QCoop Connector**: la extensión lee la cookie `steamLoginSecure` (permiso `cookies`) solo cuando el usuario pide una lectura, y QuickCoop la trata igual que una pegada.
 - **El grafo de amigos de Steam** en `kv_cache`: los SteamID de una lista de amigos viven solo en la memoria del proceso, 5 minutos.
 
 ### 4.3 Base de datos
@@ -135,6 +136,9 @@ Esquema en [`src/lib/server/db/schema.ts`](../src/lib/server/db/schema.ts).
 | `steam_family_groups`                | Una familia por usuario: `source` (`manual` \| `steam_sync`), `enabled`, id y nombre de Steam si se leyó de Steam                                                                                             |
 | `steam_family_members`               | SteamID64 de cada miembro                                                                                                                                                                                     |
 | `steam_family_apps`                  | Biblioteca compartida que Steam informó (solo `steam_sync`): `owner_steam_ids_json`, `shareable`                                                                                                              |
+| `steam_access`                       | Última lectura de la cuenta de Steam propia: `steam_id` (cuenta principal al leer), `friends_read_at`, `synced_at`                                                                                            |
+| `steam_access_games`                 | Juegos de esa lectura: `app_id`, `name`, `playtime_minutes`                                                                                                                                                   |
+| `steam_access_friends`               | SteamID de los amigos de esa lectura                                                                                                                                                                          |
 | `kv_cache`                           | Caché con TTL: `key`, `value_json`, `expires_at`. Tiene una capa en memoria (máx. 5 min, 500 entradas) que se salta con `skipL1`                                                                              |
 
 Garantías del catálogo (`db/catalog.ts`): los juegos base se guardan antes que sus DLC; dos tiendas con el mismo `normalized_name` comparten la fila de `games` y suman tags y modos; volver a guardar un listado lo actualiza en su lugar sin dejar filas huérfanas.
@@ -168,6 +172,7 @@ Garantías del catálogo (`db/catalog.ts`): los juegos base se guardan antes que
 | Specs propias                                           | Solo en ese navegador                         | Guardadas en la cuenta  |
 | `/account` (configuración)                              | No: redirige a `/` y abre el inicio de sesión | Sí                      |
 | Familia de Steam                                        | No: se ofrece iniciar sesión                  | Sí                      |
+| Acceso a Steam (juegos y amigos aunque sean privados)   | No                                            | Sí, en `/account`       |
 | Cuentas adicionales                                     | No                                            | Hasta 3 por tienda      |
 | Ver qué amigos están en QuickCoop (insignia QCoop)      | Sí, en Steam y en Epic                        | Sí                      |
 | Contar la biblioteca de Epic de un amigo con cuenta     | Si son amigos en Epic en ambas direcciones    | Igual                   |
@@ -181,7 +186,7 @@ Al iniciar sesión, el diálogo pregunta qué conexiones de invitado conservar: 
 QuickCoop lee Steam con una sola clave de servidor, y Steam responde a esa clave con todo lo que su dueño podría ver, incluidas bibliotecas en "solo amigos". Por eso el servidor, y no Steam, decide quién recibe los juegos de una cuenta (`canSeeSteamLibrary` en `src/lib/server/api/steam-access.ts`). `GET /api/steam/library` entrega la biblioteca de un SteamID solo si es:
 
 1. Una cuenta de quien pide: la de su prueba `qcoop_steam_proof`, su cuenta principal vinculada, una de sus cuentas adicionales o un miembro de su propia familia de Steam.
-2. Un amigo de Steam de esas cuentas.
+2. Un amigo de Steam de esas cuentas. La amistad se revisa en ambas listas, porque en Steam es mutua: si una es privada, responde la otra. Una lista privada que su dueño guardó con acceso a Steam cuenta como la de Steam.
 3. La cuenta principal de un usuario de QuickCoop que es su amigo (en Steam, o en Epic en ambas direcciones).
 
 Sin ninguna cuenta de Steam probada responde 401; si no se cumple ninguna condición, 403. `GET /api/steam/friends` solo responde al dueño de la cuenta.
@@ -190,14 +195,14 @@ Las cuentas adicionales y la familia de un amigo nunca se piden por SteamID: se 
 
 ### 5.3 Qué ven los demás de un usuario con cuenta
 
-| Dato del usuario                     | Quién lo ve                                                        |
-| ------------------------------------ | ------------------------------------------------------------------ |
-| Que está en QuickCoop                | Sus amigos de Steam y de Epic, al cargar su propia lista de amigos |
-| Biblioteca principal de Steam        | Él y sus amigos de Steam, y sus amigos de QuickCoop (regla 5.2)    |
-| Biblioteca de Epic                   | Amigos de Epic en ambas direcciones, con su Epic sincronizado      |
-| Cuentas adicionales (juegos)         | Sus amigos de QuickCoop (Steam, o Epic en ambas direcciones)       |
-| Familia de Steam (miembros y juegos) | Miembros de esa familia y sus amigos de Steam                      |
-| Specs, email, uniones manuales       | Nadie                                                              |
+| Dato del usuario                     | Quién lo ve                                                                                                           |
+| ------------------------------------ | --------------------------------------------------------------------------------------------------------------------- |
+| Que está en QuickCoop                | Sus amigos de Steam y de Epic, al cargar su propia lista de amigos                                                    |
+| Biblioteca principal de Steam        | Él y sus amigos de Steam, y sus amigos de QuickCoop (regla 5.2). Si Steam la oculta, la que guardó con acceso a Steam |
+| Biblioteca de Epic                   | Amigos de Epic en ambas direcciones, con su Epic sincronizado                                                         |
+| Cuentas adicionales (juegos)         | Sus amigos de QuickCoop (Steam, o Epic en ambas direcciones)                                                          |
+| Familia de Steam (miembros y juegos) | Miembros de esa familia y sus amigos de Steam                                                                         |
+| Specs, email, uniones manuales       | Nadie                                                                                                                 |
 
 ---
 
@@ -208,7 +213,7 @@ Las cuentas adicionales y la familia de un amigo nunca se piden por SteamID: se 
 `STEAM_API_KEY` pertenece a una cuenta de Steam. Steam contesta `GetOwnedGames` y `GetFriendList` según las amistades de esa cuenta: una biblioteca en "solo amigos" se lee si su dueño es amigo de la cuenta de la clave. Consecuencias:
 
 - La regla de acceso de la sección 5.2 evita que esto filtre bibliotecas a terceros.
-- Una biblioteca en "solo amigos" de alguien que no es amigo de la cuenta de la clave no se puede leer, aunque quien mira sí sea su amigo. Se resolverá con el acceso de cada usuario a Steam (ticket 012).
+- Una biblioteca en "solo amigos" de alguien que no es amigo de la cuenta de la clave no se puede leer con ella, aunque quien mira sí sea su amigo. Si su dueño dio acceso a Steam (6.6), se usa la guardada.
 - Steam no expone sin credenciales si una biblioteca es pública: el ajuste "detalles de juegos" no aparece en el XML público del perfil, y la página de juegos exige iniciar sesión.
 
 ### 6.2 Inicio de sesión (OpenID 2.0)
@@ -235,12 +240,27 @@ Al terminar se firma `qcoop_steam_proof`. Sirve 30 días para ver bibliotecas, p
 Solo para usuarios con cuenta y Steam vinculado. Tres formas de armarla, ordenadas de más a menos confiable; la interfaz no promociona igual la tercera:
 
 1. **A mano:** el usuario elige miembros (amigos o un link/SteamID, máximo 6 con él). Se guardan solo los miembros; sus bibliotecas públicas se leen en cada carga.
-2. **QCoop Connector:** la extensión lee la familia en `store.steampowered.com/account/familymanagement` con la sesión abierta del usuario, usando los endpoints de la propia página, y la envía a `POST /api/steam/family/import`. Se acepta si el usuario es miembro y cada dueño de juego también.
-3. **`steamLoginSecure` pegado (avanzado):** el servidor extrae el JWT, comprueba que sea de la cuenta vinculada, llama a `IFamilyGroupsService` (que no acepta la clave de la API) y lo descarta.
+2. **QCoop Connector** y 3. **`steamLoginSecure` pegado (avanzado):** forman parte de la lectura con acceso a Steam (6.6). Con el JWT el servidor llama a `IFamilyGroupsService`, que no acepta una clave de la API. Si Steam dice que el usuario no está en ninguna familia, se borra una familia leída de Steam; una armada a mano se conserva.
 
 Las vías 2 y 3 guardan la biblioteca compartida en `steam_family_apps`, que incluye miembros con biblioteca privada. Steam marca con `exclude_reason` los juegos que no se pueden prestar; el catálogo marca `familySharing` con la categoría 62 de Steam.
 
 Reglas de matching (`src/lib/domain/steam-family.ts`): un juego de la familia cuenta para un jugador si alguien de su familia lo tiene y se puede prestar; varios jugadores de la misma familia juegan a la vez solo si hay una copia por jugador (`owner_steam_ids.length`), salvo juegos gratuitos. Las tarjetas de `/matching` marcan los juegos prestados por la familia.
+
+### 6.6 Acceso a Steam
+
+Un usuario con cuenta y Steam vinculado puede dar a QuickCoop acceso a su propia cuenta de Steam desde `/account` ("Steam access") o desde el diálogo de la familia ("Import from Steam"). Una sola lectura (`POST /api/steam/access`) trae sus juegos con horas jugadas, su lista de amigos y, con una sesión, su familia. Steam responde a esa credencial como a su dueño, así que entrega la biblioteca y la lista aunque sean privadas. Vías, de más a menos recomendada:
+
+1. **QCoop Connector:** entrega el valor de la cookie `steamLoginSecure` de `store.steampowered.com`, solo si es de la cuenta vinculada.
+2. **`steamLoginSecure` pegado (avanzado).**
+3. **Clave propia de la Web API (avanzado):** lee juegos y amigos, no la familia. Una clave de otra cuenta solo ve una biblioteca pública, y se rechaza.
+
+El servidor comprueba que la sesión sea de la cuenta vinculada (`sub` del JWT), usa la credencial y la descarta. Lo leído reemplaza la lectura anterior; una lectura sin la lista de amigos conserva la guardada. Uso:
+
+- `GET /api/steam/library` usa Steam en vivo; si Steam la oculta, la guardada (campo `savedAt`).
+- La lista guardada se usa si la de Steam es privada: en `GET /api/steam/friends` y en la regla de acceso (5.2).
+- `GET /api/steam/friends` no marca como privado a un amigo que guardó sus juegos.
+
+Desconectar Steam o "Forget saved games and friends" (`DELETE /api/steam/access`) borra la lectura.
 
 ### 6.5 Cuentas adicionales
 
@@ -322,47 +342,47 @@ Vincular una cuenta de Epic que ya es de otro usuario responde 409 (`DuplicateAc
 
 Todas bajo `/api`. "Sesión" exige una cuenta de QuickCoop; "Opcional" funciona también sin ella.
 
-| Método               | Ruta                                                 | Acceso                                           | Qué hace                                                    |
-| -------------------- | ---------------------------------------------------- | ------------------------------------------------ | ----------------------------------------------------------- |
-| ALL                  | `/auth/*`                                            | Público                                          | Better Auth (registro, inicio y cierre de sesión)           |
-| POST                 | `/auth/discard-guest`                                | Público                                          | Borra las conexiones de invitado                            |
-| GET                  | `/me`                                                | Opcional                                         | Usuario, cuentas vinculadas, specs y conexiones de invitado |
-| PATCH                | `/me/specs`                                          | Sesión                                           | Guarda las specs                                            |
-| GET                  | `/steam/login`, `/steam/callback`                    | Público                                          | Inicio de sesión OpenID de la cuenta principal              |
-| POST                 | `/steam/link`                                        | Sesión + prueba de menos de 24 h                 | Vincula la cuenta de Steam de invitado                      |
-| POST                 | `/steam/disconnect`                                  | Opcional                                         | Quita Steam (y la familia armada sobre esa cuenta)          |
-| GET                  | `/steam/library`                                     | Regla de la sección 5.2                          | Biblioteca de Steam                                         |
-| GET                  | `/steam/friends`                                     | Dueño de la cuenta                               | Amigos de Steam y quiénes están en QuickCoop                |
-| GET                  | `/steam/requirements`, `/steam/search`               | Público                                          | Requisitos de un juego; búsqueda en la tienda               |
-| GET/PUT/PATCH/DELETE | `/steam/family`                                      | Sesión + Steam                                   | Leer, guardar a mano, activar o borrar la familia propia    |
-| POST                 | `/steam/family/sync`                                 | Sesión + Steam                                   | Leer la familia con `steamLoginSecure`                      |
-| POST                 | `/steam/family/import`                               | Sesión + Steam                                   | Guardar la familia leída por QCoop Connector                |
-| GET                  | `/steam/family/resolve`                              | Sesión                                           | Buscar una cuenta por SteamID, link o URL personalizada     |
-| GET                  | `/steam/family/of/:userId`                           | Miembro o amigo de Steam                         | Familia de un amigo con su biblioteca compartida            |
-| GET                  | `/secondary-accounts`                                | Sesión                                           | Cuentas adicionales propias                                 |
-| GET                  | `/secondary-accounts/steam/login`, `/steam/callback` | Sesión                                           | Agregar una cuenta adicional de Steam                       |
-| POST                 | `/secondary-accounts/epic`                           | Sesión                                           | Agregar o actualizar una cuenta adicional de Epic           |
-| GET                  | `/secondary-accounts/:id/library`                    | Sesión, dueño                                    | Juegos de una cuenta adicional                              |
-| DELETE               | `/secondary-accounts/:id`                            | Sesión, dueño                                    | Quitar una cuenta adicional                                 |
-| GET                  | `/secondary-accounts/of/:userId`                     | Sesión, amigo de QuickCoop                       | Juegos de las cuentas adicionales de un amigo               |
-| GET                  | `/epic/auth/login`                                   | Público                                          | Redirige al inicio de sesión de Epic                        |
-| POST                 | `/epic/sync`                                         | Opcional                                         | Sincroniza Epic con un código de autorización               |
-| POST                 | `/epic/auth/migrate`                                 | Sesión + cookie de invitado                      | Pasa el snapshot de invitado a la cuenta                    |
-| POST                 | `/epic/auth/disconnect`                              | Opcional                                         | Quita Epic                                                  |
-| GET                  | `/epic/library`, `/epic/friends`                     | Opcional                                         | Biblioteca y amigos sincronizados                           |
-| GET                  | `/epic/friend-library/:userId`                       | Epic sincronizado + amistad en ambas direcciones | Biblioteca de Epic de un amigo                              |
-| GET                  | `/gamepass`, `/trending`                             | Público                                          | Catálogo de Game Pass; juegos populares                     |
-| GET                  | `/catalog/recommendations`                           | Público                                          | Hasta 20 juegos del catálogo por coincidencia de tags       |
-| GET/POST             | `/admin/curate`                                      | `x-curation-secret`                              | Curación manual en lote                                     |
+| Método               | Ruta                                                 | Acceso                                           | Qué hace                                                              |
+| -------------------- | ---------------------------------------------------- | ------------------------------------------------ | --------------------------------------------------------------------- |
+| ALL                  | `/auth/*`                                            | Público                                          | Better Auth (registro, inicio y cierre de sesión)                     |
+| POST                 | `/auth/discard-guest`                                | Público                                          | Borra las conexiones de invitado                                      |
+| GET                  | `/me`                                                | Opcional                                         | Usuario, cuentas vinculadas, specs y conexiones de invitado           |
+| PATCH                | `/me/specs`                                          | Sesión                                           | Guarda las specs                                                      |
+| GET                  | `/steam/login`, `/steam/callback`                    | Público                                          | Inicio de sesión OpenID de la cuenta principal                        |
+| POST                 | `/steam/link`                                        | Sesión + prueba de menos de 24 h                 | Vincula la cuenta de Steam de invitado                                |
+| POST                 | `/steam/disconnect`                                  | Opcional                                         | Quita Steam (y la familia y la lectura guardada de esa cuenta)        |
+| GET                  | `/steam/library`                                     | Regla de la sección 5.2                          | Biblioteca de Steam                                                   |
+| GET                  | `/steam/friends`                                     | Dueño de la cuenta                               | Amigos de Steam y quiénes están en QuickCoop                          |
+| GET                  | `/steam/requirements`, `/steam/search`               | Público                                          | Requisitos de un juego; búsqueda en la tienda                         |
+| GET/PUT/PATCH/DELETE | `/steam/family`                                      | Sesión + Steam                                   | Leer, guardar a mano, activar o borrar la familia propia              |
+| GET/POST/DELETE      | `/steam/access`                                      | Sesión + Steam                                   | Lectura guardada; leer la cuenta propia con acceso a Steam; olvidarla |
+| GET                  | `/steam/family/resolve`                              | Sesión                                           | Buscar una cuenta por SteamID, link o URL personalizada               |
+| GET                  | `/steam/family/of/:userId`                           | Miembro o amigo de Steam                         | Familia de un amigo con su biblioteca compartida                      |
+| GET                  | `/secondary-accounts`                                | Sesión                                           | Cuentas adicionales propias                                           |
+| GET                  | `/secondary-accounts/steam/login`, `/steam/callback` | Sesión                                           | Agregar una cuenta adicional de Steam                                 |
+| POST                 | `/secondary-accounts/epic`                           | Sesión                                           | Agregar o actualizar una cuenta adicional de Epic                     |
+| GET                  | `/secondary-accounts/:id/library`                    | Sesión, dueño                                    | Juegos de una cuenta adicional                                        |
+| DELETE               | `/secondary-accounts/:id`                            | Sesión, dueño                                    | Quitar una cuenta adicional                                           |
+| GET                  | `/secondary-accounts/of/:userId`                     | Sesión, amigo de QuickCoop                       | Juegos de las cuentas adicionales de un amigo                         |
+| GET                  | `/epic/auth/login`                                   | Público                                          | Redirige al inicio de sesión de Epic                                  |
+| POST                 | `/epic/sync`                                         | Opcional                                         | Sincroniza Epic con un código de autorización                         |
+| POST                 | `/epic/auth/migrate`                                 | Sesión + cookie de invitado                      | Pasa el snapshot de invitado a la cuenta                              |
+| POST                 | `/epic/auth/disconnect`                              | Opcional                                         | Quita Epic                                                            |
+| GET                  | `/epic/library`, `/epic/friends`                     | Opcional                                         | Biblioteca y amigos sincronizados                                     |
+| GET                  | `/epic/friend-library/:userId`                       | Epic sincronizado + amistad en ambas direcciones | Biblioteca de Epic de un amigo                                        |
+| GET                  | `/gamepass`, `/trending`                             | Público                                          | Catálogo de Game Pass; juegos populares                               |
+| GET                  | `/catalog/recommendations`                           | Público                                          | Hasta 20 juegos del catálogo por coincidencia de tags                 |
+| GET/POST             | `/admin/curate`                                      | `x-curation-secret`                              | Curación manual en lote                                               |
 
 ---
 
 ## 12. QCoop Connector (`addon/`)
 
-Extensión MV3 publicada en Chrome Web Store (mismo id que la antigua extensión de Epic). Permisos: `tabs`, `scripting`; hosts `*.epicgames.com`, `store.steampowered.com`, `quickcoop.me`. No pide `cookies`.
+Extensión MV3 publicada en Chrome Web Store (mismo id que la antigua extensión de Epic). Permisos: `tabs`, `scripting`, `cookies`; hosts `*.epicgames.com`, `store.steampowered.com`, `quickcoop.me`.
 
 - **Epic:** `content-epic.js` lee el `authorizationCode` de la página de redirect de Epic; `background.js` lo reenvía a las pestañas de QuickCoop; `content-app.js` lo entrega a la página con `postMessage`. Solo viaja el código de corta duración.
-- **Familia de Steam:** desde la vista de importar, la extensión abre la página de familia de Steam, la lee con los endpoints de esa página y devuelve miembros y biblioteca compartida a QuickCoop.
+- **Acceso a Steam (`steam-access`, desde 0.4.0):** cuando el usuario pide una lectura, `background.js` lee la cookie `steamLoginSecure` de `store.steampowered.com` y la devuelve solo si es de la cuenta vinculada; la página la envía a `POST /api/steam/access`.
+- **Familia de Steam (`steam-family`):** la lectura de la familia dentro de la página de Steam sigue en la extensión para la versión de QuickCoop anterior a 0.4.0; la app actual ya no la usa.
 
 ---
 
@@ -377,22 +397,25 @@ Extensión MV3 publicada en Chrome Web Store (mismo id que la antigua extensión
 
 ## 14. Registro de decisiones
 
-| Fecha      | Decisión                                                                                                                                                                                                            | Dónde                     |
-| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------- |
-| 2026-12    | Epic sin guardar tokens: uso en memoria y revocación inmediata; amistad de Epic en ambas direcciones para ver bibliotecas                                                                                           | Ticket 005                |
-| 2026-12    | Una sola API Hono; nada de endpoints `+server.ts` paralelos                                                                                                                                                         | AGENTS.md                 |
-| 2026-12-08 | Uniones de amigos: automáticas para cuentas de un mismo usuario de QuickCoop, manuales en `localStorage`, sin guardarlas en la base                                                                                 | PR #47                    |
-| 2026-12-11 | Grilla de `/matching` virtualizada, portadas al tamaño de la tarjeta, carga diferida al hacer scroll                                                                                                                | PR #48, #49, #50          |
-| 2026-12-13 | Un solo predicado co-op, estado de amigo según si alguna cuenta se puede leer, requisitos y límites de specs en el dominio                                                                                          | PR #57                    |
-| 2026-12-13 | Migraciones versionadas con drizzle-kit; producción con `pnpm db:migrate` a mano; borrado de columnas de tokens                                                                                                     | PR #60, #62               |
-| 2026-12-13 | API dividida en routers, registro de tiendas, stores separados por tema                                                                                                                                             | PR #66 a #68              |
-| 2026-12-14 | Dependencias explícitas (`deps` como primer parámetro) en vez de un contexto por petición, para que el código se entienda sin magia                                                                                 | PR #69 a #72              |
-| 2026-12-14 | `/account` solo con sesión; iniciar sesión lleva a `/lobby`                                                                                                                                                         | PR #73                    |
-| 2026-12-14 | Familia de Steam: tres vías por confiabilidad; `steamLoginSecure` usado una vez; extensión renombrada a QCoop Connector; solo usuarios con cuenta                                                                   | PR #75                    |
-| 2026-12-15 | Cuentas adicionales (opción B): hasta 3 por tienda, propiedad probada iniciando sesión, cuentan para amigos de QuickCoop                                                                                            | PR #77                    |
-| 2026-12-15 | El servidor decide quién ve una biblioteca de Steam: dueño, amigos de Steam y amigos de QuickCoop; prueba de Steam 30 días para ver, 24 h para vincular                                                             | PR #78                    |
-| 2026-12-16 | Base aparte `qcoop-dev` para `development` y el servidor local; cada despliegue migra su base en el build de Vercel; CI exige la migración de cada cambio de esquema; las ramas con `/` dejan de desplegar previews | `chore/deploy-migrations` |
+| Fecha      | Decisión                                                                                                                                                                                                                                | Dónde                     |
+| ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------- |
+| 2026-12    | Epic sin guardar tokens: uso en memoria y revocación inmediata; amistad de Epic en ambas direcciones para ver bibliotecas                                                                                                               | Ticket 005                |
+| 2026-12    | Una sola API Hono; nada de endpoints `+server.ts` paralelos                                                                                                                                                                             | AGENTS.md                 |
+| 2026-12-08 | Uniones de amigos: automáticas para cuentas de un mismo usuario de QuickCoop, manuales en `localStorage`, sin guardarlas en la base                                                                                                     | PR #47                    |
+| 2026-12-11 | Grilla de `/matching` virtualizada, portadas al tamaño de la tarjeta, carga diferida al hacer scroll                                                                                                                                    | PR #48, #49, #50          |
+| 2026-12-13 | Un solo predicado co-op, estado de amigo según si alguna cuenta se puede leer, requisitos y límites de specs en el dominio                                                                                                              | PR #57                    |
+| 2026-12-13 | Migraciones versionadas con drizzle-kit; producción con `pnpm db:migrate` a mano; borrado de columnas de tokens                                                                                                                         | PR #60, #62               |
+| 2026-12-13 | API dividida en routers, registro de tiendas, stores separados por tema                                                                                                                                                                 | PR #66 a #68              |
+| 2026-12-14 | Dependencias explícitas (`deps` como primer parámetro) en vez de un contexto por petición, para que el código se entienda sin magia                                                                                                     | PR #69 a #72              |
+| 2026-12-14 | `/account` solo con sesión; iniciar sesión lleva a `/lobby`                                                                                                                                                                             | PR #73                    |
+| 2026-12-14 | Familia de Steam: tres vías por confiabilidad; `steamLoginSecure` usado una vez; extensión renombrada a QCoop Connector; solo usuarios con cuenta                                                                                       | PR #75                    |
+| 2026-12-15 | Cuentas adicionales (opción B): hasta 3 por tienda, propiedad probada iniciando sesión, cuentan para amigos de QuickCoop                                                                                                                | PR #77                    |
+| 2026-12-15 | El servidor decide quién ve una biblioteca de Steam: dueño, amigos de Steam y amigos de QuickCoop; prueba de Steam 30 días para ver, 24 h para vincular                                                                                 | PR #78                    |
+| 2026-12-16 | Acceso a Steam: una lectura con Connector, `steamLoginSecure` o clave propia trae juegos, amigos y familia; se guardan juegos y SteamID de amigos y se usan cuando Steam los oculta; el Connector entrega la sesión (permiso `cookies`) | `feat/steam-access-own`   |
+| 2026-12-16 | Base aparte `qcoop-dev` para `development` y el servidor local; cada despliegue migra su base en el build de Vercel; CI exige la migración de cada cambio de esquema; las ramas con `/` dejan de desplegar previews                     | `chore/deploy-migrations` |
 
 ### Pendiente conocido
 
-- Bibliotecas en "solo amigos" de quien no es amigo de la cuenta de la clave: se leerán con el acceso a Steam de cada usuario (extensión, `steamLoginSecure` o su propia clave), con los juegos de amigos guardados solo en IndexedDB de ese navegador. Usuarios anónimos podrán pegar su propia clave de la API, usada una vez. Tutoriales en el lugar y en `/help/steam/<tema>`. Ticket 012.
+- Bibliotecas en "solo amigos" de amigos que no dieron acceso y no son amigos de la cuenta de la clave: se leerán con el acceso a Steam de quien mira, con los juegos de amigos guardados solo en IndexedDB de ese navegador.
+- Quitar de QCoop Connector la lectura de la familia en la página (`steam-family`) cuando producción use la versión con `steam-access`.
+- NSFW y juegos ocultos (ticket 012). Usuarios anónimos podrán pegar su propia clave de la API, usada una vez. Tutoriales en el lugar y en `/help/steam/<tema>`. Ticket 012.
