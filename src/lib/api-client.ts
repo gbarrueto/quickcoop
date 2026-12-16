@@ -310,7 +310,12 @@ export const apiClient = {
 	deleteSteamFamily: () =>
 		fetchJson<{ success: boolean }>('/api/steam/family', { method: 'DELETE' }),
 
-	steamAccess: () => fetchJson<{ access: SteamAccessSummary | null }>('/api/steam/access'),
+	steamAccess: () =>
+		fetchJson<{
+			access: SteamAccessSummary | null;
+			/** The linked Steam account's current name and avatar; null when Steam does not answer. */
+			profile: { name: string; avatar: string | null } | null;
+		}>('/api/steam/access'),
 
 	/** Reads the own Steam account with access the player pastes; it is used for this request only. */
 	readSteamAccess: (credential: SteamAccessCredential) =>

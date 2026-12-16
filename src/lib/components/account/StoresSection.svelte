@@ -46,7 +46,13 @@
 			<span class="flex flex-1 flex-col gap-0.5">
 				<span class="text-[15px] font-semibold">{STORES.steam.name}</span>
 				<span class="text-[13px] text-muted-foreground">
-					{sessionStore.steamId ? 'Connected' : 'Not connected'}
+					{#if !sessionStore.steamId}
+						Not connected
+					{:else if steamAccessStore.profile}
+						{steamAccessStore.profile.name}
+					{:else}
+						Connected
+					{/if}
 				</span>
 			</span>
 			{#if sessionStore.steamId}

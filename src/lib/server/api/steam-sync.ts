@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { getLinkedAccountId } from '../db/external-accounts';
 import { deleteSteamAccess, getSteamAccessSummary, saveSteamAccess } from '../db/steam-access';
 import { deleteSteamFamily, getSteamFamily, saveSyncedSteamFamily } from '../db/steam-family';
-import { forgetSteamFriendIds } from '../providers/steam';
+import { fetchSteamProfiles, forgetSteamFriendIds } from '../providers/steam';
 import {
 	SteamTokenError,
 	apiKeyFromPaste,
@@ -35,7 +35,14 @@ async function requireSteamUser(
 steamSync.get('/', async (c) => {
 	const caller = await requireSteamUser(c);
 	if (caller instanceof Response) return caller;
-	return c.json({ access: await getSteamAccessSummary(c.var.deps, caller.userId) });
+	const [access, [profile]] = await Promise.all([
+		getSteamAccessSummary(c.var.deps, caller.userId),
+		fetchSteamProfiles(c.var.deps, [caller.steamId]).catch(() => [])
+	]);
+	return c.json({
+		access,
+		profile: profile ? { name: profile.name, avatar: profile.avatar } : null
+	});
 });
 
 const readSchema = z.union([

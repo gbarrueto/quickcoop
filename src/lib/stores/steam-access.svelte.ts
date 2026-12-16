@@ -22,6 +22,8 @@ const CONNECTOR_FAILURES: Record<ConnectorSessionFailure, string> = {
  */
 class SteamAccessStore {
 	access = $state<SteamAccessSummary | null>(null);
+	/** The linked Steam account's name and avatar, read from Steam on each load. */
+	profile = $state<{ name: string; avatar: string | null } | null>(null);
 	loading = $state(false);
 	reading = $state(false);
 	error = $state<string | null>(null);
@@ -39,6 +41,7 @@ class SteamAccessStore {
 	reset(): void {
 		this.seq += 1;
 		this.access = null;
+		this.profile = null;
 		this.loading = false;
 		this.reading = false;
 		this.error = null;
@@ -73,8 +76,10 @@ class SteamAccessStore {
 		const seq = this.seq;
 		this.loading = true;
 		try {
-			const { access } = await apiClient.steamAccess();
-			if (seq === this.seq) this.access = access;
+			const { access, profile } = await apiClient.steamAccess();
+			if (seq !== this.seq) return;
+			this.access = access;
+			this.profile = profile;
 		} catch (err: unknown) {
 			if (seq === this.seq) this.error = messageOf(err, 'Could not load your Steam access.');
 		} finally {
