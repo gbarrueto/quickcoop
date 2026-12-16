@@ -10,6 +10,7 @@
 	import RequirementsDialog from '$lib/components/matching/RequirementsDialog.svelte';
 	import SpecsDialog from '$lib/components/matching/SpecsDialog.svelte';
 	import { familyStore } from '$lib/stores/family.svelte';
+	import { secondAccountsStore } from '$lib/stores/second-accounts.svelte';
 	import { libraryStore } from '$lib/stores/library.svelte';
 	import { matchingStore } from '$lib/stores/matching.svelte';
 	import { Rotation } from '$lib/rotation.svelte';
@@ -30,6 +31,7 @@
 
 	$effect(() => libraryStore.followSession());
 	$effect(() => familyStore.followSession());
+	$effect(() => secondAccountsStore.followSession());
 
 	function closeDrawers() {
 		categoriesOpen = false;

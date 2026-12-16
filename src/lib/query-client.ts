@@ -23,6 +23,9 @@ export const queryKeys = {
 	epicLibrary: (accountId: string) => ['epic', 'library', accountId] as const,
 	epicFriends: (accountId: string) => ['epic', 'friends', accountId] as const,
 	epicFriendLibrary: (userId: string) => ['epic', 'friend-library', userId] as const,
+	secondEpicLibrary: (id: string, syncedAt: number) =>
+		['epic', 'second-library', id, syncedAt] as const,
+	friendSecondAccounts: (userId: string) => ['second-accounts', 'of', userId] as const,
 	requirements: (storeGameId: string) => ['requirements', storeGameId] as const,
 	recommendations: (tags: string[]) =>
 		['catalog', 'recommendations', [...tags].toSorted().join(',')] as const

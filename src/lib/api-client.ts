@@ -41,6 +41,24 @@ export type SteamFamilyResponse = {
 	games?: GameCard[];
 };
 
+/** An extra store account of the player that only adds games to their library. */
+export type SecondAccount = {
+	id: string;
+	store: 'steam' | 'epic';
+	accountId: string;
+	displayName: string | null;
+	/** When its games were last read (epoch ms). */
+	lastSyncedAt: number;
+	/** Games kept for an Epic account; Steam accounts are read on every load. */
+	gamesCount: number | null;
+};
+
+/** A friend's second-account games by store, as much as matching needs. */
+export type SecondAccountLibraries = Record<
+	'steam' | 'epic',
+	Array<{ appId: number; name: string }>
+>;
+
 export class ApiError extends Error {
 	readonly status: number;
 
@@ -287,6 +305,32 @@ export const apiClient = {
 			headers: { 'Content-Type': 'application/json' },
 			body: JSON.stringify(family)
 		}),
+
+	secondAccounts: () => fetchJson<{ accounts: SecondAccount[] }>('/api/secondary-accounts'),
+
+	removeSecondAccount: (id: string) =>
+		fetchJson<{ removed: boolean }>(`/api/secondary-accounts/${encodeURIComponent(id)}`, {
+			method: 'DELETE'
+		}),
+
+	addEpicSecondAccount: (authorizationCode: string) =>
+		fetchJson<{ account: SecondAccount; gamesCount: number }>('/api/secondary-accounts/epic', {
+			method: 'POST',
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify({ authorizationCode })
+		}),
+
+	secondEpicLibrary: (
+		id: string,
+		opts?: { onProgress?: (progress: LibraryLoadProgress) => void }
+	) =>
+		fetchJsonOrNdjson<{ games: GameCard[] }>(
+			`/api/secondary-accounts/${encodeURIComponent(id)}/library${opts?.onProgress ? '?stream=1' : ''}`,
+			opts?.onProgress
+		),
+
+	friendSecondAccounts: (userId: string) =>
+		fetchJson<SecondAccountLibraries>(`/api/secondary-accounts/of/${encodeURIComponent(userId)}`),
 
 	resolveSteamAccount: (query: string) =>
 		fetchJson<{ profile: SteamProfile | null }>(

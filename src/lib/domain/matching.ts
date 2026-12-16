@@ -8,6 +8,7 @@ import type {
 	ImportedGame,
 	Platform
 } from '../types';
+import type { AccountStore } from '../platforms';
 
 const PLATFORM_PRIORITY: Record<Platform, number> = {
 	steam: 4,
@@ -368,22 +369,45 @@ export function toLibrarySnapshot(
 	return { appIds, nameKeys };
 }
 
+/**
+ * Games of a QuickCoop friend's second accounts, by store and keyed by their QuickCoop user id.
+ * They add to the friend's library like their main accounts do.
+ */
+export type SecondLibraries = Record<string, Partial<Record<AccountStore, FriendLibrarySnapshot>>>;
+
+/** The second-account libraries of a friend, with the store each one comes from. */
+export function friendSecondLibraries(
+	profile: Pick<FriendProfile, 'identities'>,
+	secondLibraries: SecondLibraries
+): Array<{ source: AccountStore; library: FriendLibrarySnapshot }> {
+	const owner = profileOwner(profile);
+	const byStore = owner ? secondLibraries[owner] : undefined;
+	if (!byStore) return [];
+	return (Object.entries(byStore) as Array<[AccountStore, FriendLibrarySnapshot | undefined]>)
+		.filter((entry): entry is [AccountStore, FriendLibrarySnapshot] => Boolean(entry[1]))
+		.map(([source, library]) => ({ source, library }));
+}
+
 export function buildSelectedLibrarySets(
 	selectedProfiles: FriendProfile[],
-	identityLibraries: Record<string, FriendLibrarySnapshot>
+	identityLibraries: Record<string, FriendLibrarySnapshot>,
+	secondLibraries: SecondLibraries = {}
 ): FriendLibrarySnapshot[] {
 	return selectedProfiles.map((profile) => {
 		const appIds = new Set<number>();
 		const nameKeys = new Set<string>();
+		const add = (snapshot: FriendLibrarySnapshot) => {
+			for (const id of snapshot.appIds) appIds.add(id);
+			for (const key of snapshot.nameKeys) nameKeys.add(key);
+		};
 
 		for (const identity of profile.identities) {
 			const snapshot = identityLibraries[identityKey(identity)];
-			if (!snapshot || !isIdentityReadable(identity, identityLibraries)) continue;
-			for (const id of snapshot.appIds) appIds.add(id);
-			for (const key of snapshot.nameKeys) nameKeys.add(key);
+			if (snapshot && isIdentityReadable(identity, identityLibraries)) add(snapshot);
 		}
+		for (const { library } of friendSecondLibraries(profile, secondLibraries)) add(library);
 
-		return isFriendExcluded(profile, identityLibraries)
+		return isFriendExcluded(profile, identityLibraries, secondLibraries)
 			? { appIds, nameKeys, isPrivate: true }
 			: { appIds, nameKeys };
 	});
@@ -402,11 +426,16 @@ function isIdentityReadable(
 
 function isFriendExcluded(
 	profile: FriendProfile,
-	identityLibraries: Record<string, FriendLibrarySnapshot>
+	identityLibraries: Record<string, FriendLibrarySnapshot>,
+	secondLibraries: SecondLibraries
 ): boolean {
 	return (
 		profile.identities.length > 0 &&
-		!profile.identities.some((identity) => isIdentityReadable(identity, identityLibraries))
+		!profile.identities.some((identity) => isIdentityReadable(identity, identityLibraries)) &&
+		// A second account with games is enough for the friend to count.
+		!friendSecondLibraries(profile, secondLibraries).some(
+			({ library }) => library.appIds.size > 0 || library.nameKeys.size > 0
+		)
 	);
 }
 
@@ -417,12 +446,13 @@ function isFriendExcluded(
 export function getFriendStatus(
 	profile: FriendProfile,
 	identityLibraries: Record<string, FriendLibrarySnapshot>,
-	loadingIdentityKeys: Record<string, boolean> = {}
+	loadingIdentityKeys: Record<string, boolean> = {},
+	secondLibraries: SecondLibraries = {}
 ): FriendStatus {
 	if (profile.identities.some((identity) => loadingIdentityKeys[identityKey(identity)])) {
 		return 'loading';
 	}
-	if (!isFriendExcluded(profile, identityLibraries)) return 'ready';
+	if (!isFriendExcluded(profile, identityLibraries, secondLibraries)) return 'ready';
 	return profile.identities.every(
 		(identity) => identity.platform === 'epic' && !identity.qcoopUserId
 	)

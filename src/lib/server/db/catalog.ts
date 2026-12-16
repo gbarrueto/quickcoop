@@ -44,7 +44,7 @@ export type UpsertListingInput = {
 	parentStoreGameId?: string | null;
 };
 
-function safeParse<T>(raw: string | null | undefined, fallback: T): T {
+export function safeParse<T>(raw: string | null | undefined, fallback: T): T {
 	if (!raw) return fallback;
 	try {
 		return JSON.parse(raw) as T;

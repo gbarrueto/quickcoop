@@ -1,3 +1,25 @@
+/** Same-origin channel a sign-in popup also answers on, for when it lost the link to its opener. */
+export const AUTH_POPUP_CHANNEL = 'qcoop-auth-popup';
+
+/**
+ * Calls `onMessage` with each answer of a sign-in popup, from the opener link or the channel.
+ * The popup sends both, so the handler must ignore an answer it already handled.
+ * Returns the cleanup.
+ */
+export function listenForPopupAnswers(onMessage: (data: unknown) => void): () => void {
+	const onWindowMessage = (event: MessageEvent) => {
+		if (event.origin === window.location.origin) onMessage(event.data);
+	};
+	window.addEventListener('message', onWindowMessage);
+	const channel =
+		typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel(AUTH_POPUP_CHANNEL);
+	channel?.addEventListener('message', (event: MessageEvent) => onMessage(event.data));
+	return () => {
+		window.removeEventListener('message', onWindowMessage);
+		channel?.close();
+	};
+}
+
 export type AuthPopup = {
 	/** Stop watching the window without closing it. */
 	stop(): void;

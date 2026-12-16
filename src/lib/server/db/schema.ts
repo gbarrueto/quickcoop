@@ -201,6 +201,45 @@ export const steamFamilyApps = sqliteTable(
 );
 
 /**
+ * Extra store accounts of a user that only add games to their library (no friends, no sign-in).
+ * The user's main account per store stays in `external_accounts`; a store account is either
+ * someone's main account or someone's second account, never both, which the code checks.
+ */
+export const secondaryAccounts = sqliteTable(
+	'secondary_accounts',
+	{
+		id: text('id').primaryKey(),
+		userId: text('user_id')
+			.notNull()
+			.references(() => user.id, { onDelete: 'cascade' }),
+		provider: text('provider').notNull(), // 'steam' | 'epic'
+		providerAccountId: text('provider_account_id').notNull(),
+		displayName: text('display_name'),
+		/** When its games were last read: Epic keeps what it read, Steam is read on every load. */
+		lastSyncedAt: integer('last_synced_at').notNull(),
+		createdAt: integer('created_at').notNull()
+	},
+	(t) => [
+		uniqueIndex('secondary_accounts_provider_id_uidx').on(t.provider, t.providerAccountId),
+		index('secondary_accounts_user_idx').on(t.userId)
+	]
+);
+
+/** Games of a second Epic account, as read at its last sync. */
+export const secondaryAccountGames = sqliteTable(
+	'secondary_account_games',
+	{
+		accountId: text('account_id')
+			.notNull()
+			.references(() => secondaryAccounts.id, { onDelete: 'cascade' }),
+		listingId: text('listing_id')
+			.notNull()
+			.references(() => gameListings.id, { onDelete: 'cascade' })
+	},
+	(t) => [primaryKey({ columns: [t.accountId, t.listingId] })]
+);
+
+/**
  * Generic TTL cache backed by Turso/SQLite — replaces Upstash Redis,
  * epic_namespace_slug, sync_state, and fragile serverless in-memory Maps.
  */

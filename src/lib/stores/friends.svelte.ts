@@ -14,8 +14,10 @@ import {
 	getFriendStatus,
 	hasLocalLinks,
 	identityKey,
+	profileOwner,
 	toLibrarySnapshot,
-	type FriendStatus
+	type FriendStatus,
+	type SecondLibraries
 } from '$lib/domain/matching';
 import type { AccountStore } from '$lib/platforms';
 import { queryClient, queryKeys } from '$lib/query-client';
@@ -61,11 +63,16 @@ class FriendsStore {
 	/** One list for Steam and Epic friends, with linked accounts shown as one friend. */
 	friends = $state<FriendProfile[]>([]);
 	identityLibraries = $state<Record<string, FriendLibrarySnapshot>>({});
+	/** Games of the second accounts of QuickCoop friends in the party, by their user id. */
+	secondLibraries = $state<SecondLibraries>({});
+	loadingSecondOwners = $state<Record<string, boolean>>({});
 	loadingFriendIds = $state<Record<string, boolean>>({});
 	friendNotices = $state<Record<string, string>>({});
 	mergeNotice = $state<string | null>(null);
 
 	private incoming: Record<AccountStore, FriendProfile[]> = { steam: [], epic: [] };
+	/** The player's own second accounts, which their main account may list as friends. */
+	private ownAccounts = new Set<string>();
 
 	constructor() {
 		sessionStore.registerLogoutCleanup(() => this.reset());
@@ -75,6 +82,9 @@ class FriendsStore {
 		this.friends = [];
 		this.incoming = { steam: [], epic: [] };
 		this.identityLibraries = {};
+		this.secondLibraries = {};
+		this.loadingSecondOwners = {};
+		this.ownAccounts = new Set();
 		this.loadingFriendIds = {};
 		this.friendNotices = {};
 		this.mergeNotice = null;
@@ -83,7 +93,7 @@ class FriendsStore {
 	selectedProfiles = $derived(this.friends.filter((friend) => friend.selected));
 
 	selectedLibrarySets = $derived(
-		buildSelectedLibrarySets(this.selectedProfiles, this.identityLibraries)
+		buildSelectedLibrarySets(this.selectedProfiles, this.identityLibraries, this.secondLibraries)
 	);
 
 	/** Status of every friend, keyed by profileId; private and unlinked friends don't narrow the shared games. */
@@ -91,14 +101,21 @@ class FriendsStore {
 		new Map<string, FriendStatus>(
 			this.friends.map((profile) => [
 				profile.profileId,
-				getFriendStatus(profile, this.identityLibraries, this.loadingFriendIds)
+				getFriendStatus(
+					profile,
+					this.identityLibraries,
+					this.loadingFriendIds,
+					this.secondLibraries
+				)
 			])
 		)
 	);
 
 	isLoadingAnySelectedFriend = $derived(
-		this.selectedProfiles.some((profile) =>
-			profile.identities.some((id) => Boolean(this.loadingFriendIds[identityKey(id)]))
+		this.selectedProfiles.some(
+			(profile) =>
+				profile.identities.some((id) => Boolean(this.loadingFriendIds[identityKey(id)])) ||
+				Boolean(this.loadingSecondOwners[profileOwner(profile) ?? ''])
 		)
 	);
 
@@ -109,13 +126,29 @@ class FriendsStore {
 	/** Replaces the friends one store returned and rebuilds the combined list. */
 	setStoreFriends(store: AccountStore, profiles: FriendProfile[]): void {
 		this.incoming = { ...this.incoming, [store]: profiles };
+		this.rebuild();
+	}
+
+	/**
+	 * Leaves the player's own second accounts out of the friend list: their main account is often
+	 * friends with them, and they already count as the player's games.
+	 */
+	setOwnAccounts(identityKeys: string[]): void {
+		const next = new Set(identityKeys);
+		if (next.size === this.ownAccounts.size && [...next].every((key) => this.ownAccounts.has(key)))
+			return;
+		this.ownAccounts = next;
+		this.rebuild();
+	}
+
+	private rebuild(): void {
+		const incoming = [...this.incoming.steam, ...this.incoming.epic].filter(
+			(profile) => !profile.identities.some((id) => this.ownAccounts.has(identityKey(id)))
+		);
 		// Links made by hand; accounts that are no longer loaded are skipped when combining.
 		const restoredGroups = loadLocalState().mergedFriendGroups;
 		// Keep the party picked so far as providers arrive and reload.
-		this.friends = keepSelection(
-			this.friends,
-			combineFriendProfiles(restoredGroups, [...this.incoming.steam, ...this.incoming.epic])
-		);
+		this.friends = keepSelection(this.friends, combineFriendProfiles(restoredGroups, incoming));
 		for (const profile of this.friends) {
 			if (profile.selected) void this.ensureFriendLibrariesLoaded(profile);
 		}
@@ -129,6 +162,7 @@ class FriendsStore {
 	forgetLibraries(store?: AccountStore): void {
 		if (!store) {
 			this.identityLibraries = {};
+			this.secondLibraries = {};
 			this.friendNotices = {};
 			return;
 		}
@@ -158,7 +192,35 @@ class FriendsStore {
 	}
 
 	async ensureFriendLibrariesLoaded(profile: FriendProfile): Promise<void> {
-		await Promise.all(profile.identities.map((identity) => this.loadIdentityLibrary(identity)));
+		const owner = profileOwner(profile);
+		await Promise.all([
+			...profile.identities.map((identity) => this.loadIdentityLibrary(identity)),
+			owner && sessionStore.user ? this.loadSecondLibraries(owner) : Promise.resolve()
+		]);
+	}
+
+	/** The games of a QuickCoop friend's second accounts; without them their main games still count. */
+	private async loadSecondLibraries(userId: string): Promise<void> {
+		if (userId in this.secondLibraries || this.loadingSecondOwners[userId]) return;
+		this.loadingSecondOwners = { ...this.loadingSecondOwners, [userId]: true };
+		try {
+			const res = await queryClient.fetchQuery({
+				queryKey: queryKeys.friendSecondAccounts(userId),
+				queryFn: () => apiClient.friendSecondAccounts(userId),
+				staleTime: 10 * 60_000
+			});
+			this.secondLibraries = {
+				...this.secondLibraries,
+				[userId]: {
+					...(res.steam.length > 0 ? { steam: toLibrarySnapshot(res.steam) } : {}),
+					...(res.epic.length > 0 ? { epic: toLibrarySnapshot(res.epic) } : {})
+				}
+			};
+		} catch {
+			this.secondLibraries = { ...this.secondLibraries, [userId]: {} };
+		} finally {
+			this.loadingSecondOwners = without(this.loadingSecondOwners, userId);
+		}
 	}
 
 	private async loadIdentityLibrary(identity: IdentityRef): Promise<void> {

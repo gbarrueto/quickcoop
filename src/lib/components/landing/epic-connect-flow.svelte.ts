@@ -2,9 +2,27 @@ import { apiClient } from '$lib/api-client';
 import { openAuthPopup, type AuthPopup } from '$lib/auth-popup';
 import { sessionStore } from '$lib/stores/session.svelte';
 
+/** Sends an Epic authorization code to QuickCoop and returns what to tell the player. */
+type SubmitCode = (authorizationCode: string) => Promise<string>;
+
+/** Syncs the player's main Epic account. */
+const syncMainAccount: SubmitCode = async (code) => {
+	const res = await apiClient.epicSync(code);
+	sessionStore.setEpicSync({
+		accountId: res.accountId,
+		displayName: res.displayName,
+		lastSyncedAt: res.lastSyncedAt,
+		friendsSynced: res.friendsSynced
+	});
+	return res.friendsSynced
+		? `Synced ${res.gamesCount} games and ${res.friendsCount} friends.`
+		: `Synced ${res.gamesCount} games. Epic friends could not be fetched right now — you can re-sync later.`;
+};
+
 /**
- * State of the "Sync Epic Games" dialog: the login popup, the browser extension that captures
- * the authorization code, the manual code fallback and the server sync.
+ * State of an Epic sign-in dialog: the login popup, the browser extension that captures the
+ * authorization code, the manual code fallback and the server sync. By default it syncs the main
+ * Epic account; a second account passes its own `submit` and is never shown as connected.
  *
  * Every async step carries a sequence number; a step whose number is no longer current (the
  * dialog was reset or closed meanwhile) does not write its result.
@@ -27,14 +45,21 @@ export class EpicConnectFlow {
 	#codeReceived = false;
 	#flowSeq = 0;
 	readonly #isOpen: () => boolean;
+	readonly #submit: SubmitCode;
+	readonly #connected: () => boolean;
 
-	constructor(isOpen: () => boolean) {
+	constructor(
+		isOpen: () => boolean,
+		options: { submit?: SubmitCode; connected?: () => boolean } = {}
+	) {
 		this.#isOpen = isOpen;
+		this.#submit = options.submit ?? syncMainAccount;
+		this.#connected = options.connected ?? (() => Boolean(sessionStore.epicAccountId));
 	}
 
 	/** True while the user is connecting or re-syncing; false shows the synced account. */
 	get inSyncFlow(): boolean {
-		return !sessionStore.epicAccountId || this.resyncing;
+		return !this.#connected() || this.resyncing;
 	}
 
 	get showCodeInput(): boolean {
@@ -72,21 +97,13 @@ export class EpicConnectFlow {
 		this.isWaiting = true;
 		this.isSyncingServer = true;
 		try {
-			const res = await apiClient.epicSync(trimmed);
-			sessionStore.setEpicSync({
-				accountId: res.accountId,
-				displayName: res.displayName,
-				lastSyncedAt: res.lastSyncedAt,
-				friendsSynced: res.friendsSynced
-			});
+			const notice = await this.#submit(trimmed);
 			if (reqSeq === this.#flowSeq) {
 				this.resyncing = false;
 				this.popupClosed = false;
 				this.manualFallback = false;
 				this.authCode = '';
-				this.syncNotice = res.friendsSynced
-					? `Synced ${res.gamesCount} games and ${res.friendsCount} friends.`
-					: `Synced ${res.gamesCount} games. Epic friends could not be fetched right now — you can re-sync later.`;
+				this.syncNotice = notice;
 			}
 		} catch (err) {
 			if (!this.#isOpen() || reqSeq !== this.#flowSeq) return;

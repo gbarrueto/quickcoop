@@ -7,13 +7,15 @@
 	import ProfileSection from '$lib/components/account/ProfileSection.svelte';
 	import StoresSection from '$lib/components/account/StoresSection.svelte';
 	import { familyStore } from '$lib/stores/family.svelte';
+	import { secondAccountsStore } from '$lib/stores/second-accounts.svelte';
 	import { sessionStore } from '$lib/stores/session.svelte';
 
 	// Account settings need an account. Players without one go where they would land anyway (the
 	// lobby with stores connected, `/` without), and the sign-in dialog opens there. The request is
 	// set once the next page has mounted, so this page's own header doesn't take it on the way out.
+	// Only a server answer counts: a failed request (a restart, a dropped connection) is not a sign-out.
 	$effect(() => {
-		if (sessionStore.hydrated && !sessionStore.user) {
+		if (sessionStore.serverAnswered && !sessionStore.user) {
 			const target = sessionStore.canBeginMatching ? '/lobby' : '/';
 			void goto(target, { replaceState: true }).then(() => {
 				sessionStore.signInRequested = true;
@@ -22,6 +24,7 @@
 	});
 
 	$effect(() => familyStore.followSession());
+	$effect(() => secondAccountsStore.followSession());
 </script>
 
 <svelte:head>
@@ -44,6 +47,13 @@
 				<StoresSection />
 				<PcSection />
 				<LeaveSection />
+			{:else if sessionStore.hydrated && !sessionStore.serverAnswered}
+				<p class="flex flex-wrap items-center gap-3 text-sm text-muted-foreground" role="alert">
+					Could not load your account.
+					<button type="button" class="pill-btn is-sm" onclick={() => sessionStore.hydrate()}>
+						Try again
+					</button>
+				</p>
 			{:else}
 				<Loader2
 					class="h-5 w-5 animate-spin text-muted-foreground motion-reduce:animate-none"

@@ -6,6 +6,7 @@ import { getTopPlayedTags } from '$lib/domain/recommendations';
 import { STORE_IDS, type AccountStore, type StoreId } from '$lib/platforms';
 import { queryClient, queryKeys } from '$lib/query-client';
 import { friendsStore } from '$lib/stores/friends.svelte';
+import { secondAccountsStore } from '$lib/stores/second-accounts.svelte';
 import { sessionStore } from '$lib/stores/session.svelte';
 import type { GameCard, RecommendedGame } from '$lib/types';
 
@@ -73,17 +74,25 @@ class LibraryStore {
 
 	importedGameCards = $derived(sessionStore.importedGames.map(toImportedGameCard));
 
+	/** The player's games per store, their second accounts included. */
+	ownedGames = $derived<Record<StoreId, GameCard[]>>({
+		steam: [...this.games.steam, ...secondAccountsStore.games.steam],
+		epic: [...this.games.epic, ...secondAccountsStore.games.epic],
+		xbox: this.games.xbox
+	});
+
 	allUserGames = $derived(
 		dedupeGameCards([
-			...this.games.steam,
-			...this.games.epic,
-			...this.games.xbox,
+			...this.ownedGames.steam,
+			...this.ownedGames.epic,
+			...this.ownedGames.xbox,
 			...this.importedGameCards
 		])
 	);
 
 	isAnyLibraryLoading = $derived(
 		STORE_IDS.some((store) => this.loading[store]) ||
+			secondAccountsStore.isLoadingGames ||
 			(!sessionStore.hydrated && Boolean(sessionStore.epicAccountId))
 	);
 

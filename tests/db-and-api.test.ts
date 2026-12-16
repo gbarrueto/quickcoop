@@ -12,10 +12,25 @@ import {
 	DuplicateAccountLinkError,
 	saveExternalAccount
 } from '../src/lib/server/db/external-accounts';
+import { saveEpicSnapshot } from '../src/lib/server/db/epic-accounts';
 import { deleteCache, getCache, setCache } from '../src/lib/server/db/kv-cache';
-import { externalAccounts, gameListings, games, kvCache } from '../src/lib/server/db/schema';
+import {
+	SecondaryAccountError,
+	listSecondaryAccounts,
+	saveSecondaryAccount
+} from '../src/lib/server/db/secondary-accounts';
+import {
+	externalAccounts,
+	gameListings,
+	games,
+	kvCache,
+	secondaryAccountGames
+} from '../src/lib/server/db/schema';
 import { mergeEnrichedMetadata } from '../src/lib/server/providers/enrichment';
-import { buildSteamGameDetails } from '../src/lib/server/providers/steam';
+import {
+	buildSteamGameDetails,
+	verifySteamOpenIdCallback
+} from '../src/lib/server/providers/steam';
 
 // Each test builds its own app on an in-memory database. Tests that need the network set
 // `fakeFetch`; any other outgoing request fails the test.
@@ -58,6 +73,54 @@ async function signUpAndGetCookie(
 /** A shared-library entry as QCoop Connector sends it. */
 function connectorApp(appId: number, owners: string[], excludeReason = 0) {
 	return { appId, name: `Game ${appId}`, ownerSteamIds: owners, excludeReason };
+}
+
+/** The reason a second account was refused, or null when it was saved. */
+function secondAccountProblem(run: Promise<unknown>) {
+	return run.then(
+		() => null,
+		(err: unknown) => (err instanceof SecondaryAccountError ? err.problem : err)
+	);
+}
+
+function jsonResponse(body: unknown): Response {
+	return new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } });
+}
+
+/** Steam's sign-in answer for `steamId`, as it reaches `returnTo`; `changes` edits its fields. */
+function steamAnswer(
+	returnTo: string,
+	steamId: string,
+	changes: Record<string, string> = {}
+): URLSearchParams {
+	const claimedId = `https://steamcommunity.com/openid/id/${steamId}`;
+	return new URLSearchParams({
+		'openid.ns': 'http://specs.openid.net/auth/2.0',
+		'openid.mode': 'id_res',
+		'openid.op_endpoint': 'https://steamcommunity.com/openid/login',
+		'openid.claimed_id': claimedId,
+		'openid.identity': claimedId,
+		'openid.return_to': returnTo,
+		'openid.response_nonce': `${new Date().toISOString().slice(0, 19)}Zn0nce`,
+		'openid.assoc_handle': '1234567890',
+		'openid.signed': 'signed,op_endpoint,claimed_id,identity,return_to,response_nonce,assoc_handle',
+		'openid.sig': 'signature-checked-by-steam',
+		...changes
+	});
+}
+
+/** Steam confirming every signature it is asked about. */
+const steamConfirmsSignatures: typeof fetch = async (input) => {
+	const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+	if (url === 'https://steamcommunity.com/openid/login') {
+		return new Response('ns:http://specs.openid.net/auth/2.0\nis_valid:true\n');
+	}
+	throw new Error(`Unexpected fetch in test: ${url}`);
+};
+
+/** The store accounts linked as someone's main account. */
+async function linkedAccountIds(): Promise<string[]> {
+	return (await deps.db.select().from(externalAccounts)).map((a) => a.providerAccountId);
 }
 
 function webToken(sub: string): string {
@@ -1334,6 +1397,212 @@ describe('Turso/libSQL persistence & Hono API', () => {
 			if (originalSteamKey === undefined) delete process.env.STEAM_API_KEY;
 			else process.env.STEAM_API_KEY = originalSteamKey;
 		}
+	});
+
+	it('links a Steam sign-in only in the browser that started it', async () => {
+		const ana = await signUpAndGetCookie('Ana', 'ana@example.com');
+		fakeFetch = steamConfirmsSignatures;
+
+		const start = await api.request('http://localhost:5173/api/steam/login', {
+			headers: { cookie: ana.cookie }
+		});
+		expect(start.status).toBe(302);
+		const stateCookie = extractCookies(start);
+		const returnTo = new URL(start.headers.get('location') ?? '').searchParams.get(
+			'openid.return_to'
+		);
+		expect(stateCookie).toContain('qcoop_steam_state=');
+		const callback = `${returnTo}&${steamAnswer(returnTo ?? '', '76561190000000021')}`;
+
+		// Someone else's answer opened in Ana's browser, which never started a sign-in.
+		const slipped = await api.request(callback, { headers: { cookie: ana.cookie } });
+		expect(await slipped.text()).toContain('steam-auth-error');
+		expect(await linkedAccountIds()).toEqual([]);
+
+		const finished = await api.request(callback, {
+			headers: { cookie: `${ana.cookie}; ${stateCookie}` }
+		});
+		expect(await finished.text()).toContain('steam-auth-success');
+		expect(await linkedAccountIds()).toEqual(['76561190000000021']);
+	});
+
+	it("accepts only recent Steam answers with the account fields under Steam's signature", async () => {
+		fakeFetch = steamConfirmsSignatures;
+		const returnTo = 'http://localhost:5173/api/steam/callback?state=abc';
+		const verify = (changes: Record<string, string> = {}) =>
+			verifySteamOpenIdCallback(
+				deps,
+				steamAnswer(returnTo, '76561190000000022', changes),
+				returnTo
+			);
+
+		expect(await verify()).toBe('76561190000000022');
+		expect(
+			await verify({ 'openid.signed': 'signed,op_endpoint,identity,return_to,response_nonce' })
+		).toBeNull();
+		expect(
+			await verify({ 'openid.identity': 'https://steamcommunity.com/openid/id/76561190000000023' })
+		).toBeNull();
+		const tenMinutesAgo = new Date(Date.now() - 10 * 60_000).toISOString().slice(0, 19);
+		expect(await verify({ 'openid.response_nonce': `${tenMinutesAgo}Zn0nce` })).toBeNull();
+	});
+
+	it('keeps a second account apart from every main account, from other users and to three per store', async () => {
+		const ana = await signUpAndGetCookie('Ana', 'ana@example.com');
+		const ben = await signUpAndGetCookie('Ben', 'ben@example.com');
+		await saveExternalAccount(deps, ana.userId, 'steam', '76561190000000001');
+		await saveExternalAccount(deps, ben.userId, 'steam', '76561190000000002');
+		expect(
+			await secondAccountProblem(
+				saveSecondaryAccount(deps, ana.userId, 'steam', '76561190000000001', null)
+			)
+		).toBe('main-account');
+		expect(
+			await secondAccountProblem(
+				saveSecondaryAccount(deps, ana.userId, 'steam', '76561190000000002', null)
+			)
+		).toBe('taken');
+
+		for (const id of ['76561190000000011', '76561190000000012', '76561190000000013']) {
+			await saveSecondaryAccount(deps, ana.userId, 'steam', id, null);
+		}
+		// Adding one she already has again only refreshes it.
+		await saveSecondaryAccount(deps, ana.userId, 'steam', '76561190000000011', 'Alt');
+		expect(
+			await secondAccountProblem(
+				saveSecondaryAccount(deps, ana.userId, 'steam', '76561190000000014', null)
+			)
+		).toBe('limit');
+		expect(
+			await secondAccountProblem(
+				saveSecondaryAccount(deps, ben.userId, 'steam', '76561190000000011', null)
+			)
+		).toBe('taken');
+		// The cap is per store.
+		await saveSecondaryAccount(deps, ana.userId, 'epic', 'epic-ana-alt', null);
+		expect((await listSecondaryAccounts(deps, ana.userId)).map((a) => a.displayName)).toEqual([
+			'Alt',
+			null,
+			null,
+			null
+		]);
+
+		// Nobody can link a second account as their main one, its owner included.
+		await expect(
+			saveExternalAccount(deps, ben.userId, 'steam', '76561190000000012')
+		).rejects.toBeInstanceOf(DuplicateAccountLinkError);
+		await expect(saveExternalAccount(deps, ana.userId, 'epic', 'epic-ana-alt')).rejects.toThrow(
+			/one of your additional accounts/
+		);
+	});
+
+	it('reads a second Epic account once, revokes its session and shares its games only with friends', async () => {
+		const ana = await signUpAndGetCookie('Ana', 'ana@example.com');
+		const ben = await signUpAndGetCookie('Ben', 'ben@example.com');
+		const cleo = await signUpAndGetCookie('Cleo', 'cleo@example.com');
+		await saveEpicSnapshot(deps, ana.userId, {
+			accountId: 'epic-ana',
+			displayName: 'Ana',
+			friends: [{ accountId: 'epic-ben', displayName: 'Ben' }],
+			friendsSynced: true,
+			syncedAt: 1
+		});
+		await saveEpicSnapshot(deps, ben.userId, {
+			accountId: 'epic-ben',
+			displayName: 'Ben',
+			friends: [{ accountId: 'epic-ana', displayName: 'Ana' }],
+			friendsSynced: true,
+			syncedAt: 1
+		});
+
+		const ALT_CODE = 'a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1';
+		const MAIN_CODE = 'b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2';
+		const revoked: string[] = [];
+		const epicAccount: Record<string, { token: string; accountId: string }> = {
+			[ALT_CODE]: { token: 'alt-token', accountId: 'epic-ana-alt' },
+			[MAIN_CODE]: { token: 'main-token', accountId: 'epic-ana' }
+		};
+		fakeFetch = (async (input: string | URL | Request, init?: RequestInit) => {
+			const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+			if (url.includes('/account/api/oauth/token')) {
+				const code = new URLSearchParams(String(init?.body ?? '')).get('code') ?? '';
+				const found = epicAccount[code];
+				return jsonResponse({
+					access_token: found.token,
+					expires_in: 7200,
+					account_id: found.accountId,
+					displayName: 'Ana Alt'
+				});
+			}
+			if (url.includes('/sessions/kill/')) {
+				revoked.push(decodeURIComponent(url.split('/sessions/kill/')[1] ?? ''));
+				return new Response(null, { status: 204 });
+			}
+			if (url.includes('/library/api/public/items')) {
+				return jsonResponse({
+					records: [
+						{
+							namespace: 'ns-alt',
+							catalogItemId: 'cat-alt-1',
+							appName: 'AltOne',
+							metadata: { title: 'Alt Game One' }
+						},
+						{
+							namespace: 'ns-alt',
+							catalogItemId: 'cat-alt-2',
+							appName: 'AltTwo',
+							metadata: { title: 'Alt Game Two' }
+						}
+					]
+				});
+			}
+			if (url.includes('/catalog/api/shared/bulk/items')) {
+				const ids = new URL(url).searchParams.getAll('id');
+				const titles: Record<string, string> = {
+					'cat-alt-1': 'Alt Game One',
+					'cat-alt-2': 'Alt Game Two'
+				};
+				return jsonResponse(Object.fromEntries(ids.map((id) => [id, { id, title: titles[id] }])));
+			}
+			if (url.includes('store-content.ak.epicgames.com')) return jsonResponse({});
+			throw new Error(`Unexpected fetch in test: ${url}`);
+		}) as typeof fetch;
+
+		const addEpic = (cookie: string, authorizationCode: string) =>
+			api.request('http://localhost:5173/api/secondary-accounts/epic', {
+				method: 'POST',
+				headers: { 'content-type': 'application/json', cookie },
+				body: JSON.stringify({ authorizationCode })
+			});
+
+		// Her main Epic account is refused, its session revoked and nothing kept.
+		const refused = await addEpic(ana.cookie, MAIN_CODE);
+		expect(refused.status).toBe(409);
+		expect(revoked).toEqual(['main-token']);
+		expect(await deps.db.select().from(secondaryAccountGames)).toEqual([]);
+
+		const added = await addEpic(ana.cookie, ALT_CODE);
+		expect(added.status).toBe(200);
+		const { account } = (await added.json()) as { account: { id: string; gamesCount: number } };
+		expect(account.gamesCount).toBe(2);
+		expect(revoked).toEqual(['main-token', 'alt-token']);
+		const rows = await client.execute('SELECT * FROM secondary_accounts');
+		expect(JSON.stringify(rows.rows)).not.toContain('alt-token');
+
+		const of = (cookie: string) =>
+			api.request(`http://localhost:5173/api/secondary-accounts/of/${ana.userId}`, {
+				headers: { cookie }
+			});
+		const forBen = (await (await of(ben.cookie)).json()) as { epic: Array<{ name: string }> };
+		expect(forBen.epic.map((g) => g.name).toSorted()).toEqual(['Alt Game One', 'Alt Game Two']);
+		expect((await of(cleo.cookie)).status).toBe(403);
+
+		const removed = await api.request(
+			`http://localhost:5173/api/secondary-accounts/${account.id}`,
+			{ method: 'DELETE', headers: { cookie: ana.cookie } }
+		);
+		expect(removed.status).toBe(200);
+		expect(await deps.db.select().from(secondaryAccountGames)).toEqual([]);
 	});
 
 	it('mergeEnrichedMetadata keeps an existing rating and Steam enrichment fills only unrated games', async () => {

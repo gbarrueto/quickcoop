@@ -2,11 +2,15 @@ import type { ServerDeps } from '../deps';
 import { and, eq } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { STORES, type AccountStore } from '$lib/platforms';
-import { externalAccounts } from './schema';
+import { externalAccounts, secondaryAccounts } from './schema';
 
 export class DuplicateAccountLinkError extends Error {
-	constructor(provider: AccountStore) {
-		super(`This ${STORES[provider].name} account is already linked to another user.`);
+	constructor(provider: AccountStore, ownSecondAccount = false) {
+		super(
+			ownSecondAccount
+				? `This ${STORES[provider].name} account is one of your additional accounts. Remove it there first.`
+				: `This ${STORES[provider].name} account is already linked to another user.`
+		);
 		this.name = 'DuplicateAccountLinkError';
 	}
 }
@@ -23,6 +27,27 @@ function isUniqueConstraintError(err: unknown): boolean {
 }
 
 type ExternalAccountRow = typeof externalAccounts.$inferSelect;
+
+/** Throws when the store account is already someone's second account, the caller's included. */
+async function assertNotSecondAccount(
+	deps: ServerDeps,
+	userId: string,
+	provider: AccountStore,
+	providerAccountId: string
+): Promise<void> {
+	await deps.ready();
+	const row = await deps.db
+		.select({ userId: secondaryAccounts.userId })
+		.from(secondaryAccounts)
+		.where(
+			and(
+				eq(secondaryAccounts.provider, provider),
+				eq(secondaryAccounts.providerAccountId, providerAccountId)
+			)
+		)
+		.get();
+	if (row) throw new DuplicateAccountLinkError(provider, row.userId === userId);
+}
 
 /** The caller's current row for a store, and the row (if any) that already holds this store account. */
 export async function getExternalAccountRows(
@@ -77,6 +102,7 @@ export async function assertExternalAccountAvailable(
 ): Promise<void> {
 	const { byAccount } = await getExternalAccountRows(deps, userId, provider, providerAccountId);
 	if (byAccount && byAccount.userId !== userId) throw new DuplicateAccountLinkError(provider);
+	await assertNotSecondAccount(deps, userId, provider, providerAccountId);
 }
 
 /**
@@ -99,6 +125,7 @@ export async function saveExternalAccount(
 		providerAccountId
 	);
 	if (byAccount && byAccount.userId !== userId) throw new DuplicateAccountLinkError(provider);
+	await assertNotSecondAccount(deps, userId, provider, providerAccountId);
 
 	const id = byAccount?.id ?? forUser?.id ?? randomUUID();
 	try {

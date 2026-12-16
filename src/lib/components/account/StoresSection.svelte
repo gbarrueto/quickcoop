@@ -10,6 +10,7 @@
 	import { sessionStore } from '$lib/stores/session.svelte';
 	import AccountSection from './AccountSection.svelte';
 	import DisconnectControl from './DisconnectControl.svelte';
+	import SecondAccountRows from './SecondAccountRows.svelte';
 
 	let steamOpen = $state(false);
 	let epicOpen = $state(false);
@@ -78,16 +79,11 @@
 					</button>
 				{/if}
 			</div>
-			<div class="flex items-center justify-between gap-4 pl-10.5">
-				<span class="flex flex-col gap-0.5">
-					<span class="text-sm">Second account</span>
-					<span class="text-[13px] text-muted-foreground">Soon</span>
-				</span>
-				<button type="button" disabled class="pill-btn">Add</button>
-			</div>
+			<SecondAccountRows store="steam" />
 		{/if}
 	</div>
 
+	<div class="flex flex-col gap-3">
 	<div class="flex flex-wrap items-center gap-3.5">
 		<img src={STORES.epic.icon} alt="" class="h-7 w-7 invert" />
 		<span class="flex flex-1 flex-col gap-0.5">
@@ -117,6 +113,10 @@
 				onDisconnect={() => sessionStore.disconnectEpic()}
 			/>
 		{/if}
+	</div>
+	{#if sessionStore.epicAccountId}
+		<SecondAccountRows store="epic" />
+	{/if}
 	</div>
 
 	<div class="flex items-center gap-3.5">

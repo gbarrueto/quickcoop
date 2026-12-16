@@ -4,7 +4,7 @@
 	import Modal from '$lib/components/Modal.svelte';
 	import { STORES } from '$lib/platforms';
 	import { sessionStore } from '$lib/stores/session.svelte';
-	import { openAuthPopup, type AuthPopup } from '$lib/auth-popup';
+	import { openAuthPopup, type AuthPopup, listenForPopupAnswers } from '$lib/auth-popup';
 
 	let { open = $bindable(false) }: { open: boolean } = $props();
 
@@ -13,6 +13,8 @@
 	let disconnecting = $state(false);
 
 	let popup: AuthPopup | null = null;
+	/** Whether the current sign-in already got its answer; the popup sends it twice. */
+	let answered = true;
 
 	function startSteamAuth() {
 		steamError = null;
@@ -24,6 +26,7 @@
 			steamError = 'Popup blocked. Please allow popups for this site and try again.';
 			return;
 		}
+		answered = false;
 		isWaiting = true;
 	}
 
@@ -39,10 +42,10 @@
 		}
 	}
 
-	function handleMessage(event: MessageEvent) {
-		if (event.origin !== window.location.origin) return;
+	function handleMessage(data: unknown) {
+		if (answered) return;
 
-		let payload: unknown = event.data;
+		let payload: unknown = data;
 		if (typeof payload === 'string') {
 			try {
 				payload = JSON.parse(payload);
@@ -55,11 +58,13 @@
 		const msg = payload as { type?: string; steamId?: string; error?: string };
 
 		if (msg.type === 'steam-auth-success' && msg.steamId) {
+			answered = true;
 			popup?.close();
 			isWaiting = false;
 			steamError = null;
 			sessionStore.setSteamId(msg.steamId);
 		} else if (msg.type === 'steam-auth-error') {
+			answered = true;
 			popup?.close();
 			isWaiting = false;
 			steamError = msg.error || 'Steam authentication failed.';
@@ -73,9 +78,9 @@
 	}
 
 	onMount(() => {
-		window.addEventListener('message', handleMessage);
+		const stopListening = listenForPopupAnswers(handleMessage);
 		return () => {
-			window.removeEventListener('message', handleMessage);
+			stopListening();
 			popup?.stop();
 		};
 	});

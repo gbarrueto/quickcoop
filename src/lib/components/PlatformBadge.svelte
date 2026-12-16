@@ -4,11 +4,14 @@
 
 	let {
 		platform,
-		family = false
+		family = false,
+		account = null
 	}: {
 		platform: Platform;
 		/** A Steam game borrowed from the player's Steam family rather than owned. */
 		family?: boolean;
+		/** The player's second account the game comes from, when their main account lacks it. */
+		account?: string | null;
 	} = $props();
 
 	const CLASSES: Record<Platform, string> = {
@@ -36,13 +39,16 @@
 	</span>
 {:else}
 <span
-	class="inline-flex items-center gap-1 rounded-full border px-1.5 py-0.5 text-[10px] font-medium {info.classes}"
-	title={info.label}
+	class="inline-flex max-w-36 items-center gap-1 rounded-full border px-1.5 py-0.5 text-[10px] font-medium {info.classes}"
+	title={account ? `${info.label}: ${account}` : info.label}
 >
 	{#if info.icon}
-		<img src={info.icon} alt={info.label} class="h-3.5 w-3.5" />
+		<img src={info.icon} alt={info.label} class="h-3.5 w-3.5 shrink-0" />
 	{:else}
 		<span>{info.label}</span>
+	{/if}
+	{#if account}
+		<span class="truncate pr-0.5">{account}</span>
 	{/if}
 </span>
 {/if}

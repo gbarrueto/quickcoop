@@ -9,22 +9,22 @@ import { externalAccounts } from '../db/schema';
 import { deleteSteamFamily } from '../db/steam-family';
 import {
 	buildSteamGameDetails,
-	buildSteamOpenIdUrl,
 	fetchSteamFriends,
 	fetchSteamOwnedGames,
 	getSteamGameRequirements,
 	searchSteamGames,
 	steamHeaderImageUrl,
-	verifySteamOpenIdCallback,
 	type SteamOwnedGame
 } from '../providers/steam';
 import {
 	STEAM_PROOF_COOKIE,
 	STEAM_PROOF_TTL_SECONDS,
 	findQcoopUsersByAccount,
+	finishSteamSignIn,
 	getPublicOrigin,
 	ndjsonLibraryStream,
 	popupCallbackHtml,
+	redirectToSteamSignIn,
 	signSteamProof,
 	stripRequirementsRawText,
 	verifySteamProof,
@@ -76,19 +76,16 @@ async function callerOwnsSteamId(c: Context<ApiEnv>, steamId: string): Promise<b
 
 export const steam = new Hono<ApiEnv>();
 
-steam.get('/login', (c) => {
-	const origin = getPublicOrigin(c);
-	return c.redirect(buildSteamOpenIdUrl(origin));
-});
+const STEAM_CALLBACK_PATH = '/api/steam/callback';
+
+steam.get('/login', (c) => redirectToSteamSignIn(c, STEAM_CALLBACK_PATH));
 
 steam.get('/callback', async (c) => {
 	const deps = c.var.deps;
-	const url = new URL(c.req.url);
 	const origin = getPublicOrigin(c);
-	const expectedReturnTo = `${origin}/api/steam/callback`;
 
 	try {
-		const steamId = await verifySteamOpenIdCallback(deps, url.searchParams, expectedReturnTo);
+		const steamId = await finishSteamSignIn(c, STEAM_CALLBACK_PATH);
 		if (!steamId) {
 			return c.html(
 				popupCallbackHtml(origin, {
