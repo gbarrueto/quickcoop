@@ -377,20 +377,20 @@ Extensión MV3 publicada en Chrome Web Store (mismo id que la antigua extensión
 
 ## 14. Registro de decisiones
 
-| Fecha      | Decisión                                                                                                                                                             | Dónde                     |
-| ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------- |
-| 2026-12    | Epic sin guardar tokens: uso en memoria y revocación inmediata; amistad de Epic en ambas direcciones para ver bibliotecas                                            | Ticket 005                |
-| 2026-12    | Una sola API Hono; nada de endpoints `+server.ts` paralelos                                                                                                          | AGENTS.md                 |
-| 2026-12-08 | Uniones de amigos: automáticas para cuentas de un mismo usuario de QuickCoop, manuales en `localStorage`, sin guardarlas en la base                                  | PR #47                    |
-| 2026-12-11 | Grilla de `/matching` virtualizada, portadas al tamaño de la tarjeta, carga diferida al hacer scroll                                                                 | PR #48, #49, #50          |
-| 2026-12-13 | Un solo predicado co-op, estado de amigo según si alguna cuenta se puede leer, requisitos y límites de specs en el dominio                                           | PR #57                    |
-| 2026-12-13 | Migraciones versionadas con drizzle-kit; producción con `pnpm db:migrate` a mano; borrado de columnas de tokens                                                      | PR #60, #62               |
-| 2026-12-13 | API dividida en routers, registro de tiendas, stores separados por tema                                                                                              | PR #66 a #68              |
-| 2026-12-14 | Dependencias explícitas (`deps` como primer parámetro) en vez de un contexto por petición, para que el código se entienda sin magia                                  | PR #69 a #72              |
-| 2026-12-14 | `/account` solo con sesión; iniciar sesión lleva a `/lobby`                                                                                                          | PR #73                    |
-| 2026-12-14 | Familia de Steam: tres vías por confiabilidad; `steamLoginSecure` usado una vez; extensión renombrada a QCoop Connector; solo usuarios con cuenta                    | PR #75                    |
-| 2026-12-15 | Cuentas adicionales (opción B): hasta 3 por tienda, propiedad probada iniciando sesión, cuentan para amigos de QuickCoop                                             | PR #77                    |
-| 2026-12-15 | El servidor decide quién ve una biblioteca de Steam: dueño, amigos de Steam y amigos de QuickCoop; prueba de Steam 30 días para ver, 24 h para vincular              | PR #78                    |
+| Fecha      | Decisión                                                                                                                                                                                                            | Dónde                     |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------- |
+| 2026-12    | Epic sin guardar tokens: uso en memoria y revocación inmediata; amistad de Epic en ambas direcciones para ver bibliotecas                                                                                           | Ticket 005                |
+| 2026-12    | Una sola API Hono; nada de endpoints `+server.ts` paralelos                                                                                                                                                         | AGENTS.md                 |
+| 2026-12-08 | Uniones de amigos: automáticas para cuentas de un mismo usuario de QuickCoop, manuales en `localStorage`, sin guardarlas en la base                                                                                 | PR #47                    |
+| 2026-12-11 | Grilla de `/matching` virtualizada, portadas al tamaño de la tarjeta, carga diferida al hacer scroll                                                                                                                | PR #48, #49, #50          |
+| 2026-12-13 | Un solo predicado co-op, estado de amigo según si alguna cuenta se puede leer, requisitos y límites de specs en el dominio                                                                                          | PR #57                    |
+| 2026-12-13 | Migraciones versionadas con drizzle-kit; producción con `pnpm db:migrate` a mano; borrado de columnas de tokens                                                                                                     | PR #60, #62               |
+| 2026-12-13 | API dividida en routers, registro de tiendas, stores separados por tema                                                                                                                                             | PR #66 a #68              |
+| 2026-12-14 | Dependencias explícitas (`deps` como primer parámetro) en vez de un contexto por petición, para que el código se entienda sin magia                                                                                 | PR #69 a #72              |
+| 2026-12-14 | `/account` solo con sesión; iniciar sesión lleva a `/lobby`                                                                                                                                                         | PR #73                    |
+| 2026-12-14 | Familia de Steam: tres vías por confiabilidad; `steamLoginSecure` usado una vez; extensión renombrada a QCoop Connector; solo usuarios con cuenta                                                                   | PR #75                    |
+| 2026-12-15 | Cuentas adicionales (opción B): hasta 3 por tienda, propiedad probada iniciando sesión, cuentan para amigos de QuickCoop                                                                                            | PR #77                    |
+| 2026-12-15 | El servidor decide quién ve una biblioteca de Steam: dueño, amigos de Steam y amigos de QuickCoop; prueba de Steam 30 días para ver, 24 h para vincular                                                             | PR #78                    |
 | 2026-12-16 | Base aparte `qcoop-dev` para `development` y el servidor local; cada despliegue migra su base en el build de Vercel; CI exige la migración de cada cambio de esquema; las ramas con `/` dejan de desplegar previews | `chore/deploy-migrations` |
 
 ### Pendiente conocido
