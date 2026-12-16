@@ -18,20 +18,30 @@ Referencia de cómo está hecho QuickCoop: qué datos obtiene, dónde viven, qui
 | Despliegue    | Vercel con Node 24.x; solo despliegan `main` y `development` (`vercel.json`)                      |
 | CI            | GitHub Actions en PR y push a `development` y `main`: formato, lint, `svelte-check`, tests, build |
 
-Flujo de ramas: cada cambio sale de `development` en su propia rama, entra por PR a `development`, y `development` pasa a `main` con una PR de release. Las migraciones de producción se aplican a mano (sección 10).
+Flujo de ramas: cada cambio sale de `development` en su propia rama, entra por PR a `development`, y `development` pasa a `main` con una PR de release. Cada despliegue migra su propia base antes de construir (sección 10).
+
+| Entorno                     | Rama          | Base de Turso                                                 |
+| --------------------------- | ------------- | ------------------------------------------------------------- |
+| Producción (Vercel)         | `main`        | `qcoop`                                                       |
+| Preview (Vercel)            | `development` | `qcoop-dev`                                                   |
+| Servidor local (`pnpm dev`) | -             | `qcoop-dev` vía `.env.local`, o `file:local.db` sin variables |
+
+Las ramas de trabajo no despliegan (`"**": false` en `vercel.json`; `*` no cubre nombres con `/`, como `fix/...`), así que nunca construyen sin base.
+
+`qcoop-dev` se creó el 2026-12-16 como copia de `qcoop` (`turso db create --from-db`), así que tiene datos reales de producción de esa fecha.
 
 ### Variables de entorno
 
-| Variable                                 | Uso                                                                                    |
-| ---------------------------------------- | -------------------------------------------------------------------------------------- |
-| `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN` | Base de producción. Sin ellas se usa `file:local.db`                                   |
-| `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`  | Sesiones. `TOKEN_ENCRYPTION_KEY` sirve de respaldo solo para firmar la prueba de Steam |
-| `PUBLIC_APP_URL`, `VERCEL_URL`           | Origen público para OpenID y para el `postMessage` de los popups                       |
-| `STEAM_API_KEY`                          | Clave de la Web API de Steam (ver [sección 6.1](#61-la-clave-de-la-web-api))           |
-| `EPIC_CLIENT_ID`, `EPIC_CLIENT_SECRET`   | Cliente OAuth público del Epic Games Launcher (valores por defecto en el código)       |
-| `IGDB_CLIENT_ID`, `IGDB_CLIENT_SECRET`   | Enriquecimiento opcional con IGDB                                                      |
-| `ITAD_API_KEY`                           | Precios opcionales con IsThereAnyDeal                                                  |
-| `CURATION_SECRET`                        | Protege `/api/admin/curate`                                                            |
+| Variable                                 | Uso                                                                                                         |
+| ---------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN` | Base del entorno (tabla de arriba). Sin ellas se usa `file:local.db`, salvo en Vercel, donde el build falla |
+| `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`  | Sesiones. `TOKEN_ENCRYPTION_KEY` sirve de respaldo solo para firmar la prueba de Steam                      |
+| `PUBLIC_APP_URL`, `VERCEL_URL`           | Origen público para OpenID y para el `postMessage` de los popups                                            |
+| `STEAM_API_KEY`                          | Clave de la Web API de Steam (ver [sección 6.1](#61-la-clave-de-la-web-api))                                |
+| `EPIC_CLIENT_ID`, `EPIC_CLIENT_SECRET`   | Cliente OAuth público del Epic Games Launcher (valores por defecto en el código)                            |
+| `IGDB_CLIENT_ID`, `IGDB_CLIENT_SECRET`   | Enriquecimiento opcional con IGDB                                                                           |
+| `ITAD_API_KEY`                           | Precios opcionales con IsThereAnyDeal                                                                       |
+| `CURATION_SECRET`                        | Protege `/api/admin/curate`                                                                                 |
 
 ---
 
@@ -293,7 +303,10 @@ Vincular una cuenta de Epic que ya es de otro usuario responde 409 (`DuplicateAc
 
 - El esquema cambia con migraciones SQL versionadas en `drizzle/`, generadas con `pnpm db:generate` desde `schema.ts`.
 - Local y tests las aplican solas al arrancar (`deps.ready()`).
-- Producción se migra a mano con `pnpm db:migrate` después de desplegar, como indica cada PR.
+- Cada despliegue de Vercel corre `pnpm db:migrate && pnpm build` (`vercel.json`) contra la base de su entorno: `development` migra `qcoop-dev` y `main` migra `qcoop`. Si la migración falla, el despliegue falla y sigue en línea el anterior. En Vercel, `db:migrate` falla si falta `TURSO_DATABASE_URL`.
+- La app desplegada no migra al arrancar (`migrate: false`).
+- CI corre `pnpm db:generate` y falla si genera archivos nuevos en `drizzle/`: un cambio en `schema.ts` sin su migración no entra.
+- **Cambios destructivos en dos releases.** Durante el build, la versión anterior sigue atendiendo sobre la base ya migrada. Borrar o renombrar una columna o tabla va en un release posterior al que dejó de usarla; agregar es seguro.
 
 | Migración                  | Cambio                                                                                         |
 | -------------------------- | ---------------------------------------------------------------------------------------------- |
@@ -364,20 +377,21 @@ Extensión MV3 publicada en Chrome Web Store (mismo id que la antigua extensión
 
 ## 14. Registro de decisiones
 
-| Fecha      | Decisión                                                                                                                                                | Dónde                      |
-| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------- |
-| 2026-12    | Epic sin guardar tokens: uso en memoria y revocación inmediata; amistad de Epic en ambas direcciones para ver bibliotecas                               | Ticket 005                 |
-| 2026-12    | Una sola API Hono; nada de endpoints `+server.ts` paralelos                                                                                             | AGENTS.md                  |
-| 2026-12-08 | Uniones de amigos: automáticas para cuentas de un mismo usuario de QuickCoop, manuales en `localStorage`, sin guardarlas en la base                     | PR #47                     |
-| 2026-12-11 | Grilla de `/matching` virtualizada, portadas al tamaño de la tarjeta, carga diferida al hacer scroll                                                    | PR #48, #49, #50           |
-| 2026-12-13 | Un solo predicado co-op, estado de amigo según si alguna cuenta se puede leer, requisitos y límites de specs en el dominio                              | PR #57                     |
-| 2026-12-13 | Migraciones versionadas con drizzle-kit; producción con `pnpm db:migrate` a mano; borrado de columnas de tokens                                         | PR #60, #62                |
-| 2026-12-13 | API dividida en routers, registro de tiendas, stores separados por tema                                                                                 | PR #66 a #68               |
-| 2026-12-14 | Dependencias explícitas (`deps` como primer parámetro) en vez de un contexto por petición, para que el código se entienda sin magia                     | PR #69 a #72               |
-| 2026-12-14 | `/account` solo con sesión; iniciar sesión lleva a `/lobby`                                                                                             | PR #73                     |
-| 2026-12-14 | Familia de Steam: tres vías por confiabilidad; `steamLoginSecure` usado una vez; extensión renombrada a QCoop Connector; solo usuarios con cuenta       | PR #75                     |
-| 2026-12-15 | Cuentas adicionales (opción B): hasta 3 por tienda, propiedad probada iniciando sesión, cuentan para amigos de QuickCoop                                | PR #77                     |
-| 2026-12-15 | El servidor decide quién ve una biblioteca de Steam: dueño, amigos de Steam y amigos de QuickCoop; prueba de Steam 30 días para ver, 24 h para vincular | `fix/steam-library-access` |
+| Fecha      | Decisión                                                                                                                                                                                                            | Dónde                     |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------- |
+| 2026-12    | Epic sin guardar tokens: uso en memoria y revocación inmediata; amistad de Epic en ambas direcciones para ver bibliotecas                                                                                           | Ticket 005                |
+| 2026-12    | Una sola API Hono; nada de endpoints `+server.ts` paralelos                                                                                                                                                         | AGENTS.md                 |
+| 2026-12-08 | Uniones de amigos: automáticas para cuentas de un mismo usuario de QuickCoop, manuales en `localStorage`, sin guardarlas en la base                                                                                 | PR #47                    |
+| 2026-12-11 | Grilla de `/matching` virtualizada, portadas al tamaño de la tarjeta, carga diferida al hacer scroll                                                                                                                | PR #48, #49, #50          |
+| 2026-12-13 | Un solo predicado co-op, estado de amigo según si alguna cuenta se puede leer, requisitos y límites de specs en el dominio                                                                                          | PR #57                    |
+| 2026-12-13 | Migraciones versionadas con drizzle-kit; producción con `pnpm db:migrate` a mano; borrado de columnas de tokens                                                                                                     | PR #60, #62               |
+| 2026-12-13 | API dividida en routers, registro de tiendas, stores separados por tema                                                                                                                                             | PR #66 a #68              |
+| 2026-12-14 | Dependencias explícitas (`deps` como primer parámetro) en vez de un contexto por petición, para que el código se entienda sin magia                                                                                 | PR #69 a #72              |
+| 2026-12-14 | `/account` solo con sesión; iniciar sesión lleva a `/lobby`                                                                                                                                                         | PR #73                    |
+| 2026-12-14 | Familia de Steam: tres vías por confiabilidad; `steamLoginSecure` usado una vez; extensión renombrada a QCoop Connector; solo usuarios con cuenta                                                                   | PR #75                    |
+| 2026-12-15 | Cuentas adicionales (opción B): hasta 3 por tienda, propiedad probada iniciando sesión, cuentan para amigos de QuickCoop                                                                                            | PR #77                    |
+| 2026-12-15 | El servidor decide quién ve una biblioteca de Steam: dueño, amigos de Steam y amigos de QuickCoop; prueba de Steam 30 días para ver, 24 h para vincular                                                             | PR #78                    |
+| 2026-12-16 | Base aparte `qcoop-dev` para `development` y el servidor local; cada despliegue migra su base en el build de Vercel; CI exige la migración de cada cambio de esquema; las ramas con `/` dejan de desplegar previews | `chore/deploy-migrations` |
 
 ### Pendiente conocido
 

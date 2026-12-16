@@ -59,7 +59,7 @@ See [.env.example](.env.example) for the template:
 ## Deployment (Vercel + Turso)
 
 1. Create a Turso database (`turso db create quickcoop`) and generate an auth token (`turso db tokens create quickcoop`).
-2. Apply the migrations with `pnpm db:migrate`, with `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN` pointing at Turso. Run it again before each deploy that adds a migration; production never migrates itself. A database created before migrations existed is recorded at the baseline the first time.
+2. Each Vercel deployment runs `pnpm db:migrate && pnpm build` (`vercel.json`), so it applies pending migrations to its own database before building. Use one database per environment: `qcoop` for Production (`main`) and `qcoop-dev` for Preview (`development`). A database created before migrations existed is recorded at the baseline the first time.
 3. Deploy the repository on Vercel (uses `@sveltejs/adapter-vercel` with `nodejs24.x` runtime) and configure `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN`, `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`, `PUBLIC_APP_URL`, and `STEAM_API_KEY` in Vercel Environment Variables.
 
 ## Folder Structure

@@ -42,5 +42,14 @@ jobs:
       - name: Unit tests
         run: pnpm test
 
+      - name: Migrations match the schema
+        run: |
+          pnpm db:generate
+          if [ -n "$(git status --porcelain -- drizzle)" ]; then
+            echo "schema.ts changed without a migration. Run pnpm db:generate and commit drizzle/."
+            git status --porcelain -- drizzle
+            exit 1
+          fi
+
       - name: Build
         run: pnpm build
