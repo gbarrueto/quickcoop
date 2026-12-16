@@ -252,7 +252,7 @@ Epic no ofrece registro de apps de terceros para leer bibliotecas. QuickCoop usa
    - la biblioteca (`library-service`, hasta 25 páginas, sin el namespace `ue`);
    - los datos base y la relación DLC→juego en `catalog/bulk`, de a 50;
    - los amigos y sus nombres (si falla, la biblioteca igual se guarda).
-4. En un `finally`, revoca la sesión con `DELETE .../oauth/sessions/kill/{access_token}`.
+4. En un `finally`, revoca la sesión con `DELETE .../oauth/sessions/kill/{access_token}`. Todas las lecturas que usan el token van antes de revocar y antes de cualquier escritura en la base, para que el token viva lo menos posible.
 5. Con sesión guarda la cuenta en `external_accounts` y los juegos en `user_games`. Sin sesión guarda un snapshot sin tokens en `kv_cache` `epic:snapshot:<uuid>` (7 días), referenciado por la cookie `qcoop_epic_session`.
 
 Vincular una cuenta de Epic que ya es de otro usuario responde 409 (`DuplicateAccountLinkError`).

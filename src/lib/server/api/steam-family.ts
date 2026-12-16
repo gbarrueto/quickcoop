@@ -33,11 +33,6 @@ import { buildSteamFamily } from '$lib/domain/steam-family';
 import type { GameCard } from '$lib/types';
 import { stripRequirementsRawText, type ApiEnv } from './shared';
 
-/**
- * The signed-in user's Steam family (Steam Families): who is in it and, when read from Steam, its
- * shared library, so borrowed games count in matching. Every route needs an account with Steam
- * linked.
- */
 export const steamFamily = new Hono<ApiEnv>();
 
 const SIGN_IN_REQUIRED = 'Sign in to set up your Steam family.';
@@ -54,7 +49,6 @@ async function requireSteamUser(
 	return { userId, steamId };
 }
 
-/** Most new games to look up on Steam per request; the rest show Steam's name until then. */
 const FAMILY_MAX_NEW_DETAILS = 30;
 
 /** Cards for the games other members can lend `ownSteamId`, from a family read from Steam. */
@@ -171,7 +165,7 @@ const syncSchema = z.object({ token: z.string().trim().min(20).max(4096) });
 
 /**
  * Reads the caller's family from Steam with the web token inside their `steamLoginSecure` cookie,
- * which they paste. The token is used for this request only: never stored, logged or sent back.
+ * which they paste.
  */
 steamFamily.post('/sync', async (c) => {
 	const deps = c.var.deps;
@@ -224,10 +218,8 @@ const importSchema = z.object({
 });
 
 /**
- * Saves the family that QCoop Connector read from Steam in the player's browser, with the
- * browser's own Steam session. No token reaches QuickCoop. The data cannot be checked against
- * Steam from here, so it must at least include the caller's linked account, and owners must be
- * members.
+ * Saves the family that QCoop Connector read from Steam. It cannot be checked against Steam from
+ * here, so it must include the caller's linked account, and every owner must be a member.
  */
 steamFamily.post('/import', async (c) => {
 	const caller = await requireSteamUser(c);
@@ -302,13 +294,7 @@ async function manualFamilyApps(deps: ServerDeps, memberSteamIds: string[]) {
 	}));
 }
 
-/**
- * A friend's family, so their family library counts when they are picked. Shared with members of
- * that family and with the friend's Steam friends.
- *
- * The members' games come from here, never from `/api/steam/library`: the caller sees them
- * because the friend added those accounts to their family, not because the caller knows them.
- */
+/** A friend's family and its shared library, for members of that family and the friend's Steam friends. */
 steamFamily.get('/of/:userId', async (c) => {
 	const deps = c.var.deps;
 	const caller = await requireSteamUser(c);

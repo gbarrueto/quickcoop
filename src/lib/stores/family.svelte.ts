@@ -38,8 +38,7 @@ const CONNECTOR_FAILURES: Record<ConnectorFailure, string> = {
 };
 
 /**
- * The player's Steam family (set up by hand, signed-in players only) and the families of the
- * friends in the party, with the Steam libraries of their members.
+ * The player's Steam family and the families of the friends in the party.
  */
 class FamilyStore {
 	/** The player's own family as saved, or null when there is none. */
@@ -196,7 +195,6 @@ class FamilyStore {
 				staleTime: 10 * 60_000
 			});
 			if (seq !== this.seq) return;
-			// The server reads the members' games: they may not be the player's Steam friends.
 			const family = res.memberSteamIds
 				? { memberSteamIds: res.memberSteamIds, apps: res.apps ?? [] }
 				: null;
@@ -242,8 +240,7 @@ class FamilyStore {
 	}
 
 	/**
-	 * Reads the family from Steam with a web token the player copied from Steam. The token goes to
-	 * QuickCoop's server for this one request and is not kept anywhere.
+	 * Reads the family from Steam with a web token the player copied from Steam.
 	 */
 	async syncFromSteam(token: string): Promise<boolean> {
 		return this.mutate(async () => {
@@ -254,7 +251,7 @@ class FamilyStore {
 
 	/**
 	 * Reads the family with QCoop Connector, which uses the Steam session already open in this
-	 * browser. Only the family's members and games reach QuickCoop.
+	 * browser.
 	 */
 	async importWithConnector(): Promise<boolean> {
 		const steamId = sessionStore.steamId;

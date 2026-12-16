@@ -37,11 +37,6 @@ import {
 } from './shared';
 import { areQcoopFriends } from './steam-access';
 
-/**
- * Second accounts: extra Steam and Epic accounts of a signed-in user that only add games to their
- * library. The main account per store keeps the friends and the sign-in; a second account is
- * proven by signing in with it once, and nothing else of it is read.
- */
 export const secondaryAccounts = new Hono<ApiEnv>();
 
 const SIGN_IN_REQUIRED = 'Sign in to add an additional account.';
@@ -58,7 +53,6 @@ async function toPublic(
 	account: SecondaryAccount
 ): Promise<PublicSecondaryAccount> {
 	const { provider, ...rest } = account;
-	// Epic keeps the games it read; Steam's are read on every load and counted in the browser.
 	const gamesCount =
 		provider === 'epic'
 			? (await getSecondaryAccountGames(deps, account.id)).filter((g) => !isEpicDlc(g)).length
@@ -86,7 +80,7 @@ secondaryAccounts.delete('/:id', async (c) => {
 });
 
 // ---------------------------------------------------------------------------
-// Steam: the player signs in to Steam with the other account in a popup.
+// Steam
 // ---------------------------------------------------------------------------
 
 secondaryAccounts.get('/steam/login', (c) => redirectToSteamSignIn(c, STEAM_CALLBACK_PATH));
@@ -122,8 +116,7 @@ secondaryAccounts.get('/steam/callback', async (c) => {
 });
 
 // ---------------------------------------------------------------------------
-// Epic: the same one-time code as the main account. Only the library is read, and the Epic
-// session is revoked before anything is saved.
+// Epic
 // ---------------------------------------------------------------------------
 
 const epicCodeSchema = z.object({
@@ -223,7 +216,7 @@ secondaryAccounts.get('/:id/library', async (c) => {
 });
 
 // ---------------------------------------------------------------------------
-// A friend's second accounts, so their games count when the friend is in the party.
+// A friend's second accounts
 // ---------------------------------------------------------------------------
 
 type LibraryEntry = Pick<GameCard, 'appId' | 'name'>;

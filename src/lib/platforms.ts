@@ -45,7 +45,6 @@ export function isAccountStore(platform: Platform): platform is AccountStore {
 	return platform !== 'import' && STORES[platform].linksAccount;
 }
 
-/** Second accounts a player can add per store, beside their main account; they only add games. */
 export const MAX_SECONDARY_ACCOUNTS = 3;
 
 /** Stores QuickCoop does not read yet, listed as planned. */

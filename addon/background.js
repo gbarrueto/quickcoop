@@ -1,8 +1,4 @@
 // Service worker de QCoop Connector.
-//  - Epic: reenvía el authorizationCode que captura content-epic.js a la pestaña de QuickCoop.
-//  - Steam Family: abre la página de familia de Steam en una pestaña en segundo plano, lee la
-//    familia con la sesión del navegador (sin tocar cookies ni tokens) y devuelve solo los datos
-//    de la familia: miembros y juegos compartidos.
 
 const APP_ORIGIN_PATTERNS = ['https://quickcoop.me/*'];
 const FAMILY_PAGE = 'https://store.steampowered.com/account/familymanagement';

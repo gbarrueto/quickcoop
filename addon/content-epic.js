@@ -1,7 +1,4 @@
-// Content script que corre DENTRO de la página de Epic en /id/api/redirect.
-// Como corre en el origen de epicgames.com, puede leer el JSON que la app web
-// no podía leer por cross-origin. Extrae el authorizationCode y lo manda al
-// background para que lo reenvíe a la pestaña de QuickCoop.
+// Content script en la página de Epic /id/api/redirect: lee el authorizationCode y lo manda al background.
 
 (function () {
 	function extractAuthCode() {

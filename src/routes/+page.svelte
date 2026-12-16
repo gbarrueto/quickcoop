@@ -28,8 +28,7 @@
 	let trendingGames = $derived(trendingQuery.data?.games ?? []);
 
 	// Returning players with connected libraries skip onboarding; checked once so connecting
-	// an account from this page doesn't yank the user away mid-dialog. `/?connect` (the lobby's
-	// "Manage" for players without an account) stays here to change stores.
+	// an account from this page doesn't yank the user away mid-dialog. `/?connect` stays here.
 	let entryChecked = false;
 	$effect(() => {
 		if (entryChecked || !sessionStore.localReady) return;

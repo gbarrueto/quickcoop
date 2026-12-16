@@ -145,8 +145,7 @@ export const userGames = sqliteTable(
 );
 
 /**
- * A user's Steam family (Steam Families): who is in it, so their shared library counts in matching.
- * One group per QuickCoop user. `source` is how it was set up: `manual` (members picked in
+ * A user's Steam family (Steam Families). One group per QuickCoop user. `source` is how it was set up: `manual` (members picked in
  * QuickCoop) or `steam_sync` (read from Steam).
  */
 export const steamFamilyGroups = sqliteTable('steam_family_groups', {
@@ -166,7 +165,7 @@ export const steamFamilyGroups = sqliteTable('steam_family_groups', {
 	updatedAt: integer('updated_at').notNull()
 });
 
-/** Members of a Steam family by SteamID64; names and libraries are read from Steam when needed. */
+/** Members of a Steam family by SteamID64. */
 export const steamFamilyMembers = sqliteTable(
 	'steam_family_members',
 	{
@@ -200,11 +199,7 @@ export const steamFamilyApps = sqliteTable(
 	(t) => [primaryKey({ columns: [t.groupId, t.appId] })]
 );
 
-/**
- * Extra store accounts of a user that only add games to their library (no friends, no sign-in).
- * The user's main account per store stays in `external_accounts`; a store account is either
- * someone's main account or someone's second account, never both, which the code checks.
- */
+/** Extra store accounts of a user that only add games to their library. */
 export const secondaryAccounts = sqliteTable(
 	'secondary_accounts',
 	{
@@ -215,7 +210,7 @@ export const secondaryAccounts = sqliteTable(
 		provider: text('provider').notNull(), // 'steam' | 'epic'
 		providerAccountId: text('provider_account_id').notNull(),
 		displayName: text('display_name'),
-		/** When its games were last read: Epic keeps what it read, Steam is read on every load. */
+		/** When its games were last read. */
 		lastSyncedAt: integer('last_synced_at').notNull(),
 		createdAt: integer('created_at').notNull()
 	},
@@ -239,10 +234,7 @@ export const secondaryAccountGames = sqliteTable(
 	(t) => [primaryKey({ columns: [t.accountId, t.listingId] })]
 );
 
-/**
- * Generic TTL cache backed by Turso/SQLite — replaces Upstash Redis,
- * epic_namespace_slug, sync_state, and fragile serverless in-memory Maps.
- */
+/** Key-value cache with an expiry time. */
 export const kvCache = sqliteTable('kv_cache', {
 	key: text('key').primaryKey(),
 	valueJson: text('value_json').notNull(),

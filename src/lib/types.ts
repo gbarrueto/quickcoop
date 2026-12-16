@@ -32,7 +32,7 @@ export type GameCard = {
 	platform: Platform;
 	tags: string[];
 	coopModes?: string[];
-	/** Real external rating (0-100 or null when unavailable — never fabricated) */
+	/** External rating (0-100), or null when unavailable */
 	rating: number | null;
 	description?: string | null;
 	price?: GamePrice | null;
@@ -64,7 +64,7 @@ export type IdentityRef = {
 	accountId: string;
 	displayName: string;
 	avatar?: string | null;
-	/** Set when the friend also has a QuickCoop account (enables Epic library sharing) */
+	/** Set when the friend also has a QuickCoop account */
 	qcoopUserId?: string | null;
 	qcoopUsername?: string | null;
 	/** Steam community visibility: 3 = public, 1/2 = private/friends-only */

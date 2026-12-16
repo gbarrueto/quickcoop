@@ -14,13 +14,6 @@ import {
 } from './shared';
 
 /**
- * Who may see which Steam accounts. QuickCoop reads Steam with one server key, and Steam answers
- * that key with every library its owner could see, "friends only" ones included. So the server,
- * not Steam, decides who gets an account's games: its owner, the owner's Steam friends, and the
- * friends of a QuickCoop user who added it to their account.
- */
-
-/**
  * The Steam accounts the caller has proven are theirs: the one signed in with Steam in this
  * browser and, when signed in to QuickCoop, the linked main account.
  */
@@ -66,9 +59,6 @@ export async function areQcoopFriends(
  * True when the caller may see the games of `steamId`: it is one of their accounts (main,
  * additional or a member of their own Steam family), a Steam friend of their account, or the main
  * account of a QuickCoop user they are friends with.
- *
- * A friend's additional accounts and family members are not covered here: they are only read
- * through that friend (`/api/secondary-accounts/of/:userId`, `/api/steam/family/of/:userId`).
  */
 export async function canSeeSteamLibrary(c: Context<ApiEnv>, steamId: string): Promise<boolean> {
 	const deps = c.var.deps;

@@ -12,8 +12,7 @@ import type { GameCard } from '$lib/types';
 type AccountLibrary = GameCard[] | null;
 
 /**
- * The signed-in player's second accounts: extra Steam and Epic accounts that only add games to
- * their library. Friends and sign-in stay with the main account of each store.
+ * The signed-in player's second accounts and their games.
  */
 class SecondAccountsStore {
 	accounts = $state<SecondAccount[]>([]);

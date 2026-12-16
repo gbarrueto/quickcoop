@@ -41,8 +41,15 @@ Every visual element, animation, badge, and string must orient the user, communi
 - [`docs/architecture.md`](docs/architecture.md) is the single reference for architecture, the data QuickCoop obtains and where it lives, what anonymous and signed-in users can see, access rules, and every architecture decision. It is written in **Spanish**.
 - **Update it in the same branch before opening every PR.** Any change to data, storage (tables, `kv_cache` keys, cookies, `localStorage`, IndexedDB), API routes or their access, who can see what, providers, migrations or an architecture decision must be reflected in the matching section, plus one line in its decision log. If nothing in it changed, say so in the PR description.
 - Describe the code as it is on the branch, never plans as if they were done; open items go under "Pendiente conocido".
+- **Code comments are not a second source of truth.** A comment may only state the contract of the thing it sits on (what a function, type or field means, accepts and returns) or a non-obvious reason for the line below it, such as an external API quirk or an ordering that must not change. Never write in a comment, and delete when you find them:
+  - policies and access rules (who can see what, what is never stored or logged);
+  - behavior of other modules, routes or pages, or which callers use something;
+  - durations, limits or sizes that a named constant already holds;
+  - feature or module overviews, flow phases, history (_"replaces"_, _"used to"_, _"now"_), ticket or PR references.
+    Those belong in `docs/architecture.md`. When code and a comment disagree, fix or delete the comment in the same change.
 
 ## 5. Safety & Secrets
 
 - Never commit `.env*` files, OAuth tokens, or API keys.
+- A Steam `steamLoginSecure` value or web token pasted by the user is used for that one request only: never stored, logged, cached or returned in an error.
 - Follow the zero-token policy for store providers: never persist Epic (or Steam) user OAuth/session tokens in the database, `kv_cache`, cookies, or `localStorage`; always use transient Epic tokens strictly in memory and actively revoke them via `revokeEpicAccessToken` before persistence.

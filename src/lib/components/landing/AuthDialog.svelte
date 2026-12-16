@@ -20,7 +20,7 @@
 	let linkEpic = $state(true);
 	let confirming = $state(false);
 
-	/** Every finished sign-in or sign-up lands in the lobby; it sends players without stores to `/`. */
+	/** Every finished sign-in or sign-up lands in the lobby. */
 	function finishSignIn() {
 		open = false;
 		void goto('/lobby');

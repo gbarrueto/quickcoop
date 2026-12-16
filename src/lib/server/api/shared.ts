@@ -15,12 +15,7 @@ export const EPIC_SESSION_COOKIE = 'qcoop_epic_session';
 export const EPIC_GUEST_SNAPSHOT_TTL = 7 * 24 * 60 * 60; // 7 days
 export const EPIC_GUEST_MIGRATE_MAX_AGE_MS = 60 * 60 * 1000; // 60 minutes (limits shared-PC link window)
 export const STEAM_PROOF_COOKIE = 'qcoop_steam_proof';
-/**
- * How long a browser keeps showing the Steam account it signed in with. Guests read their own
- * library and their friends' with it, so it outlasts a day of play.
- */
 export const STEAM_PROOF_TTL_SECONDS = 30 * 24 * 60 * 60;
-/** How recent a Steam sign-in must be to link that account to a QuickCoop account. */
 export const STEAM_PROOF_LINK_MAX_AGE_SECONDS = 24 * 60 * 60;
 
 export type EpicGuestSnapshot = {

@@ -84,8 +84,7 @@ export async function exchangeEpicAuthCode(
 }
 
 /**
- * Actively kills the single transient Epic OAuth session token after sync
- * completes (without touching the user's own Epic Games Launcher sessions).
+ * Kills the Epic session of `token`, and only that one.
  * Never throws so revocation errors cannot mask sync results.
  */
 export async function revokeEpicAccessToken(deps: ServerDeps, accessToken: string): Promise<void> {

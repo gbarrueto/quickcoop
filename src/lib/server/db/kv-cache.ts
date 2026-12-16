@@ -2,8 +2,7 @@ import { eq } from 'drizzle-orm';
 import type { ServerDeps } from '../deps';
 import { kvCache } from './schema';
 
-// Short-lived L1 in-process cache to avoid repeated remote Turso HTTP roundtrips
-// for hot public entries (trending, gamepass, epic productmapping).
+// In-process layer in front of `kv_cache`, to avoid repeated round trips for hot entries.
 const L1_MAX_TTL_MS = 5 * 60 * 1000;
 const L1_MAX_ENTRIES = 500;
 

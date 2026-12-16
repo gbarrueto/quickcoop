@@ -10,10 +10,8 @@
 	import { secondAccountsStore } from '$lib/stores/second-accounts.svelte';
 	import { sessionStore } from '$lib/stores/session.svelte';
 
-	// Account settings need an account. Players without one go where they would land anyway (the
-	// lobby with stores connected, `/` without), and the sign-in dialog opens there. The request is
-	// set once the next page has mounted, so this page's own header doesn't take it on the way out.
-	// Only a server answer counts: a failed request (a restart, a dropped connection) is not a sign-out.
+	// The sign-in request is set once the next page has mounted, so this page's own header doesn't
+	// take it on the way out. Only a server answer counts: a failed request is not a sign-out.
 	$effect(() => {
 		if (sessionStore.serverAnswered && !sessionStore.user) {
 			const target = sessionStore.canBeginMatching ? '/lobby' : '/';

@@ -294,7 +294,6 @@ export async function fetchSteamOwnedGames(
 	return { games: [], isPrivate: profilePrivate || gamesHidden };
 }
 
-/** How long a friend list read for an access check stays in memory. */
 const FRIEND_IDS_TTL_MS = 5 * 60_000;
 
 /** The SteamID64s on a friend list, or null when Steam keeps the list private. */
@@ -311,9 +310,8 @@ async function requestSteamFriendIds(deps: ServerDeps, steamId: string): Promise
 }
 
 /**
- * The SteamID64s of an account's Steam friends, for access checks; empty when the list is private.
- * Kept in this process's memory only, for a few minutes, so a lobby loading many friends asks Steam
- * once. The friend graph is never written to `kv_cache`.
+ * The SteamID64s of an account's Steam friends; empty when the list is private. Cached in this
+ * process's memory only.
  */
 export async function fetchSteamFriendIds(deps: ServerDeps, steamId: string): Promise<Set<string>> {
 	const cacheKey = `steam:friend-ids:${steamId}`;

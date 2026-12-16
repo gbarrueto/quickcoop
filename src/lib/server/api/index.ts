@@ -21,10 +21,7 @@ const PUBLIC_API_PREFIXES = [
 	'/api/admin/'
 ];
 
-/**
- * Builds the app's HTTP API on the given dependencies. Production builds one from the environment
- * (`createEnvServerDeps`); tests build their own on an in-memory database and a fake `fetch`.
- */
+/** Builds the app's HTTP API on the given dependencies. */
 export function createApi(deps: ServerDeps) {
 	const api = new Hono<ApiEnv>().basePath('/api');
 

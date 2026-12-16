@@ -48,7 +48,7 @@ function parseEpicFriendsJson(raw: string | null | undefined): EpicFriend[] | nu
 }
 
 // ---------------------------------------------------------------------------
-// Transient OAuth Exchange, Active Revocation & Zero-Token Snapshot Persistence
+// Account snapshot
 // ---------------------------------------------------------------------------
 
 export async function assertEpicAccountAvailable(
@@ -59,10 +59,7 @@ export async function assertEpicAccountAvailable(
 	await assertExternalAccountAvailable(deps, userId, 'epic', accountId);
 }
 
-/**
- * Persists a zero-token Epic account snapshot (metadata + synced friends list).
- * Token columns are explicitly cleared to NULL on every write.
- */
+/** Saves an Epic account snapshot: its metadata and synced friends list. */
 export async function saveEpicSnapshot(
 	deps: ServerDeps,
 	userId: string,
@@ -139,5 +136,5 @@ export async function deleteEpicAccount(deps: ServerDeps, userId: string): Promi
 }
 
 // ---------------------------------------------------------------------------
-// Phase 1 (Authenticated, Transient): Friends, Library & Catalog Bulk Items
+// Friends, library and catalog bulk items
 // ---------------------------------------------------------------------------

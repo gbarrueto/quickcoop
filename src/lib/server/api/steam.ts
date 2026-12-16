@@ -265,7 +265,6 @@ steam.get('/friends', async (c) => {
 	const steamId = c.req.query('steamId')?.trim();
 	if (!steamId) return c.json({ error: 'steamId is required' }, 400);
 
-	// Only the owner of a Steam account reads its friend list, which shows who is on QuickCoop.
 	const viewer = await viewerSteamIds(c);
 	if (!viewer.includes(steamId)) {
 		return c.json(
