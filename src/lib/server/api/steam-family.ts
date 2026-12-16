@@ -23,12 +23,6 @@ import {
 	resolveSteamAccount,
 	steamHeaderImageUrl
 } from '../providers/steam';
-import {
-	SteamTokenError,
-	fetchSteamFamilyWithToken,
-	steamIdFromWebToken,
-	webTokenFromPaste
-} from '../providers/steam-family';
 import { buildSteamFamily } from '$lib/domain/steam-family';
 import type { GameCard } from '$lib/types';
 import { stripRequirementsRawText, type ApiEnv } from './shared';
@@ -91,7 +85,11 @@ async function lendableCards(
  * The family with each member's public profile (members Steam no longer knows keep their id) and,
  * for a family read from Steam, its shared library and the games it can lend the caller.
  */
-async function familyPayload(deps: ServerDeps, family: SteamFamilyRecord, ownSteamId: string) {
+export async function familyPayload(
+	deps: ServerDeps,
+	family: SteamFamilyRecord,
+	ownSteamId: string
+) {
 	const [profileList, apps] = await Promise.all([
 		fetchSteamProfiles(deps, family.memberSteamIds),
 		family.source === 'steam_sync' ? getSteamFamilyApps(deps, family.id) : Promise.resolve(null)
@@ -159,45 +157,6 @@ steamFamily.delete('/', async (c) => {
 	if (!userId) return c.json({ error: SIGN_IN_REQUIRED }, 401);
 	await deleteSteamFamily(c.var.deps, userId);
 	return c.json({ success: true });
-});
-
-const syncSchema = z.object({ token: z.string().trim().min(20).max(4096) });
-
-/**
- * Reads the caller's family from Steam with the web token inside their `steamLoginSecure` cookie,
- * which they paste.
- */
-steamFamily.post('/sync', async (c) => {
-	const deps = c.var.deps;
-	const caller = await requireSteamUser(c);
-	if (caller instanceof Response) return caller;
-	const parsed = syncSchema.safeParse(await c.req.json().catch(() => null));
-	const token = parsed.success ? webTokenFromPaste(parsed.data.token) : null;
-	const tokenSteamId = token ? steamIdFromWebToken(token) : null;
-	if (!token || !tokenSteamId) {
-		return c.json({ error: 'That is not the steamLoginSecure value. Copy it again.' }, 400);
-	}
-	if (tokenSteamId !== caller.steamId) {
-		return c.json(
-			{ error: 'That key is from another Steam account. Use the one linked to QuickCoop.' },
-			403
-		);
-	}
-
-	try {
-		const sync = await fetchSteamFamilyWithToken(deps, token);
-		if (!sync) return c.json({ error: 'Your Steam account is not in a Steam family.' }, 404);
-		const family = await saveSyncedSteamFamily(deps, caller.userId, caller.steamId, sync);
-		return c.json({ family: await familyPayload(deps, family, caller.steamId) });
-	} catch (err) {
-		if (err instanceof SteamTokenError) return c.json({ error: err.message }, 400);
-		// Messages from the family reader never contain the token.
-		console.error(
-			'[api/steam/family/sync] failed:',
-			err instanceof Error ? err.message : 'unknown'
-		);
-		return c.json({ error: 'Could not read your family from Steam. Try again later.' }, 502);
-	}
 });
 
 const steamIdSchema = z.string().regex(/^\d{17}$/);

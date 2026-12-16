@@ -6,6 +6,7 @@ import type { GameCard } from '$lib/types';
 import { getCachedListings } from '../db/catalog';
 import { DuplicateAccountLinkError, saveExternalAccount } from '../db/external-accounts';
 import { externalAccounts } from '../db/schema';
+import { deleteSteamAccess, getSavedSteamGames, steamIdsWithSavedGames } from '../db/steam-access';
 import { deleteSteamFamily } from '../db/steam-family';
 import {
 	buildSteamGameDetails,
@@ -175,8 +176,9 @@ steam.post('/disconnect', async (c) => {
 		await deps.db
 			.delete(externalAccounts)
 			.where(and(eq(externalAccounts.userId, userId), eq(externalAccounts.provider, 'steam')));
-		// The family is built around the user's own Steam account.
+		// The family and the saved read belong to the user's own Steam account.
 		await deleteSteamFamily(deps, userId);
+		await deleteSteamAccess(deps, userId);
 	}
 	deleteCookie(c, STEAM_PROOF_COOKIE, { path: '/' });
 	return c.json({ success: true });
@@ -199,13 +201,33 @@ steam.get('/library', async (c) => {
 	const wantsStream = c.req.query('stream') === '1';
 
 	try {
-		const owned = await fetchSteamOwnedGames(deps, steamId);
+		let owned = await fetchSteamOwnedGames(deps, steamId);
+		let savedAt: number | null = null;
+		if (owned.isPrivate) {
+			const saved = await getSavedSteamGames(deps, steamId);
+			if (saved) {
+				owned = {
+					isPrivate: false,
+					games: saved.games.map((g) => ({
+						appid: g.appId,
+						name: g.name ?? undefined,
+						playtime_forever: g.playtimeMinutes
+					}))
+				};
+				savedAt = saved.syncedAt;
+			}
+		}
 		if (owned.isPrivate || owned.games.length === 0) {
-			return c.json({ steamId, isPrivate: owned.isPrivate, games: [] as GameCard[] });
+			return c.json({ steamId, isPrivate: owned.isPrivate, savedAt, games: [] as GameCard[] });
 		}
 
 		if (!enrich) {
-			return c.json({ steamId, isPrivate: false, games: owned.games.map(toBasicSteamCard) });
+			return c.json({
+				steamId,
+				isPrivate: false,
+				savedAt,
+				games: owned.games.map(toBasicSteamCard)
+			});
 		}
 
 		const uniqueIds = [
@@ -239,7 +261,7 @@ steam.get('/library', async (c) => {
 					return toBasicSteamCard(g);
 				});
 
-			return { steamId, isPrivate: false, games };
+			return { steamId, isPrivate: false, savedAt, games };
 		};
 
 		if (wantsStream && uncachedCount > 0) {
@@ -275,15 +297,17 @@ steam.get('/friends', async (c) => {
 
 	try {
 		const result = await fetchSteamFriends(deps, steamId);
-		const qcoopBySteamId = await findQcoopUsersByAccount(
-			deps,
-			'steam',
-			result.friends.map((f) => f.steamId)
-		);
+		const friendIds = result.friends.map((f) => f.steamId);
+		const [qcoopBySteamId, withSavedGames] = await Promise.all([
+			findQcoopUsersByAccount(deps, 'steam', friendIds),
+			steamIdsWithSavedGames(deps, friendIds)
+		]);
 		return c.json({
 			...result,
 			friends: result.friends.map((f) => ({
 				...f,
+				// A friend who gave QuickCoop access to their Steam account shares their games anyway.
+				isPrivate: f.isPrivate && !withSavedGames.has(f.steamId),
 				qcoopUserId: qcoopBySteamId.get(f.steamId)?.userId ?? null,
 				qcoopUsername: qcoopBySteamId.get(f.steamId)?.username ?? null
 			}))

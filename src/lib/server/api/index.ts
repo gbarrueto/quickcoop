@@ -10,6 +10,7 @@ import { secondaryAccounts } from './secondary-accounts';
 import { STEAM_PROOF_COOKIE, clearGuestEpicSnapshot, type ApiEnv } from './shared';
 import { steam } from './steam';
 import { steamFamily } from './steam-family';
+import { steamSync } from './steam-sync';
 
 const PUBLIC_API_PREFIXES = [
 	'/api/auth',
@@ -75,6 +76,7 @@ export function createApi(deps: ServerDeps) {
 	api.route('/me', me);
 	api.route('/secondary-accounts', secondaryAccounts);
 	api.route('/steam/family', steamFamily);
+	api.route('/steam/access', steamSync);
 	api.route('/steam', steam);
 	api.route('/epic', epic);
 	api.route('/', catalog);

@@ -1,4 +1,5 @@
 import type { ServerDeps } from '../deps';
+import { getSavedSteamFriendIds } from '../db/steam-access';
 import { hasRequirementDetails } from '$lib/domain/specs';
 import { isCoopOrMultiplayerLabel, normalizeGameName } from '$lib/domain/matching';
 import type { GameCard, GamePrice, ParsedRequirements, TrendingGame } from '$lib/types';
@@ -310,18 +311,37 @@ async function requestSteamFriendIds(deps: ServerDeps, steamId: string): Promise
 }
 
 /**
- * The SteamID64s of an account's Steam friends; empty when the list is private. Cached in this
- * process's memory only.
+ * An account's friend list: from Steam when it is public, otherwise the one its owner saved in
+ * QuickCoop. Null when neither is available.
+ */
+async function readSteamFriendIds(deps: ServerDeps, steamId: string): Promise<string[] | null> {
+	return (
+		(await requestSteamFriendIds(deps, steamId)) ?? (await getSavedSteamFriendIds(deps, steamId))
+	);
+}
+
+function friendIdsCacheKey(steamId: string): string {
+	return `steam:friend-ids:${steamId}`;
+}
+
+/** Drops the cached friend list of `steamId`, after its owner saved a new one. */
+export function forgetSteamFriendIds(deps: ServerDeps, steamId: string): void {
+	deps.memoryCache.delete(friendIdsCacheKey(steamId));
+}
+
+/**
+ * The SteamID64s of an account's Steam friends; empty when the list is private and was not saved.
+ * Cached in this process's memory only.
  */
 export async function fetchSteamFriendIds(deps: ServerDeps, steamId: string): Promise<Set<string>> {
-	const cacheKey = `steam:friend-ids:${steamId}`;
+	const cacheKey = friendIdsCacheKey(steamId);
 	const hit = deps.memoryCache.get(cacheKey);
 	if (hit && hit.expiresAt > Date.now()) return new Set(hit.value as string[]);
 
 	const running = deps.inFlightFetches.get(cacheKey) as Promise<string[]> | undefined;
 	const request =
 		running ??
-		requestSteamFriendIds(deps, steamId)
+		readSteamFriendIds(deps, steamId)
 			.then((ids) => ids ?? [])
 			.finally(() => deps.inFlightFetches.delete(cacheKey));
 	if (!running) deps.inFlightFetches.set(cacheKey, request);
@@ -334,7 +354,7 @@ export async function fetchSteamFriends(
 	deps: ServerDeps,
 	steamId: string
 ): Promise<{ friends: SteamFriend[]; isPrivate: boolean }> {
-	const rawIds = await requestSteamFriendIds(deps, steamId);
+	const rawIds = await readSteamFriendIds(deps, steamId);
 	if (rawIds === null) return { friends: [], isPrivate: true };
 	if (rawIds.length === 0) {
 		const [self] = await fetchPlayerSummaries(deps, [steamId]);

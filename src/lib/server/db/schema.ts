@@ -234,6 +234,46 @@ export const secondaryAccountGames = sqliteTable(
 	(t) => [primaryKey({ columns: [t.accountId, t.listingId] })]
 );
 
+/**
+ * A user's own Steam library and friend list, read with access to Steam they gave and kept until
+ * their next read. `steamId` is their linked main account at the time of the read.
+ */
+export const steamAccess = sqliteTable('steam_access', {
+	userId: text('user_id')
+		.primaryKey()
+		.references(() => user.id, { onDelete: 'cascade' }),
+	steamId: text('steam_id').notNull().unique(),
+	/** When the friend list was read; null when that read did not include it. */
+	friendsReadAt: integer('friends_read_at'),
+	syncedAt: integer('synced_at').notNull()
+});
+
+/** Games in a `steam_access` read. */
+export const steamAccessGames = sqliteTable(
+	'steam_access_games',
+	{
+		userId: text('user_id')
+			.notNull()
+			.references(() => steamAccess.userId, { onDelete: 'cascade' }),
+		appId: integer('app_id').notNull(),
+		name: text('name'),
+		playtimeMinutes: integer('playtime_minutes').notNull().default(0)
+	},
+	(t) => [primaryKey({ columns: [t.userId, t.appId] })]
+);
+
+/** Steam friends in a `steam_access` read, by SteamID64. */
+export const steamAccessFriends = sqliteTable(
+	'steam_access_friends',
+	{
+		userId: text('user_id')
+			.notNull()
+			.references(() => steamAccess.userId, { onDelete: 'cascade' }),
+		friendSteamId: text('friend_steam_id').notNull()
+	},
+	(t) => [primaryKey({ columns: [t.userId, t.friendSteamId] })]
+);
+
 /** Key-value cache with an expiry time. */
 export const kvCache = sqliteTable('kv_cache', {
 	key: text('key').primaryKey(),

@@ -36,6 +36,13 @@
       "when": 1797289407991,
       "tag": "0004_secondary_accounts",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "6",
+      "when": 1797395566452,
+      "tag": "0005_steam_access",
+      "breakpoints": true
     }
   ]
 }
