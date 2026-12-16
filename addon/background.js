@@ -2,12 +2,20 @@
 
 const APP_ORIGIN_PATTERNS = ['https://quickcoop.me/*'];
 const FAMILY_PAGE = 'https://store.steampowered.com/account/familymanagement';
+const STEAM_STORE = 'https://store.steampowered.com';
 const PAGE_LOAD_TIMEOUT_MS = 30000;
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 	if (message?.type === 'epic-auth-code' && message.code) {
 		relayEpicCode(message.code);
 		return false;
+	}
+	if (message?.type === 'steam-session-read' && sender.tab) {
+		readSteamSession(message.steamId).then(sendResponse, () =>
+			sendResponse({ ok: false, reason: 'failed' })
+		);
+		// La respuesta llega más tarde.
+		return true;
 	}
 	if (message?.type === 'steam-family-read' && sender.tab) {
 		readSteamFamily(message.steamId).then(sendResponse, () =>
@@ -26,6 +34,22 @@ function relayEpicCode(code) {
 			if (tab.id != null) chrome.tabs.sendMessage(tab.id, { type: 'epic-auth-code', code });
 		}
 	});
+}
+
+/**
+ * La cookie steamLoginSecure de la tienda de Steam, solo si es de `expectedSteamId`. QuickCoop la
+ * usa en una sola petición para leer la cuenta desde Steam.
+ */
+async function readSteamSession(expectedSteamId) {
+	if (typeof expectedSteamId !== 'string' || !/^\d{17}$/.test(expectedSteamId)) {
+		return { ok: false, reason: 'failed' };
+	}
+	const cookie = await chrome.cookies.get({ url: STEAM_STORE, name: 'steamLoginSecure' });
+	if (!cookie?.value) return { ok: false, reason: 'signed-out' };
+	// El valor es `<steamid>||<token>`, codificado para URL.
+	const steamId = decodeURIComponent(cookie.value).split('||')[0];
+	if (steamId !== expectedSteamId) return { ok: false, reason: 'other-account' };
+	return { ok: true, sessionKey: cookie.value };
 }
 
 /** Abre la página de familia, espera a que cargue y corre el lector dentro de ella. */

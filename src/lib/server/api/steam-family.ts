@@ -3,14 +3,12 @@ import { z } from 'zod';
 import type { ServerDeps } from '../deps';
 import { getLinkedAccountId } from '../db/external-accounts';
 import {
-	STEAM_FAMILY_MAX_MEMBERS,
 	SteamFamilyError,
 	deleteSteamFamily,
 	getSteamFamily,
 	getSteamFamilyApps,
 	isSteamId64,
 	saveManualSteamFamily,
-	saveSyncedSteamFamily,
 	setSteamFamilyEnabled,
 	type SharedFamilyApp,
 	type SteamFamilyRecord
@@ -157,64 +155,6 @@ steamFamily.delete('/', async (c) => {
 	if (!userId) return c.json({ error: SIGN_IN_REQUIRED }, 401);
 	await deleteSteamFamily(c.var.deps, userId);
 	return c.json({ success: true });
-});
-
-const steamIdSchema = z.string().regex(/^\d{17}$/);
-const importSchema = z.object({
-	familyGroupId: z.string().regex(/^[1-9]\d{0,19}$/),
-	name: z.string().trim().max(64).nullable(),
-	memberSteamIds: z.array(steamIdSchema).min(1).max(STEAM_FAMILY_MAX_MEMBERS),
-	apps: z
-		.array(
-			z.object({
-				appId: z.number().int().positive(),
-				name: z.string().trim().max(256).nullable(),
-				ownerSteamIds: z.array(steamIdSchema).max(STEAM_FAMILY_MAX_MEMBERS),
-				excludeReason: z.number().int().min(0)
-			})
-		)
-		.max(20000)
-});
-
-/**
- * Saves the family that QCoop Connector read from Steam. It cannot be checked against Steam from
- * here, so it must include the caller's linked account, and every owner must be a member.
- */
-steamFamily.post('/import', async (c) => {
-	const caller = await requireSteamUser(c);
-	if (caller instanceof Response) return caller;
-	const parsed = importSchema.safeParse(await c.req.json().catch(() => null));
-	if (!parsed.success) return c.json({ error: 'That family could not be read.' }, 400);
-	const data = parsed.data;
-	const members = [...new Set(data.memberSteamIds)];
-	if (!members.includes(caller.steamId)) {
-		return c.json(
-			{ error: 'That family is from another Steam account. Use the one linked to QuickCoop.' },
-			403
-		);
-	}
-
-	const memberSet = new Set(members);
-	const apps = new Map<number, SharedFamilyApp>();
-	for (const app of data.apps) {
-		const owners = [...new Set(app.ownerSteamIds)].filter((id) => memberSet.has(id));
-		// A game no member owns cannot be lent by anyone in this family.
-		if (owners.length === 0) continue;
-		apps.set(app.appId, {
-			appId: app.appId,
-			name: app.name || null,
-			ownerSteamIds: owners,
-			shareable: app.excludeReason === 0
-		});
-	}
-
-	const family = await saveSyncedSteamFamily(c.var.deps, caller.userId, caller.steamId, {
-		steamFamilyGroupId: data.familyGroupId,
-		name: data.name || null,
-		memberSteamIds: members,
-		apps: [...apps.values()]
-	});
-	return c.json({ family: await familyPayload(c.var.deps, family, caller.steamId) });
 });
 
 /** Finds a Steam account from a SteamID64, profile URL or custom URL name. */

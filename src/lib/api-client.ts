@@ -6,7 +6,6 @@ import type {
 	RecommendedGame,
 	TrendingGame
 } from './types';
-import type { ConnectorFamily } from './qcoop-connector';
 
 export type PendingGuestConnections = {
 	steamId: string | null;
@@ -26,6 +25,25 @@ export type SteamProfile = {
 };
 
 export type SharedFamilyApp = { appId: number; ownerSteamIds: string[]; shareable: boolean };
+
+/** The player's last read of their own Steam account, without the lists. */
+export type SteamAccessSummary = {
+	steamId: string;
+	gameCount: number;
+	/** Null when no read included the friend list. */
+	friendCount: number | null;
+	syncedAt: number;
+};
+
+/** Access to the own Steam account: the `steamLoginSecure` value, or a Web API key. */
+export type SteamAccessCredential = { sessionKey: string } | { apiKey: string };
+
+export type SteamAccessReadResponse = {
+	access: SteamAccessSummary;
+	/** Whether this read could include the Steam family, and whether there is one. */
+	familyRead: 'found' | 'none' | 'unavailable';
+	family: SteamFamilyResponse | null;
+};
 
 export type SteamFamilyResponse = {
 	source: 'manual' | 'steam_sync';
@@ -292,19 +310,18 @@ export const apiClient = {
 	deleteSteamFamily: () =>
 		fetchJson<{ success: boolean }>('/api/steam/family', { method: 'DELETE' }),
 
-	syncSteamFamily: (token: string) =>
-		fetchJson<{ family: SteamFamilyResponse }>('/api/steam/family/sync', {
+	steamAccess: () => fetchJson<{ access: SteamAccessSummary | null }>('/api/steam/access'),
+
+	/** Reads the own Steam account with access the player pastes; it is used for this request only. */
+	readSteamAccess: (credential: SteamAccessCredential) =>
+		fetchJson<SteamAccessReadResponse>('/api/steam/access', {
 			method: 'POST',
 			headers: { 'Content-Type': 'application/json' },
-			body: JSON.stringify({ token })
+			body: JSON.stringify(credential)
 		}),
 
-	importSteamFamily: (family: ConnectorFamily) =>
-		fetchJson<{ family: SteamFamilyResponse }>('/api/steam/family/import', {
-			method: 'POST',
-			headers: { 'Content-Type': 'application/json' },
-			body: JSON.stringify(family)
-		}),
+	deleteSteamAccess: () =>
+		fetchJson<{ success: boolean }>('/api/steam/access', { method: 'DELETE' }),
 
 	secondAccounts: () => fetchJson<{ accounts: SecondAccount[] }>('/api/secondary-accounts'),
 

@@ -1,7 +1,7 @@
 // Content script en el origen de QuickCoop: conecta la página con el background.
 
 (function () {
-	const FEATURES = ['epic', 'steam-family'];
+	const FEATURES = ['epic', 'steam-family', 'steam-access'];
 	const origin = window.location.origin;
 
 	function announceReady() {
@@ -24,6 +24,23 @@
 		// Responder a pings de componentes hidratados tarde en la página.
 		if (data?.type === 'epic-ext-ping') {
 			announceReady();
+			return;
+		}
+
+		if (data?.type === 'qcoop-steam-session-read' && typeof data.requestId === 'string') {
+			chrome.runtime.sendMessage(
+				{ type: 'steam-session-read', steamId: data.steamId },
+				(result) => {
+					window.postMessage(
+						{
+							type: 'qcoop-steam-session-result',
+							requestId: data.requestId,
+							result: chrome.runtime.lastError ? { ok: false, reason: 'failed' } : result
+						},
+						origin
+					);
+				}
+			);
 			return;
 		}
 

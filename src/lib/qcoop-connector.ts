@@ -9,38 +9,8 @@ export const CONNECTOR_STORE_URL =
 /** What the installed extension announces: older versions only know Epic. */
 export type ConnectorInfo = { version: string | null; features: string[] };
 
-/** A Steam family as the extension reads it from Steam in the player's browser. */
-export type ConnectorFamily = {
-	familyGroupId: string;
-	name: string | null;
-	memberSteamIds: string[];
-	apps: Array<{
-		appId: number;
-		name: string | null;
-		ownerSteamIds: string[];
-		excludeReason: number;
-	}>;
-};
-
-export type ConnectorFailure = 'signed-out' | 'other-account' | 'no-family' | 'failed';
-
-export type ConnectorReadResult =
-	| { ok: true; family: ConnectorFamily }
-	| { ok: false; reason: ConnectorFailure };
-
 const DETECT_TIMEOUT_MS = 800;
-/** Opening Steam's family page in a background tab and reading it takes a few seconds. */
-const READ_TIMEOUT_MS = 60_000;
-
-function isConnectorFamily(value: unknown): value is ConnectorFamily {
-	const family = value as ConnectorFamily | null;
-	return (
-		!!family &&
-		typeof family.familyGroupId === 'string' &&
-		Array.isArray(family.memberSteamIds) &&
-		Array.isArray(family.apps)
-	);
-}
+const SESSION_TIMEOUT_MS = 10_000;
 
 /** The installed extension, or null when it does not answer in time. */
 export function detectConnector(timeoutMs = DETECT_TIMEOUT_MS): Promise<ConnectorInfo | null> {
@@ -68,45 +38,48 @@ export function detectConnector(timeoutMs = DETECT_TIMEOUT_MS): Promise<Connecto
 	});
 }
 
+export type ConnectorSessionFailure = 'signed-out' | 'other-account' | 'failed';
+
+export type ConnectorSessionResult =
+	| { ok: true; sessionKey: string }
+	| { ok: false; reason: ConnectorSessionFailure };
+
 /**
- * Asks the extension to read the Steam family of `steamId` with the Steam session open in this
- * browser.
+ * Asks the extension for the Steam session of `steamId` open in this browser, for one read of the
+ * account through QuickCoop.
  */
-export function readSteamFamilyWithConnector(steamId: string): Promise<ConnectorReadResult> {
+export function readSteamSessionWithConnector(steamId: string): Promise<ConnectorSessionResult> {
 	if (typeof window === 'undefined') return Promise.resolve({ ok: false, reason: 'failed' });
 	const requestId = crypto.randomUUID();
 	return new Promise((resolve) => {
-		const timer = setTimeout(() => finish({ ok: false, reason: 'failed' }), READ_TIMEOUT_MS);
+		const timer = setTimeout(() => finish({ ok: false, reason: 'failed' }), SESSION_TIMEOUT_MS);
 		function onMessage(event: MessageEvent) {
 			if (event.source !== window || event.origin !== window.location.origin) return;
 			const data = event.data as {
 				type?: string;
 				requestId?: string;
-				result?: { ok?: boolean; reason?: unknown; family?: unknown };
+				result?: { ok?: boolean; reason?: unknown; sessionKey?: unknown };
 			} | null;
-			if (data?.type !== 'qcoop-steam-family-result' || data.requestId !== requestId) return;
+			if (data?.type !== 'qcoop-steam-session-result' || data.requestId !== requestId) return;
 			const result = data.result;
-			if (result?.ok && isConnectorFamily(result.family)) {
-				finish({ ok: true, family: result.family });
+			if (result?.ok && typeof result.sessionKey === 'string' && result.sessionKey) {
+				finish({ ok: true, sessionKey: result.sessionKey });
 				return;
 			}
 			const reason = result?.reason;
 			finish({
 				ok: false,
-				reason:
-					reason === 'signed-out' || reason === 'other-account' || reason === 'no-family'
-						? reason
-						: 'failed'
+				reason: reason === 'signed-out' || reason === 'other-account' ? reason : 'failed'
 			});
 		}
-		function finish(result: ConnectorReadResult) {
+		function finish(result: ConnectorSessionResult) {
 			clearTimeout(timer);
 			window.removeEventListener('message', onMessage);
 			resolve(result);
 		}
 		window.addEventListener('message', onMessage);
 		window.postMessage(
-			{ type: 'qcoop-steam-family-read', requestId, steamId },
+			{ type: 'qcoop-steam-session-read', requestId, steamId },
 			window.location.origin
 		);
 	});

@@ -9,6 +9,7 @@
 	import { familyStore } from '$lib/stores/family.svelte';
 	import { secondAccountsStore } from '$lib/stores/second-accounts.svelte';
 	import { sessionStore } from '$lib/stores/session.svelte';
+	import { steamAccessStore } from '$lib/stores/steam-access.svelte';
 
 	// The sign-in request is set once the next page has mounted, so this page's own header doesn't
 	// take it on the way out. Only a server answer counts: a failed request is not a sign-out.
@@ -23,6 +24,7 @@
 
 	$effect(() => familyStore.followSession());
 	$effect(() => secondAccountsStore.followSession());
+	$effect(() => steamAccessStore.followSession());
 </script>
 
 <svelte:head>

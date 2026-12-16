@@ -71,11 +71,6 @@ async function signUpAndGetCookie(
 }
 
 /** A Steam web token for `sub`; Steam checks the signature, QuickCoop only reads the account. */
-/** A shared-library entry as QCoop Connector sends it. */
-function connectorApp(appId: number, owners: string[], excludeReason = 0) {
-	return { appId, name: `Game ${appId}`, ownerSteamIds: owners, excludeReason };
-}
-
 /** The reason a second account was refused, or null when it was saved. */
 function secondAccountProblem(run: Promise<unknown>) {
 	return run.then(
@@ -1581,70 +1576,6 @@ describe('Turso/libSQL persistence & Hono API', () => {
 			});
 			deps.memoryCache.clear();
 			expect(await libraryStatus(OWNER, steamProofCookie(VIEWER))).toBe(403);
-		} finally {
-			if (originalSteamKey === undefined) delete process.env.STEAM_API_KEY;
-			else process.env.STEAM_API_KEY = originalSteamKey;
-		}
-	});
-
-	it('imports a Steam family read by QCoop Connector only with the caller in it and member owners', async () => {
-		const originalSteamKey = process.env.STEAM_API_KEY;
-		process.env.STEAM_API_KEY = 'test-steam-key';
-		const OWNER = '76561198000000110';
-		const SISTER = '76561198000000120';
-		const STRANGER = '76561198000000130';
-
-		const owner = await signUpAndGetCookie('Connector', 'connector@example.com');
-		await deps.db.insert(externalAccounts).values({
-			id: 'ext-connector',
-			userId: owner.userId,
-			provider: 'steam',
-			providerAccountId: OWNER,
-			createdAt: Date.now()
-		});
-		const importFamily = (body: unknown) =>
-			api.request('/api/steam/family/import', {
-				method: 'POST',
-				headers: { cookie: owner.cookie, 'content-type': 'application/json' },
-				body: JSON.stringify(body)
-			});
-
-		try {
-			// A family the linked account is not in is refused (any fetch fails the test).
-			const foreign = await importFamily({
-				familyGroupId: '777',
-				name: 'Other',
-				memberSteamIds: [SISTER],
-				apps: [connectorApp(620, [SISTER])]
-			});
-			expect(foreign.status).toBe(403);
-
-			fakeFetch = (async (input: string | URL | Request) => {
-				const url =
-					typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-				if (url.includes('GetPlayerSummaries')) return Response.json({ response: { players: [] } });
-				if (url.includes('appdetails')) return Response.json({});
-				throw new Error(`Unexpected fetch in test: ${url}`);
-			}) as typeof fetch;
-
-			const res = await importFamily({
-				familyGroupId: '778',
-				name: 'Home',
-				memberSteamIds: [OWNER, SISTER],
-				apps: [
-					connectorApp(620, [SISTER]),
-					connectorApp(730, [SISTER], 3),
-					connectorApp(440, [OWNER]),
-					connectorApp(570, [STRANGER])
-				]
-			});
-			expect(res.status).toBe(200);
-			const body = (await res.json()) as {
-				family: { source: string; games: Array<{ appId: number }> };
-			};
-			expect(body.family.source).toBe('steam_sync');
-			// Not the excluded game, not the caller's own, and not one only a non-member owns.
-			expect(body.family.games.map((g) => g.appId)).toEqual([620]);
 		} finally {
 			if (originalSteamKey === undefined) delete process.env.STEAM_API_KEY;
 			else process.env.STEAM_API_KEY = originalSteamKey;
