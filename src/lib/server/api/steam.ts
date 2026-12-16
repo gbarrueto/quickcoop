@@ -5,7 +5,12 @@ import { and, eq } from 'drizzle-orm';
 import type { GameCard } from '$lib/types';
 import { getCachedListings } from '../db/catalog';
 import { DuplicateAccountLinkError, saveExternalAccount } from '../db/external-accounts';
-import { applyGameVisibility, getGameVisibility, ownerOfStoreAccount } from '../db/game-visibility';
+import {
+	applyGameVisibility,
+	getGameVisibility,
+	ownerOfStoreAccount,
+	type GameVisibility
+} from '../db/game-visibility';
 import { externalAccounts } from '../db/schema';
 import { deleteSteamAccess, getSavedSteamGames, steamIdsWithSavedGames } from '../db/steam-access';
 import { deleteSteamFamily } from '../db/steam-family';
@@ -16,6 +21,7 @@ import {
 	getSteamGameRequirements,
 	searchSteamGames,
 	steamHeaderImageUrl,
+	type SteamFriend,
 	type SteamOwnedGame
 } from '../providers/steam';
 import {
@@ -52,6 +58,67 @@ function toBasicSteamCard(game: SteamOwnedGame): GameCard {
 		rating: null,
 		playtimeMinutes: game.playtime_forever ?? 0
 	};
+}
+
+function steamAppIds(owned: SteamOwnedGame[]): number[] {
+	return [...new Set(owned.map((g) => g.appid).filter((id) => Number.isInteger(id) && id > 0))];
+}
+
+function cachedSteamListings(deps: ServerDeps, owned: SteamOwnedGame[]) {
+	return getCachedListings(
+		deps,
+		'steam',
+		steamAppIds(owned).map((id) => String(id))
+	);
+}
+
+/**
+ * An owner's Steam games as cards, with catalog details where known, looking up at most
+ * `STEAM_LIBRARY_MAX_NEW` games the catalog lacks, without what `visibility` hides.
+ */
+export async function steamLibraryCards(
+	deps: ServerDeps,
+	owned: SteamOwnedGame[],
+	visibility: GameVisibility,
+	cachedMap?: Awaited<ReturnType<typeof getCachedListings>>
+): Promise<GameCard[]> {
+	const { games: detailed, excludedAppIds } = await buildSteamGameDetails(
+		deps,
+		steamAppIds(owned),
+		{
+			maxNew: STEAM_LIBRARY_MAX_NEW,
+			// `visibility` decides below, together with the games the owner hid.
+			includeNsfw: true,
+			cachedMap: cachedMap ?? (await cachedSteamListings(deps, owned))
+		}
+	);
+	const detailedByApp = new Map(detailed.map((g) => [g.appId, g]));
+	const games = owned
+		.filter((g) => !excludedAppIds.has(g.appid))
+		.map((g) => {
+			const found = detailedByApp.get(g.appid);
+			if (!found) return toBasicSteamCard(g);
+			return stripRequirementsRawText({ ...found, playtimeMinutes: g.playtime_forever ?? 0 });
+		});
+	return applyGameVisibility(deps, visibility, games);
+}
+
+/**
+ * Steam friends with the QuickCoop account behind each one. A friend who gave QuickCoop access to
+ * their Steam account shares their games even when Steam marks them private.
+ */
+export async function withQcoopFriends(deps: ServerDeps, friends: SteamFriend[]) {
+	const friendIds = friends.map((f) => f.steamId);
+	const [qcoopBySteamId, withSavedGames] = await Promise.all([
+		findQcoopUsersByAccount(deps, 'steam', friendIds),
+		steamIdsWithSavedGames(deps, friendIds)
+	]);
+	return friends.map((f) => ({
+		...f,
+		isPrivate: f.isPrivate && !withSavedGames.has(f.steamId),
+		qcoopUserId: qcoopBySteamId.get(f.steamId)?.userId ?? null,
+		qcoopUsername: qcoopBySteamId.get(f.steamId)?.username ?? null
+	}));
 }
 
 /** Links `steamId` as the user's Steam account, unless another QuickCoop account already has it. */
@@ -235,45 +302,16 @@ steam.get('/library', async (c) => {
 			});
 		}
 
-		const uniqueIds = [
-			...new Set(owned.games.map((g) => g.appid).filter((id) => Number.isInteger(id) && id > 0))
-		];
-		const cachedMap = await getCachedListings(
-			deps,
-			'steam',
-			uniqueIds.map((id) => String(id))
-		);
-		const uncachedCount = uniqueIds.filter((id) => !cachedMap.has(String(id))).length;
+		const ownedGames = owned.games;
+		const cachedMap = await cachedSteamListings(deps, ownedGames);
+		const uncachedCount = steamAppIds(ownedGames).filter((id) => !cachedMap.has(String(id))).length;
 
-		const buildPayload = async () => {
-			const { games: detailed, excludedAppIds } = await buildSteamGameDetails(deps, uniqueIds, {
-				maxNew: STEAM_LIBRARY_MAX_NEW,
-				// The owner's choice decides below, together with the games they hid.
-				includeNsfw: true,
-				cachedMap
-			});
-			const detailedByApp = new Map(detailed.map((g) => [g.appId, g]));
-
-			const games = owned.games
-				.filter((g) => !excludedAppIds.has(g.appid))
-				.map((g) => {
-					const found = detailedByApp.get(g.appid);
-					if (found) {
-						return stripRequirementsRawText({
-							...found,
-							playtimeMinutes: g.playtime_forever ?? 0
-						});
-					}
-					return toBasicSteamCard(g);
-				});
-
-			return {
-				steamId,
-				isPrivate: false,
-				savedAt,
-				games: await applyGameVisibility(deps, ownerVisibility, games)
-			};
-		};
+		const buildPayload = async () => ({
+			steamId,
+			isPrivate: false,
+			savedAt,
+			games: await steamLibraryCards(deps, ownedGames, ownerVisibility, cachedMap)
+		});
 
 		if (wantsStream && uncachedCount > 0) {
 			return ndjsonLibraryStream(
@@ -308,21 +346,7 @@ steam.get('/friends', async (c) => {
 
 	try {
 		const result = await fetchSteamFriends(deps, steamId);
-		const friendIds = result.friends.map((f) => f.steamId);
-		const [qcoopBySteamId, withSavedGames] = await Promise.all([
-			findQcoopUsersByAccount(deps, 'steam', friendIds),
-			steamIdsWithSavedGames(deps, friendIds)
-		]);
-		return c.json({
-			...result,
-			friends: result.friends.map((f) => ({
-				...f,
-				// A friend who gave QuickCoop access to their Steam account shares their games anyway.
-				isPrivate: f.isPrivate && !withSavedGames.has(f.steamId),
-				qcoopUserId: qcoopBySteamId.get(f.steamId)?.userId ?? null,
-				qcoopUsername: qcoopBySteamId.get(f.steamId)?.username ?? null
-			}))
-		});
+		return c.json({ ...result, friends: await withQcoopFriends(deps, result.friends) });
 	} catch (err) {
 		console.error('[api/steam/friends] failed:', err);
 		return c.json({ error: 'Failed to load Steam friends' }, 502);

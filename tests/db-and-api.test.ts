@@ -1748,6 +1748,102 @@ describe('Turso/libSQL persistence & Hono API', () => {
 		}
 	});
 
+	it('reads the games of a player without an account and of their friends with their own key, for their browser only', async () => {
+		const originalSteamKey = process.env.STEAM_API_KEY;
+		process.env.STEAM_API_KEY = 'test-steam-key';
+		const PLAYER = '76561198000000610';
+		const FRIEND = '76561198000000620';
+		const OTHER = '76561198000000630';
+		const userKey = 'ABCDEF0123456789ABCDEF0123456789';
+		const listing = (storeGameId: string, title: string, isNsfw: boolean) => ({
+			storeGameId,
+			title,
+			description: null,
+			images: [],
+			requirements: {},
+			tags: [],
+			price: null,
+			kind: 'game' as const,
+			isNsfw,
+			providerMeta: { isNsfw, contentDescriptorIds: isNsfw ? [3] : [] }
+		});
+		await upsertListings(deps, 'steam', [
+			listing('620', 'Portal 2', false),
+			listing('9401', 'Adult Game', true)
+		]);
+
+		const libraries: Record<string, Array<{ appid: number; name: string }>> = {
+			[PLAYER]: [
+				{ appid: 620, name: 'Portal 2' },
+				{ appid: 9401, name: 'Adult Game' }
+			],
+			[FRIEND]: [{ appid: 440, name: 'Team Fortress 2' }]
+		};
+		fakeFetch = (async (input: string | URL | Request) => {
+			const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+			const params = new URL(url).searchParams;
+			if (url.includes('GetOwnedGames') && params.get('key') === userKey) {
+				const owned = libraries[params.get('steamid') ?? ''];
+				return Response.json({ response: owned ? { game_count: owned.length, games: owned } : {} });
+			}
+			if (url.includes('ISteamUser/GetFriendList') && params.get('key') === userKey) {
+				return Response.json({ friendslist: { friends: [{ steamid: FRIEND }] } });
+			}
+			if (url.includes('GetPlayerSummaries')) {
+				return Response.json({
+					response: {
+						players: [{ steamid: FRIEND, personaname: 'Friend', communityvisibilitystate: 1 }]
+					}
+				});
+			}
+			throw new Error(`Unexpected fetch in test: ${url}`);
+		}) as typeof fetch;
+
+		const read = (cookie: string | null, body: object) =>
+			api.request('/api/steam/access/browser', {
+				method: 'POST',
+				headers: { ...(cookie ? { cookie } : {}), 'content-type': 'application/json' },
+				body: JSON.stringify(body)
+			});
+
+		try {
+			// The account read is the one this browser signed in to through Steam.
+			expect((await read(null, { apiKey: userKey })).status).toBe(401);
+			expect((await read(steamProofCookie(PLAYER), { sessionKey: webToken(OTHER) })).status).toBe(
+				403
+			);
+
+			const res = await read(steamProofCookie(PLAYER), { apiKey: userKey });
+			expect(res.status).toBe(200);
+			const body = (await res.json()) as {
+				games: Array<{ name: string }>;
+				friends: Array<{ steamId: string }>;
+				friendLibraries: Array<{ steamId: string; games: Array<{ name: string }> }>;
+			};
+			// Adult games stay out for someone who never chose to show them.
+			expect(body.games.map((g) => g.name)).toEqual(['Portal 2']);
+			expect(body.friends.map((f) => f.steamId)).toEqual([FRIEND]);
+			expect(body.friendLibraries).toEqual([
+				{ steamId: FRIEND, games: [expect.objectContaining({ name: 'Team Fortress 2' })] }
+			]);
+
+			const tables = await client.execute(
+				"SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'"
+			);
+			for (const row of tables.rows) {
+				const rows = JSON.stringify(
+					(await client.execute(`SELECT * FROM "${String(row.name)}"`)).rows
+				);
+				expect(rows).not.toContain('Team Fortress 2');
+				expect(rows).not.toContain(userKey);
+				expect(rows).not.toContain(PLAYER);
+			}
+		} finally {
+			if (originalSteamKey === undefined) delete process.env.STEAM_API_KEY;
+			else process.env.STEAM_API_KEY = originalSteamKey;
+		}
+	});
+
 	it('reads again from Steam a game flagged as adult for its age rating alone, and counts it', async () => {
 		const originalSteamKey = process.env.STEAM_API_KEY;
 		process.env.STEAM_API_KEY = 'test-steam-key';

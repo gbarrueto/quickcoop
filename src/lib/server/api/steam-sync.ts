@@ -1,11 +1,16 @@
 import { Hono, type Context } from 'hono';
+import { getCookie } from 'hono/cookie';
 import { z } from 'zod';
 import { getLinkedAccountId } from '../db/external-accounts';
-import { applyVisibilityByAccount } from '../db/game-visibility';
+import {
+	applyVisibilityByAccount,
+	getGameVisibility,
+	ownerOfStoreAccount
+} from '../db/game-visibility';
 import { deleteSteamAccess, getSteamAccessSummary, saveSteamAccess } from '../db/steam-access';
 import { deleteSteamFamily, getSteamFamily, saveSyncedSteamFamily } from '../db/steam-family';
-import { fetchSteamProfiles, forgetSteamFriendIds } from '../providers/steam';
-import { upsertSteamExternalAccount } from './steam';
+import { describeSteamFriends, fetchSteamProfiles, forgetSteamFriendIds } from '../providers/steam';
+import { steamLibraryCards, upsertSteamExternalAccount, withQcoopFriends } from './steam';
 import {
 	SteamTokenError,
 	apiKeyFromPaste,
@@ -16,7 +21,7 @@ import {
 	type SteamCredential
 } from '../providers/steam-access';
 import { fetchSteamFamilyWithToken } from '../providers/steam-family';
-import type { ApiEnv } from './shared';
+import { STEAM_PROOF_COOKIE, verifySteamProof, type ApiEnv } from './shared';
 import { familyPayload } from './steam-family';
 
 export const steamSync = new Hono<ApiEnv>();
@@ -25,7 +30,10 @@ const SIGN_IN_REQUIRED = 'Sign in to give QuickCoop access to your Steam account
 const STEAM_REQUIRED = 'Connect your Steam account first.';
 const KEY_NEEDS_STEAM =
 	'A Web API key does not say which Steam account is yours. Connect Steam first, or use QCoop Connector or your session key.';
-const OTHER_ACCOUNT = 'That key is from another Steam account. Use the one linked to QuickCoop.';
+const OTHER_ACCOUNT =
+	'That key is from another Steam account. Use the one you connected to QuickCoop.';
+const STEAM_SIGN_IN_AGAIN = 'Sign in through Steam again to read your account.';
+const SIGNED_IN = 'You are signed in. Give access to Steam from Account.';
 
 async function requireSteamUser(
 	c: Context<ApiEnv>
@@ -56,6 +64,33 @@ const readSchema = z.union([
 ]);
 
 /**
+ * The credential in the request body and the Steam account it reads. A session key names its own
+ * account, which must be `knownSteamId` when there is one; a Web API key reads `knownSteamId`.
+ */
+async function credentialFromBody(
+	c: Context<ApiEnv>,
+	knownSteamId: string | null
+): Promise<{ credential: SteamCredential; steamId: string } | Response> {
+	const parsed = readSchema.safeParse(await c.req.json().catch(() => null));
+	if (!parsed.success) return c.json({ error: 'Paste your Steam key to continue.' }, 400);
+	if ('sessionKey' in parsed.data) {
+		const token = webTokenFromPaste(parsed.data.sessionKey);
+		const tokenSteamId = token ? steamIdFromWebToken(token) : null;
+		if (!token || !tokenSteamId) {
+			return c.json({ error: 'That is not the steamLoginSecure value. Copy it again.' }, 400);
+		}
+		if (knownSteamId && tokenSteamId !== knownSteamId) {
+			return c.json({ error: OTHER_ACCOUNT }, 403);
+		}
+		return { credential: { kind: 'token', token }, steamId: tokenSteamId };
+	}
+	if (!knownSteamId) return c.json({ error: KEY_NEEDS_STEAM }, 409);
+	const key = apiKeyFromPaste(parsed.data.apiKey);
+	if (!key) return c.json({ error: 'That is not a Steam Web API key. Copy it again.' }, 400);
+	return { credential: { kind: 'key', key }, steamId: knownSteamId };
+}
+
+/**
  * Reads the caller's own games and friend list with access they paste: the value of their
  * `steamLoginSecure` cookie, or a Steam Web API key of theirs. A session key also reads their
  * Steam family, and links its Steam account when the caller has none linked. The credential is
@@ -66,29 +101,9 @@ steamSync.post('/', async (c) => {
 	const userId = c.get('userId');
 	if (!userId) return c.json({ error: SIGN_IN_REQUIRED }, 401);
 	const linkedSteamId = await getLinkedAccountId(deps, userId, 'steam');
-	const parsed = readSchema.safeParse(await c.req.json().catch(() => null));
-	if (!parsed.success) return c.json({ error: 'Paste your Steam key to continue.' }, 400);
-
-	let credential: SteamCredential;
-	let steamId: string;
-	if ('sessionKey' in parsed.data) {
-		const token = webTokenFromPaste(parsed.data.sessionKey);
-		const tokenSteamId = token ? steamIdFromWebToken(token) : null;
-		if (!token || !tokenSteamId) {
-			return c.json({ error: 'That is not the steamLoginSecure value. Copy it again.' }, 400);
-		}
-		if (linkedSteamId && tokenSteamId !== linkedSteamId) {
-			return c.json({ error: OTHER_ACCOUNT }, 403);
-		}
-		credential = { kind: 'token', token };
-		steamId = tokenSteamId;
-	} else {
-		if (!linkedSteamId) return c.json({ error: KEY_NEEDS_STEAM }, 409);
-		const key = apiKeyFromPaste(parsed.data.apiKey);
-		if (!key) return c.json({ error: 'That is not a Steam Web API key. Copy it again.' }, 400);
-		credential = { kind: 'key', key };
-		steamId = linkedSteamId;
-	}
+	const pasted = await credentialFromBody(c, linkedSteamId);
+	if (pasted instanceof Response) return pasted;
+	const { credential, steamId } = pasted;
 
 	try {
 		const [read, familySync] = await Promise.all([
@@ -136,6 +151,56 @@ steamSync.post('/', async (c) => {
 		if (err instanceof SteamTokenError) return c.json({ error: err.message }, 400);
 		// Messages from the Steam readers never contain the credential.
 		console.error('[api/steam/access] failed:', err instanceof Error ? err.message : 'unknown');
+		return c.json({ error: 'Could not read your Steam account. Try again later.' }, 502);
+	}
+});
+
+/**
+ * Reads the caller's own games and friends with access they paste, for a player without a
+ * QuickCoop account: the browser keeps the answer. The account read is the one the caller signed
+ * in to through Steam. Nothing is saved and the credential is used for these requests only.
+ */
+steamSync.post('/browser', async (c) => {
+	const deps = c.var.deps;
+	if (c.get('userId')) return c.json({ error: SIGNED_IN }, 409);
+	const provenSteamId = verifySteamProof(getCookie(c, STEAM_PROOF_COOKIE));
+	if (!provenSteamId) return c.json({ error: STEAM_SIGN_IN_AGAIN }, 401);
+	const pasted = await credentialFromBody(c, provenSteamId);
+	if (pasted instanceof Response) return pasted;
+	const { credential, steamId } = pasted;
+
+	try {
+		const read = await readOwnSteamAccount(deps, credential, steamId);
+		const visibility = await ownerOfStoreAccount(deps, 'steam', steamId).then((owner) =>
+			getGameVisibility(deps, owner)
+		);
+		const [games, friends, friendLibraries] = await Promise.all([
+			steamLibraryCards(
+				deps,
+				read.games.map((g) => ({
+					appid: g.appId,
+					name: g.name ?? undefined,
+					playtime_forever: g.playtimeMinutes
+				})),
+				visibility
+			),
+			read.friendSteamIds
+				? describeSteamFriends(deps, read.friendSteamIds).then((list) =>
+						withQcoopFriends(deps, list)
+					)
+				: Promise.resolve(null),
+			read.friendSteamIds
+				? visibleFriendLibraries(c, credential, read.friendSteamIds)
+				: Promise.resolve(null)
+		]);
+		return c.json({ steamId, games, friends, friendLibraries });
+	} catch (err) {
+		if (err instanceof SteamTokenError) return c.json({ error: err.message }, 400);
+		// Messages from the Steam readers never contain the credential.
+		console.error(
+			'[api/steam/access/browser] failed:',
+			err instanceof Error ? err.message : 'unknown'
+		);
 		return c.json({ error: 'Could not read your Steam account. Try again later.' }, 502);
 	}
 });

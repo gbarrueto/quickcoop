@@ -364,16 +364,24 @@ export async function fetchSteamFriends(
 		return { friends: [], isPrivate: self ? self.communityvisibilitystate !== 3 : false };
 	}
 
-	const summaries = await fetchPlayerSummaries(deps, rawIds);
+	return { friends: await describeSteamFriends(deps, rawIds), isPrivate: false };
+}
+
+/** The public profiles of the given Steam accounts, sorted by name. */
+export async function describeSteamFriends(
+	deps: ServerDeps,
+	steamIds: string[]
+): Promise<SteamFriend[]> {
+	if (steamIds.length === 0) return [];
+	const summaries = await fetchPlayerSummaries(deps, steamIds);
 	const friends: SteamFriend[] = summaries.map((p) => ({
 		steamId: p.steamid,
 		name: p.personaname?.trim() || p.steamid,
 		avatar: p.avatarfull || p.avatarmedium || p.avatar || null,
 		isPrivate: p.communityvisibilitystate !== 3
 	}));
-
 	friends.sort((a, b) => a.name.localeCompare(b.name));
-	return { friends, isPrivate: false };
+	return friends;
 }
 
 // ---------------------------------------------------------------------------
