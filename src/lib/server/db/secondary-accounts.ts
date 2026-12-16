@@ -33,7 +33,7 @@ export class SecondaryAccountError extends Error {
 				? `This is your main ${store} account. Sign in to ${store} with the other account and try again.`
 				: problem === 'taken'
 					? `This ${store} account is already linked to another QuickCoop user.`
-					: `You can add up to ${MAX_SECONDARY_ACCOUNTS} second ${store} accounts.`
+					: `You can add up to ${MAX_SECONDARY_ACCOUNTS} additional ${store} accounts.`
 		);
 		this.name = 'SecondaryAccountError';
 	}

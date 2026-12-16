@@ -8,7 +8,7 @@ export class DuplicateAccountLinkError extends Error {
 	constructor(provider: AccountStore, ownSecondAccount = false) {
 		super(
 			ownSecondAccount
-				? `This ${STORES[provider].name} account is one of your second accounts. Remove it there first.`
+				? `This ${STORES[provider].name} account is one of your additional accounts. Remove it there first.`
 				: `This ${STORES[provider].name} account is already linked to another user.`
 		);
 		this.name = 'DuplicateAccountLinkError';

@@ -112,7 +112,7 @@ class SecondAccountsStore {
 			const { accounts } = await apiClient.secondAccounts();
 			if (seq === this.seq) this.apply(accounts);
 		} catch (err: unknown) {
-			if (seq === this.seq) this.error = messageOf(err, 'Could not load your second accounts.');
+			if (seq === this.seq) this.error = messageOf(err, 'Could not load your additional accounts.');
 		} finally {
 			if (seq === this.seq) this.loadingList = false;
 		}
@@ -195,7 +195,7 @@ class SecondAccountsStore {
 						if (added) this.lastAdded = { id: added.id, updated: false };
 						finish(null, Boolean(added));
 					},
-					(err: unknown) => finish(messageOf(err, 'Could not load your second accounts.'))
+					(err: unknown) => finish(messageOf(err, 'Could not load your additional accounts.'))
 				);
 			stopListening = listenForPopupAnswers((message) => {
 				if (done) return;

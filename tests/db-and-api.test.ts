@@ -1492,7 +1492,7 @@ describe('Turso/libSQL persistence & Hono API', () => {
 			saveExternalAccount(deps, ben.userId, 'steam', '76561190000000012')
 		).rejects.toBeInstanceOf(DuplicateAccountLinkError);
 		await expect(saveExternalAccount(deps, ana.userId, 'epic', 'epic-ana-alt')).rejects.toThrow(
-			/one of your second accounts/
+			/one of your additional accounts/
 		);
 	});
 

@@ -52,7 +52,7 @@
 					{account.gamesCount} games, updated {dateFormat.format(account.lastSyncedAt)}
 				</span>
 			{:else}
-				<span class="text-[13px] text-muted-foreground">Second account</span>
+				<span class="text-[13px] text-muted-foreground">Additional account</span>
 			{/if}
 		</span>
 		<span class="flex shrink-0 items-center gap-2">
@@ -70,7 +70,7 @@
 
 <div class="flex items-center justify-between gap-4 pl-10.5">
 	<span class="flex flex-col gap-0.5">
-		<span class="text-sm">Second account</span>
+		<span class="text-sm">Additional account</span>
 		<span class="text-[13px] text-muted-foreground">
 			{full
 				? `Up to ${MAX_SECONDARY_ACCOUNTS} per store`

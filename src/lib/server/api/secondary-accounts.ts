@@ -45,7 +45,7 @@ import {
  */
 export const secondaryAccounts = new Hono<ApiEnv>();
 
-const SIGN_IN_REQUIRED = 'Sign in to add a second account.';
+const SIGN_IN_REQUIRED = 'Sign in to add an additional account.';
 const STEAM_CALLBACK_PATH = '/api/secondary-accounts/steam/callback';
 const EPIC_LIBRARY_MAX_NEW = 35;
 

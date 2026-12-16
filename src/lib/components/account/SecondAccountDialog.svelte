@@ -34,7 +34,7 @@
 	});
 
 	let storeName = $derived(STORES[store].name);
-	let title = $derived(updating ? `Update ${updating}` : `Add a second ${storeName} account`);
+	let title = $derived(updating ? `Update ${updating}` : `Add an additional ${storeName} account`);
 
 	async function signInWithSteam() {
 		const { added, error } = await secondAccountsStore.addSteam();
