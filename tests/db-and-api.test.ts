@@ -124,6 +124,31 @@ function steamProofCookie(steamId: string): string {
 	return `${STEAM_PROOF_COOKIE}=${signSteamProof(steamId)}`;
 }
 
+/** A Steam catalog row with only what the adult rule reads. */
+function steamListing(storeGameId: string, title: string, isNsfw: boolean) {
+	return {
+		storeGameId,
+		title,
+		description: null,
+		images: [],
+		requirements: {},
+		tags: [],
+		price: null,
+		kind: 'game' as const,
+		isNsfw,
+		providerMeta: { isNsfw, contentDescriptorIds: isNsfw ? [3] : [] }
+	};
+}
+
+/** Posts a Steam read for a player without a QuickCoop account. */
+function browserSteamRead(cookie: string | null, body: object) {
+	return api.request('/api/steam/access/browser', {
+		method: 'POST',
+		headers: { ...(cookie ? { cookie } : {}), 'content-type': 'application/json' },
+		body: JSON.stringify(body)
+	});
+}
+
 /** The names of the games `/api/steam/library` returns for `steamId`, sent with `cookie`. */
 async function steamLibraryNames(steamId: string, cookie: string): Promise<string[]> {
 	const res = await api.request(`/api/steam/library?steamId=${steamId}&enrich=false`, {
@@ -1755,21 +1780,9 @@ describe('Turso/libSQL persistence & Hono API', () => {
 		const FRIEND = '76561198000000620';
 		const OTHER = '76561198000000630';
 		const userKey = 'ABCDEF0123456789ABCDEF0123456789';
-		const listing = (storeGameId: string, title: string, isNsfw: boolean) => ({
-			storeGameId,
-			title,
-			description: null,
-			images: [],
-			requirements: {},
-			tags: [],
-			price: null,
-			kind: 'game' as const,
-			isNsfw,
-			providerMeta: { isNsfw, contentDescriptorIds: isNsfw ? [3] : [] }
-		});
 		await upsertListings(deps, 'steam', [
-			listing('620', 'Portal 2', false),
-			listing('9401', 'Adult Game', true)
+			steamListing('620', 'Portal 2', false),
+			steamListing('9401', 'Adult Game', true)
 		]);
 
 		const libraries: Record<string, Array<{ appid: number; name: string }>> = {
@@ -1799,21 +1812,14 @@ describe('Turso/libSQL persistence & Hono API', () => {
 			throw new Error(`Unexpected fetch in test: ${url}`);
 		}) as typeof fetch;
 
-		const read = (cookie: string | null, body: object) =>
-			api.request('/api/steam/access/browser', {
-				method: 'POST',
-				headers: { ...(cookie ? { cookie } : {}), 'content-type': 'application/json' },
-				body: JSON.stringify(body)
-			});
-
 		try {
 			// The account read is the one this browser signed in to through Steam.
-			expect((await read(null, { apiKey: userKey })).status).toBe(401);
-			expect((await read(steamProofCookie(PLAYER), { sessionKey: webToken(OTHER) })).status).toBe(
-				403
-			);
+			expect((await browserSteamRead(null, { apiKey: userKey })).status).toBe(401);
+			expect(
+				(await browserSteamRead(steamProofCookie(PLAYER), { sessionKey: webToken(OTHER) })).status
+			).toBe(403);
 
-			const res = await read(steamProofCookie(PLAYER), { apiKey: userKey });
+			const res = await browserSteamRead(steamProofCookie(PLAYER), { apiKey: userKey });
 			expect(res.status).toBe(200);
 			const body = (await res.json()) as {
 				games: Array<{ name: string }>;

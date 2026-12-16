@@ -8,6 +8,7 @@ import { queryClient, queryKeys } from '$lib/query-client';
 import { friendsStore } from '$lib/stores/friends.svelte';
 import { gameVisibilityStore } from '$lib/stores/game-visibility.svelte';
 import { secondAccountsStore } from '$lib/stores/second-accounts.svelte';
+import { savedSteamRead, steamAccountReader, type SavedSteamRead } from '$lib/steam-read-cache';
 import { sessionStore } from '$lib/stores/session.svelte';
 import type { GameCard, RecommendedGame } from '$lib/types';
 
@@ -34,6 +35,15 @@ function perStore<T>(value: () => T): Record<StoreId, T> {
 /** The player's own games and friend lists from every connected store, and what is loading. */
 function isCounted(game: GameCard): boolean {
 	return gameVisibilityStore.isVisible(game);
+}
+
+/**
+ * What the player's own Steam access read in this browser, for a player without a QuickCoop
+ * account; signed-in players have their read on the server.
+ */
+function browserSteamRead(steamId: string): Promise<SavedSteamRead | null> {
+	if (sessionStore.user) return Promise.resolve(null);
+	return savedSteamRead(steamAccountReader(steamId));
 }
 
 class LibraryStore {
@@ -182,8 +192,15 @@ class LibraryStore {
 				() =>
 					queryClient.fetchQuery({
 						queryKey: queryKeys.steamLibrary(steamId),
-						queryFn: () =>
-							apiClient.steamLibrary(steamId, { onProgress: this.onProgress('steam', seq) }),
+						queryFn: async () => {
+							const res = await apiClient.steamLibrary(steamId, {
+								onProgress: this.onProgress('steam', seq)
+							});
+							if (!res.isPrivate) return res;
+							// Steam hides these games from QuickCoop but showed them to the player's own access.
+							const saved = await browserSteamRead(steamId);
+							return saved?.games ? { ...res, isPrivate: false, games: saved.games } : res;
+						},
 						staleTime: 10 * 60_000
 					}),
 				(res) => {
@@ -198,7 +215,12 @@ class LibraryStore {
 				() =>
 					queryClient.fetchQuery({
 						queryKey: queryKeys.steamFriends(steamId),
-						queryFn: () => apiClient.steamFriends(steamId),
+						queryFn: async () => {
+							const res = await apiClient.steamFriends(steamId);
+							if (!res.isPrivate) return res;
+							const saved = await browserSteamRead(steamId);
+							return saved?.friends ? { isPrivate: false, friends: saved.friends } : res;
+						},
 						staleTime: 10 * 60_000
 					}),
 				(res) => {

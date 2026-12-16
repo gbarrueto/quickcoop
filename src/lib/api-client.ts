@@ -59,6 +59,25 @@ export type FriendLibraryRead = {
 	games: Array<{ appId: number; name: string; playtimeMinutes: number }>;
 };
 
+/** A Steam friend as the friend list shows them. */
+export type SteamFriendListEntry = {
+	steamId: string;
+	name: string;
+	avatar: string | null;
+	isPrivate: boolean;
+	qcoopUserId: string | null;
+	qcoopUsername: string | null;
+};
+
+/** A read with the player's own Steam access when they have no QuickCoop account. */
+export type BrowserSteamReadResponse = {
+	steamId: string;
+	games: GameCard[];
+	/** Null when the access could not read the friend list. */
+	friends: SteamFriendListEntry[] | null;
+	friendLibraries: FriendLibraryRead[] | null;
+};
+
 /** A game the player hid from every library of theirs. */
 export type HiddenGame = { matchKey: string; name: string; hiddenAt: number };
 
@@ -235,17 +254,9 @@ export const apiClient = {
 	},
 
 	steamFriends: (steamId: string) =>
-		fetchJson<{
-			friends: Array<{
-				steamId: string;
-				name: string;
-				avatar: string | null;
-				isPrivate: boolean;
-				qcoopUserId: string | null;
-				qcoopUsername: string | null;
-			}>;
-			isPrivate: boolean;
-		}>(`/api/steam/friends?steamId=${encodeURIComponent(steamId)}`),
+		fetchJson<{ friends: SteamFriendListEntry[]; isPrivate: boolean }>(
+			`/api/steam/friends?steamId=${encodeURIComponent(steamId)}`
+		),
 
 	steamRequirements: (appId: number, searchName?: string) => {
 		const params = new URLSearchParams({ appId: String(appId) });
@@ -340,6 +351,18 @@ export const apiClient = {
 	/** Reads the own Steam account with access the player pastes; it is used for this request only. */
 	readSteamAccess: (credential: SteamAccessCredential) =>
 		fetchJson<SteamAccessReadResponse>('/api/steam/access', {
+			method: 'POST',
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify(credential)
+		}),
+
+	/**
+	 * Reads the Steam account this browser signed in to with access the player pastes, for a player
+	 * without a QuickCoop account. The server keeps nothing; the credential is used for this request
+	 * only.
+	 */
+	readSteamAccessInBrowser: (credential: SteamAccessCredential) =>
+		fetchJson<BrowserSteamReadResponse>('/api/steam/access/browser', {
 			method: 'POST',
 			headers: { 'Content-Type': 'application/json' },
 			body: JSON.stringify(credential)

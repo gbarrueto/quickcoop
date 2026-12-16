@@ -1,10 +1,25 @@
 <script lang="ts">
 	import { AlertTriangle, EyeOff, Info, Loader2, RefreshCw, X } from '@lucide/svelte';
+	import SteamAccessDialog from '$lib/components/account/SteamAccessDialog.svelte';
 	import TimedNotice from '$lib/components/TimedNotice.svelte';
 	import { friendsStore } from '$lib/stores/friends.svelte';
 	import { gameVisibilityStore } from '$lib/stores/game-visibility.svelte';
 	import { libraryStore } from '$lib/stores/library.svelte';
+	import { steamAccessStore } from '$lib/stores/steam-access.svelte';
+
+	let accessOpen = $state(false);
+	let privateFriends = $derived(
+		friendsStore.selectedFriendNotices.some((notice) => notice.privateSteam)
+	);
 </script>
+
+{#snippet readWithAccess()}
+	{#if steamAccessStore.canGiveAccess}
+		<button type="button" onclick={() => (accessOpen = true)} class="pill-btn is-sm mt-2">
+			Read with your Steam access
+		</button>
+	{/if}
+{/snippet}
 
 <div class="flex flex-col gap-2 px-4 pt-3 sm:px-5 empty:hidden">
 	{#if gameVisibilityStore.lastHidden}
@@ -75,6 +90,7 @@
 					and set <strong class="font-semibold">Game details</strong> to
 					<strong class="font-semibold">Public</strong>, then refresh.
 				</p>
+				{@render readWithAccess()}
 			</div>
 		</div>
 	{:else if friendsStore.selectedFriendNotices.length > 0}
@@ -89,6 +105,9 @@
 						{notice.message}
 					</p>
 				{/each}
+				{#if privateFriends}
+					{@render readWithAccess()}
+				{/if}
 			</div>
 		</div>
 	{:else if libraryStore.indexingNotice}
@@ -113,3 +132,5 @@
 		</div>
 	{/if}
 </div>
+
+<SteamAccessDialog bind:open={accessOpen} />

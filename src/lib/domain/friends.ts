@@ -128,7 +128,13 @@ export function unlinkFriendAccount(
 	};
 }
 
-export type FriendNotice = { profileId: string; name: string; message: string };
+export type FriendNotice = {
+	profileId: string;
+	name: string;
+	message: string;
+	/** Steam hides this friend's games from QuickCoop; the player's own access may still read them. */
+	privateSteam?: boolean;
+};
 
 /** One line per party member whose games can't be compared, plus any load error per account. */
 export function buildFriendNotices(
@@ -144,7 +150,8 @@ export function buildFriendNotices(
 			notices.push({
 				profileId: profile.profileId,
 				name,
-				message: 'Private Steam profile. Its games are hidden.'
+				message: 'Private Steam profile. Its games are hidden.',
+				privateSteam: true
 			});
 		} else if (status === 'unlinked') {
 			notices.push({

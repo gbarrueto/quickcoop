@@ -1,4 +1,4 @@
-import { clearFriendGames } from '$lib/friend-games-cache';
+import { clearSteamReads, steamReader } from '$lib/steam-read-cache';
 import { goto } from '$app/navigation';
 import { sanitizePlayerSpecs } from '$lib/domain/specs';
 import { browser } from '$app/environment';
@@ -173,11 +173,12 @@ class SessionStore {
 	}
 
 	async disconnectSteam(): Promise<void> {
+		const reader = steamReader(this.user?.id ?? null, this.steamId);
 		try {
 			await apiClient.steamDisconnect();
 		} finally {
 			this.setSteamId(null);
-			if (this.user) void clearFriendGames(this.user.id);
+			if (reader) void clearSteamReads(reader);
 		}
 	}
 

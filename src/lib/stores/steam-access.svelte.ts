@@ -5,7 +5,14 @@ import {
 	type SteamAccessReadResponse,
 	type SteamAccessSummary
 } from '$lib/api-client';
-import { clearFriendGames, saveFriendGames } from '$lib/friend-games-cache';
+import {
+	clearSteamReads,
+	saveSteamRead,
+	savedSteamRead,
+	steamAccountReader,
+	steamReader,
+	type SavedSteamRead
+} from '$lib/steam-read-cache';
 import { readSteamSessionWithConnector, type ConnectorSessionFailure } from '$lib/qcoop-connector';
 import { familyStore } from '$lib/stores/family.svelte';
 import { friendsStore } from '$lib/stores/friends.svelte';
@@ -15,12 +22,13 @@ import { sessionStore } from '$lib/stores/session.svelte';
 const CONNECTOR_FAILURES: Record<ConnectorSessionFailure, string> = {
 	'signed-out': 'Sign in to the Steam store in this browser, then try again.',
 	'other-account':
-		'This browser is signed in to another Steam account. Sign in with the one linked to QuickCoop.',
+		'This browser is signed in to another Steam account. Sign in with the one you connected to QuickCoop.',
 	failed: 'QCoop Connector could not read your Steam session. Try again.'
 };
 
 /**
- * The signed-in player's last read of their own Steam account, and the reads they start.
+ * The player's last read of their own Steam account, and the reads they start. A signed-in
+ * player's read is kept by the server; without a QuickCoop account it stays in this browser.
  */
 class SteamAccessStore {
 	access = $state<SteamAccessSummary | null>(null);
@@ -41,8 +49,8 @@ class SteamAccessStore {
 	constructor() {
 		sessionStore.registerLogoutCleanup(() => {
 			this.reset();
-			// Friends' games stay in this browser only while their reader is signed in.
-			void clearFriendGames();
+			// What a read saved in this browser stays only while its reader is signed in.
+			void clearSteamReads();
 		});
 	}
 
@@ -58,15 +66,23 @@ class SteamAccessStore {
 		this.loadedFor = null;
 	}
 
-	/** Signed-in players with Steam have a saved read to load. */
+	/** Players with Steam have a saved read to load: on the server when signed in, else here. */
 	private ownerKey = $derived(
-		sessionStore.user && sessionStore.steamId
-			? `${sessionStore.user.id}:${sessionStore.steamId}`
+		sessionStore.steamId
+			? sessionStore.user
+				? `${sessionStore.user.id}:${sessionStore.steamId}`
+				: steamAccountReader(sessionStore.steamId)
 			: null
 	);
 
-	/** A signed-in player can give access; without Steam linked, the read links it. */
-	canGiveAccess = $derived(sessionStore.user !== null);
+	/** Without a QuickCoop account, what a read finds stays in this browser only. */
+	inBrowser = $derived(sessionStore.user === null);
+
+	/**
+	 * A signed-in player can give access, and without Steam linked the read links it. Without a
+	 * QuickCoop account, the player needs Steam connected in this browser.
+	 */
+	canGiveAccess = $derived(sessionStore.user !== null || sessionStore.steamId !== null);
 
 	/**
 	 * Loads the saved read when the signed-in account changes. Call it inside a page's `$effect`;
@@ -86,6 +102,12 @@ class SteamAccessStore {
 		const seq = this.seq;
 		this.loading = true;
 		try {
+			if (!sessionStore.user) {
+				const steamId = sessionStore.steamId;
+				const saved = steamId ? await savedSteamRead(steamAccountReader(steamId)) : null;
+				if (seq === this.seq && steamId && saved) this.access = browserSummary(steamId, saved);
+				return;
+			}
 			const { access, profile } = await apiClient.steamAccess();
 			if (seq !== this.seq) return;
 			this.access = access;
@@ -109,6 +131,7 @@ class SteamAccessStore {
 
 	/** Reads the own games, friends and, with a session key, the Steam family. */
 	async read(credential: SteamAccessCredential): Promise<boolean> {
+		if (!sessionStore.user) return this.readInBrowser(credential);
 		return this.run(async () => {
 			const res = await apiClient.readSteamAccess(credential);
 			if (res.linked) {
@@ -132,14 +155,44 @@ class SteamAccessStore {
 	 * ones saved before. Null when this browser could not keep them.
 	 */
 	private async saveFriendsRead(res: SteamAccessReadResponse): Promise<number | null> {
-		const userId = sessionStore.user?.id;
-		if (!userId || res.friendLibraries === null) return null;
+		const reader = steamReader(sessionStore.user?.id ?? null, null);
+		if (!reader || res.friendLibraries === null) return null;
 		try {
-			await saveFriendGames(userId, res.friendLibraries);
+			await saveSteamRead(reader, {
+				games: null,
+				friends: null,
+				friendLibraries: res.friendLibraries
+			});
 			return res.friendLibraries.length;
 		} catch {
 			return null;
 		}
+	}
+
+	/** Reads the own games and friends of a player without a QuickCoop account, for this browser. */
+	private async readInBrowser(credential: SteamAccessCredential): Promise<boolean> {
+		return this.run(async () => {
+			const res = await apiClient.readSteamAccessInBrowser(credential);
+			const readAt = Date.now();
+			const read = {
+				games: res.games,
+				friends: res.friends,
+				friendLibraries: res.friendLibraries ?? []
+			};
+			try {
+				await saveSteamRead(steamAccountReader(res.steamId), read, readAt);
+			} catch {
+				throw new Error('This browser does not keep site data, so the read could not be saved.');
+			}
+			this.access = browserSummary(res.steamId, {
+				readAt,
+				games: read.games,
+				friends: read.friends
+			});
+			this.lastFriendsRead = res.friendLibraries ? res.friendLibraries.length : null;
+			void libraryStore.loadAll(true);
+			void friendsStore.reloadSteamLibraries();
+		}, 'Could not read your Steam account.');
 	}
 
 	/** Reads the account with the Steam session QCoop Connector finds in this browser. */
@@ -155,11 +208,12 @@ class SteamAccessStore {
 	/** Forgets the saved games and friends, here and in this browser; Steam itself is not changed. */
 	async remove(): Promise<boolean> {
 		return this.run(async () => {
-			await apiClient.deleteSteamAccess();
+			if (sessionStore.user) await apiClient.deleteSteamAccess();
 			this.access = null;
 			this.lastFamilyRead = null;
 			this.lastFriendsRead = null;
-			if (sessionStore.user) await clearFriendGames(sessionStore.user.id);
+			const reader = steamReader(sessionStore.user?.id ?? null, sessionStore.steamId);
+			if (reader) await clearSteamReads(reader);
 			await libraryStore.loadAll(true);
 			void friendsStore.reloadSteamLibraries();
 		}, 'Could not remove your saved Steam games.');
@@ -179,6 +233,19 @@ class SteamAccessStore {
 			if (seq === this.seq) this.reading = false;
 		}
 	}
+}
+
+/** The summary of a read saved in this browser, shaped like the one the server keeps. */
+function browserSummary(
+	steamId: string,
+	saved: Pick<SavedSteamRead, 'readAt' | 'games' | 'friends'>
+): SteamAccessSummary {
+	return {
+		steamId,
+		gameCount: saved.games?.length ?? 0,
+		friendCount: saved.friends ? saved.friends.length : null,
+		syncedAt: saved.readAt
+	};
 }
 
 function messageOf(err: unknown, fallback: string): string {

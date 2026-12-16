@@ -1,5 +1,5 @@
 import { apiClient, ApiError } from '$lib/api-client';
-import { savedFriendGames, savedFriendIds } from '$lib/friend-games-cache';
+import { savedFriendGames, savedFriendIds, steamReader } from '$lib/steam-read-cache';
 import {
 	buildFriendNotices,
 	getProfileDisplayName,
@@ -32,18 +32,32 @@ type LibraryRequest = {
 	unauthorizedError?: string;
 };
 
+/** Who the saved reads of this browser belong to right now. */
+function currentSteamReader(): string | null {
+	return steamReader(sessionStore.user?.id ?? null, sessionStore.steamId);
+}
+
 /** How to load the library behind one of a friend's accounts, or null when it can't be read. */
 function libraryRequest(identity: IdentityRef): LibraryRequest | null {
 	if (identity.platform === 'steam') {
 		return {
 			queryKey: queryKeys.steamFriendLibrary(identity.accountId),
 			fetch: async () => {
-				const res = await apiClient.steamLibrary(identity.accountId, { enrich: false });
-				const userId = sessionStore.user?.id;
-				if (!res.isPrivate || !userId) return res;
-				// Steam hides these games from QuickCoop but showed them to the player's own access.
-				const saved = await savedFriendGames(userId, identity.accountId);
-				return saved ? { games: saved.games } : res;
+				const reader = currentSteamReader();
+				// Steam hides these games from QuickCoop, or QuickCoop cannot tell the two are friends,
+				// but Steam showed them to the player's own access.
+				const saved = () =>
+					reader ? savedFriendGames(reader, identity.accountId) : Promise.resolve(null);
+				try {
+					const res = await apiClient.steamLibrary(identity.accountId, { enrich: false });
+					if (!res.isPrivate) return res;
+					return (await saved()) ?? res;
+				} catch (err) {
+					const refused = err instanceof ApiError && (err.status === 401 || err.status === 403);
+					const found = refused ? await saved() : null;
+					if (found) return found;
+					throw err;
+				}
 			},
 			fallbackError: 'Could not load Steam library.'
 		};
@@ -144,9 +158,9 @@ class FriendsStore {
 
 	/** Reads which Steam friends have games saved in this browser, so they no longer show as private. */
 	async refreshSavedSteamFriends(): Promise<void> {
-		const userId = sessionStore.user?.id;
-		const ids = userId ? await savedFriendIds(userId) : [];
-		if (userId !== sessionStore.user?.id) return;
+		const reader = currentSteamReader();
+		const ids = reader ? await savedFriendIds(reader) : [];
+		if (reader !== currentSteamReader()) return;
 		const next = new Set(ids);
 		if (
 			next.size === this.savedSteamFriends.size &&
