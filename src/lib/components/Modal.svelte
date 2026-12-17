@@ -25,6 +25,15 @@
 	 */
 	let pressedOutside = false;
 
+	/**
+	 * Moves the dialog to the end of `body`, so no stacking context of the page that opened it
+	 * can draw over it.
+	 */
+	function toBody(node: HTMLElement) {
+		document.body.append(node);
+		return () => node.remove();
+	}
+
 	function handleKeydown(event: KeyboardEvent) {
 		if (open && event.key === 'Escape') {
 			close();
@@ -36,6 +45,7 @@
 
 {#if open}
 	<div
+		{@attach toBody}
 		class="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4 backdrop-blur-xs"
 		role="presentation"
 		onpointerdown={(e) => {
