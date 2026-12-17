@@ -269,12 +269,24 @@ export async function resolveSteamAccount(deps: ServerDeps, input: string): Prom
 	return data.response?.success === 1 && data.response.steamid ? data.response.steamid : null;
 }
 
+/**
+ * `include_all_free_games` brings the free games in the library that were never played or that
+ * Steam grants no license for; `include_played_free_games` alone misses them. Family-shared games
+ * stay out: the Steam family counts those.
+ */
+export const STEAM_OWNED_GAMES_PARAMS = {
+	include_appinfo: '1',
+	include_played_free_games: '1',
+	include_all_free_games: '1'
+};
+
 export async function fetchSteamOwnedGames(
 	deps: ServerDeps,
 	steamId: string
 ): Promise<{ games: SteamOwnedGame[]; isPrivate: boolean }> {
 	const key = getSteamApiKey();
-	const url = `${STEAM_API_BASE}/IPlayerService/GetOwnedGames/v1/?key=${encodeURIComponent(key)}&steamid=${encodeURIComponent(steamId)}&include_appinfo=1&include_played_free_games=1&format=json`;
+	const query = new URLSearchParams({ key, steamid: steamId, ...STEAM_OWNED_GAMES_PARAMS });
+	const url = `${STEAM_API_BASE}/IPlayerService/GetOwnedGames/v1/?${query}`;
 	const res = await deps.fetch(url, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
 	if (!res.ok) {
 		throw new Error(`Steam GetOwnedGames failed (${res.status})`);

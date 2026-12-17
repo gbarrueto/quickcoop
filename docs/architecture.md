@@ -238,6 +238,7 @@ Al terminar se firma `qcoop_steam_proof`. Sirve 30 días para ver bibliotecas, p
 ### 6.3 Biblioteca, amigos y requisitos
 
 - `GET /api/steam/library` lee `GetOwnedGames`, completa hasta 30 juegos nuevos por petición con `appdetails` y los guarda en el catálogo. Con `stream=1` y juegos sin catalogar responde NDJSON con el progreso. Con `enrich=false` devuelve solo nombre y portada (amigos).
+- Toda lectura de `GetOwnedGames` (clave del servidor, sesión o clave del usuario) usa `STEAM_OWNED_GAMES_PARAMS` (`src/lib/server/providers/steam.ts`). `include_all_free_games` trae los juegos gratis de la biblioteca aunque nunca se hayan jugado o Steam no dé licencia por ellos; con solo `include_played_free_games` faltan. `include_family_licenses` queda fuera: los juegos prestados los cuenta la familia de Steam (6.4).
 - Un perfil privado o sin juegos visibles devuelve `isPrivate: true`.
 - Un juego es para adultos solo si Steam lo describe con contenido sexual o desnudos (descriptores de contenido 3 y 4), guardado en `games.is_nsfw`. La edad mínima ya no cuenta. Un juego marcado con la regla anterior (sin descriptores guardados) se vuelve a leer de `appdetails` la próxima vez que una carga con enriquecimiento lo pide.
 - `GET /api/steam/friends` devuelve los amigos con perfil e indica cuáles están en QuickCoop.
@@ -431,6 +432,7 @@ Extensión MV3 publicada en Chrome Web Store (mismo id que la antigua extensión
 | 2026-12-16 | Juegos para adultos: solo contenido sexual (descriptores 3 y 4), ocultos por defecto y visibles si el dueño lo activa. Juegos ocultos por nombre en todas las tiendas, para todos. El servidor aplica ambas elecciones a cada biblioteca antes de entregarla; solo usuarios con cuenta                                             |
 | 2026-12-16 | Juegos de amigos en "solo amigos": se leen con el acceso a Steam de quien mira en la misma lectura, con la visibilidad de cada dueño, y se guardan solo en IndexedDB de ese navegador; una biblioteca cargada decide sobre la marca de privado                                                                                     | `feat/steam-access-own`   |
 | 2026-12-16 | Acceso a Steam sin cuenta: la misma lectura (Connector, sesión o clave propia de la API) en `POST /api/steam/access/browser`, para la cuenta de la cookie de Steam; el servidor no guarda nada y el navegador guarda juegos propios, amigos y juegos de amigos en IndexedDB `steamReads`                                           | `feat/steam-access-own`   |
+| 2026-12-17 | `GetOwnedGames` con `include_all_free_games`: la página de juegos de Steam Community lo usa, y sin él una cuenta con solo juegos gratis se ve vacía; `include_family_licenses` no, porque los prestados son de la familia                                                                                                          | `feat/steam-access-own`   |
 
 ### Pendiente conocido
 

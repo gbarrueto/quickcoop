@@ -1,5 +1,6 @@
 import type { ServerDeps } from '../deps';
 import type { SteamAccessGame, SteamAccessRead } from '../db/steam-access';
+import { STEAM_OWNED_GAMES_PARAMS } from './steam';
 
 const STEAM_API_BASE = 'https://api.steampowered.com';
 const FETCH_TIMEOUT_MS = 15_000;
@@ -141,8 +142,7 @@ export async function readOwnSteamAccount(
 	const [owned, friendSteamIds] = await Promise.all([
 		callSteam<OwnedGamesResponse>(deps, 'IPlayerService/GetOwnedGames/v1', credential, {
 			steamid: steamId,
-			include_appinfo: '1',
-			include_played_free_games: '1'
+			...STEAM_OWNED_GAMES_PARAMS
 		}),
 		readFriendIds(deps, credential, steamId).catch(() => null)
 	]);
@@ -197,7 +197,7 @@ export async function readFriendLibraries(
 					deps,
 					'IPlayerService/GetOwnedGames/v1',
 					credential,
-					{ steamid: steamId, include_appinfo: '1', include_played_free_games: '1' }
+					{ steamid: steamId, ...STEAM_OWNED_GAMES_PARAMS }
 				);
 				const games = toAccessGames(owned?.response?.games);
 				if (games.length > 0) read.push({ steamId, games });
