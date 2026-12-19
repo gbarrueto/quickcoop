@@ -410,7 +410,9 @@ Extensión MV3 publicada en Chrome Web Store (mismo id que la antigua extensión
 
 - **Epic:** `content-epic.js` lee el `authorizationCode` de la página de redirect de Epic; `background.js` lo reenvía a las pestañas de QuickCoop; `content-app.js` lo entrega a la página con `postMessage`. Solo viaja el código de corta duración.
 - **Acceso a Steam (`steam-access`, desde 0.4.0):** cuando el usuario pide una lectura, `background.js` lee la cookie `steamLoginSecure` de `store.steampowered.com` y la devuelve solo si es de la cuenta de Steam conectada a QuickCoop (sin ninguna, la de la sesión abierta); la página la envía a `POST /api/steam/access`, o a `POST /api/steam/access/browser` sin cuenta de QuickCoop.
-- **Familia de Steam (`steam-family`):** la lectura de la familia dentro de la página de Steam sigue en la extensión para la versión de QuickCoop anterior a 0.4.0; la app actual ya no la usa.
+- **Familia de Steam (`steam-family`):** la lectura de la familia dentro de la página de Steam sigue en la extensión porque producción (`main`) todavía la usa; la app de `development` ya no.
+- **Versiones:** publicada 0.3.0 (`epic`, `steam-family`). En el repo, 0.4.0 suma `steam-access` y el permiso `cookies`, sin publicar. La app elige qué ofrecer según las `features` que anuncia la extensión instalada, nunca según la versión: sin `steam-access` ofrece pegar la clave a mano.
+- **Builds:** `addon/` es la fuente, con el manifest publicado. `pnpm addon:build` copia en `build/addon/` lo que se sube a Chrome Web Store. `pnpm addon:dev` arma `build/addon-dev/`, solo para el servidor local: nombre e ícono "DEV", aviso en el popup, insignia `DEV`, y `http://localhost:5173` en lugar de `quickcoop.me` en hosts y content scripts. El background toma el origen de la app del manifest, así las dos builds comparten el código. Se carga sin empaquetar desde `chrome://extensions`; la build de desarrollo nunca se publica.
 
 ---
 
@@ -454,6 +456,7 @@ Extensión MV3 publicada en Chrome Web Store (mismo id que la antigua extensión
 | 2026-12-19 | Errores de la API, Better Auth, popups y dominio con `code` (y `params` opcional) junto al `error`/`reason` de respaldo en inglés; traducción en cliente vía `src/lib/api-errors.ts` manteniendo `/api/*` y `src/lib/domain/` libres de Paraglide                                                                                          | `feat/translations`       |
 
 | 2026-12-19 | Código compactado sin cambiar contratos: errores y validación de la API centralizados (`onError`, `onFailure`, `@hono/zod-validator`), cliente tipado desde los routers con `hc<AppType>`, stores sobre queries de TanStack Query en vez de carga y caché propias, consultas de la base en Drizzle con `db.batch`, y librerías en vez de código propio (`p-limit`, `entities`, `idb`, `hono/streaming`). El popup de inicio de sesión con Steam envía su respuesta como objeto | `refactor/compact` |
+| 2026-12-19 | QCoop Connector con una sola fuente y dos builds: la publicada para `quickcoop.me` y una de desarrollo solo para `localhost:5173`, con nombre, ícono y aviso propios; el origen de la app sale del manifest | `refactor/compact` |
 
 ### Pendiente conocido
 
@@ -462,7 +465,8 @@ Extensión MV3 publicada en Chrome Web Store (mismo id que la antigua extensión
 
 - Los juegos de amigos guardados en IndexedDB aplican lo que cada dueño ocultó al momento de la lectura: un juego que el amigo oculta después sigue en esa copia hasta la próxima lectura.
 - La lectura pide a Steam una biblioteca por amigo, hasta `MAX_FRIEND_LIBRARIES`; con muchos amigos tarda varios segundos.
-- Quitar de QCoop Connector la lectura de la familia en la página (`steam-family`) cuando producción use la versión con `steam-access`.
+- Publicar QCoop Connector 0.4.0 (`steam-access`) antes o junto con el release de `development` a `main`.
+- Quitar de QCoop Connector la lectura de la familia en la página (`steam-family`, y con ella el permiso `scripting`) cuando producción use la versión con `steam-access`.
 - Sin cuenta, los juegos propios leídos con acceso traen detalles del catálogo de hasta `STEAM_LIBRARY_MAX_NEW` juegos nuevos por lectura; los demás quedan con nombre y portada hasta la próxima lectura.
 - Sin cuenta, la lista de amigos guardada en el navegador se usa solo cuando Steam la marca privada; una lista pública se sigue leyendo en vivo.
 - Juegos del catálogo marcados con la regla anterior de adultos que nadie vuelve a cargar con enriquecimiento siguen marcados hasta entonces.
