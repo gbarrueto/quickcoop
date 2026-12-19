@@ -1,97 +1,59 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { createMutation } from '@tanstack/svelte-query';
 	import { CircleCheckBig } from '@lucide/svelte';
-	import { translateApiError, type ErrorParams } from '$lib/api-errors';
+	import { runAuthPopup, type RunningAuthPopup } from '$lib/auth-popup';
 	import Modal from '$lib/components/Modal.svelte';
 	import * as m from '$lib/paraglide/messages.js';
 	import { STORES } from '$lib/platforms';
 	import { sessionStore } from '$lib/stores/session.svelte';
-	import { openAuthPopup, type AuthPopup, listenForPopupAnswers } from '$lib/auth-popup';
+	import SteamSignInButton from './SteamSignInButton.svelte';
 
 	let { open = $bindable(false) }: { open: boolean } = $props();
 
 	let isWaiting = $state(false);
 	let steamError = $state<string | null>(null);
-	let disconnecting = $state(false);
+	let activePopup: RunningAuthPopup<string> | null = null;
 
-	let popup: AuthPopup | null = null;
-	/** Whether the current sign-in already got its answer; the popup sends it twice. */
-	let answered = true;
-
-	function startSteamAuth() {
-		steamError = null;
-		popup?.stop();
-		popup = openAuthPopup('/api/steam/login', 'steam-openid-popup', () => {
-			isWaiting = false;
-		});
-		if (!popup) {
-			steamError = m.steam_popup_blocked();
-			return;
-		}
-		answered = false;
-		isWaiting = true;
-	}
-
-	async function handleDisconnect() {
-		steamError = null;
-		disconnecting = true;
-		try {
-			await sessionStore.disconnectSteam();
-		} catch (err) {
-			steamError = err instanceof Error ? err.message : m.steam_disconnect_error();
-		} finally {
-			disconnecting = false;
-		}
-	}
-
-	function handleMessage(data: unknown) {
-		if (answered) return;
-
-		let payload: unknown = data;
-		if (typeof payload === 'string') {
-			try {
-				payload = JSON.parse(payload);
-			} catch {
-				return;
-			}
-		}
-
-		if (!payload || typeof payload !== 'object') return;
-		const msg = payload as {
-			type?: string;
-			steamId?: string;
-			error?: string;
-			code?: string;
-			params?: ErrorParams;
-		};
-
-		if (msg.type === 'steam-auth-success' && msg.steamId) {
-			answered = true;
-			popup?.close();
-			isWaiting = false;
+	const disconnectMutation = createMutation(() => ({
+		mutationFn: () => sessionStore.disconnectSteam(),
+		onMutate: () => {
 			steamError = null;
-			sessionStore.setSteamId(msg.steamId);
-		} else if (msg.type === 'steam-auth-error') {
-			answered = true;
-			popup?.close();
-			isWaiting = false;
-			steamError = translateApiError(msg.code, msg.error || m.steam_auth_error(), msg.params);
+		},
+		onError: (err) => {
+			steamError = err instanceof Error ? err.message : m.steam_disconnect_error();
 		}
+	}));
+
+	$effect(() => () => activePopup?.cancel());
+
+	async function startSteamAuth() {
+		steamError = null;
+		activePopup?.cancel();
+		const running = runAuthPopup<string>('/api/steam/login', 'steam-openid-popup', (msg) => {
+			if (msg.type === 'steam-auth-success' && typeof msg.steamId === 'string' && msg.steamId) {
+				return { ok: true, value: msg.steamId };
+			}
+			if (msg.type === 'steam-auth-error') {
+				return { ok: false, fallback: m.steam_auth_error() };
+			}
+			return null;
+		});
+		activePopup = running;
+		isWaiting = true;
+		const res = await running.done;
+		if (activePopup !== running) return;
+		activePopup = null;
+		isWaiting = false;
+		if (res.ok) sessionStore.setSteamId(res.value);
+		else if (res.error) steamError = res.error;
 	}
 
 	function handleClose() {
-		popup?.stop();
+		activePopup?.cancel();
+		activePopup = null;
 		isWaiting = false;
 		steamError = null;
 	}
-
-	onMount(() => {
-		const stopListening = listenForPopupAnswers(handleMessage);
-		return () => {
-			stopListening();
-			popup?.stop();
-		};
-	});
 </script>
 
 <Modal bind:open maxWidthClass="max-w-xl" onClose={handleClose}>
@@ -128,11 +90,11 @@
 
 					<button
 						type="button"
-						onclick={handleDisconnect}
-						disabled={disconnecting}
+						onclick={() => disconnectMutation.mutate()}
+						disabled={disconnectMutation.isPending}
 						class="w-full cursor-pointer rounded-lg border border-border bg-background/40 px-4 py-2 text-sm font-medium transition-colors hover:bg-muted disabled:opacity-50"
 					>
-						{disconnecting ? m.steam_disconnecting() : m.steam_disconnect_account()}
+						{disconnectMutation.isPending ? m.steam_disconnecting() : m.steam_disconnect_account()}
 					</button>
 
 					{#if !sessionStore.user}
@@ -147,30 +109,14 @@
 					{m.steam_public_note_prefix()}
 					<strong class="hl-safe">{m.steam_public_note_hl()}</strong>
 					{m.steam_public_note_suffix()}
-					<a href="/privacy" class="text-primary/80 underline-offset-2 hover:text-primary hover:underline">
+					<a
+						href="/privacy"
+						class="text-primary/80 underline-offset-2 hover:text-primary hover:underline"
+					>
 						{m.footer_privacy()}
 					</a>
 				</p>
-				<div class="flex justify-center">
-					<button
-						type="button"
-						onclick={startSteamAuth}
-						disabled={isWaiting}
-						class="inline-flex cursor-pointer items-center justify-center overflow-hidden rounded-md border border-border bg-[#171a21] transition-opacity hover:opacity-90 disabled:opacity-60"
-					>
-						<img
-							src="/sits_01.png"
-							alt={m.steam_sign_in_heading()}
-							width="180"
-							height="42"
-							class="block h-auto w-auto"
-						/>
-					</button>
-				</div>
-			{/if}
-
-			{#if isWaiting}
-				<p class="text-sm text-primary">{m.steam_waiting()}</p>
+				<SteamSignInButton waiting={isWaiting} onclick={() => void startSteamAuth()} />
 			{/if}
 
 			{#if steamError}

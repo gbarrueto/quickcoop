@@ -1,9 +1,7 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
 	import Modal from '$lib/components/Modal.svelte';
-	import EpicCodeEntry from '$lib/components/landing/EpicCodeEntry.svelte';
-	import EpicSyncProgress from '$lib/components/landing/EpicSyncProgress.svelte';
-	import EpicSyncSteps from '$lib/components/landing/EpicSyncSteps.svelte';
+	import EpicSyncFlow from '$lib/components/landing/EpicSyncFlow.svelte';
+	import SteamSignInButton from '$lib/components/landing/SteamSignInButton.svelte';
 	import { EpicConnectFlow } from '$lib/components/landing/epic-connect-flow.svelte';
 	import { STORES, type AccountStore } from '$lib/platforms';
 	import * as m from '$lib/paraglide/messages.js';
@@ -27,9 +25,6 @@
 		connected: () => false
 	});
 
-	onMount(() => epic.listen());
-
-	// A second Epic account that synced is listed in Stores; the dialog has nothing more to show.
 	$effect(() => {
 		if (epic.syncNotice) open = false;
 	});
@@ -71,33 +66,16 @@
 		</p>
 		<p class="text-sm text-muted-foreground">
 			<strong class="hl-caution">{m.second_browser_warn({ store: storeName })}</strong>
-			{#if store === 'steam'}
-				{m.second_signout_steam()}
-			{:else}
-				{m.second_signout_epic()}
-			{/if}
+			{store === 'steam' ? m.second_signout_steam() : m.second_signout_epic()}
 		</p>
 
 		{#if store === 'steam'}
-			<div class="flex flex-col items-center gap-3">
-				<button
-					type="button"
-					onclick={() => void signInWithSteam()}
-					disabled={secondAccountsStore.busy === 'steam'}
-					class="inline-flex cursor-pointer items-center justify-center overflow-hidden rounded-md border border-border bg-[#171a21] transition-opacity hover:opacity-90 disabled:opacity-60"
-				>
-					<img src="/sits_01.png" alt={m.steam_sign_in_heading()} width="180" height="42" />
-				</button>
-				{#if secondAccountsStore.busy === 'steam'}
-					<p class="text-sm text-primary">{m.steam_waiting()}</p>
-				{/if}
-			</div>
+			<SteamSignInButton
+				waiting={secondAccountsStore.busy === 'steam'}
+				onclick={() => void signInWithSteam()}
+			/>
 		{:else}
-			<EpicSyncSteps extensionAvailable={epic.extensionAvailable} libraryOnly />
-			<EpicSyncProgress flow={epic} />
-			{#if epic.showCodeInput}
-				<EpicCodeEntry flow={epic} />
-			{/if}
+			<EpicSyncFlow flow={epic} libraryOnly />
 		{/if}
 
 		{#if steamError || epic.error}

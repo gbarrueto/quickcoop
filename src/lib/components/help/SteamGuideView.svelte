@@ -1,8 +1,8 @@
 <script lang="ts">
 	import { ArrowLeft, ExternalLink, X } from '@lucide/svelte';
 	import * as m from '$lib/paraglide/messages.js';
-	import { STEAM_GUIDES } from './steam-guides';
-	import { setGuideNavigator, steamGuidePath, type SteamGuideTopic } from './steam-guide-topics';
+	import SteamGuideBody from './SteamGuideBody.svelte';
+	import { STEAM_GUIDES, steamGuidePath, type SteamGuideTopic } from './steam-guide-topics';
 
 	let {
 		topic,
@@ -10,25 +10,17 @@
 		onBack,
 		onClose,
 		pageLink = false,
-		focusOnShow = false
+		focusOnShow = true
 	}: {
 		topic: SteamGuideTopic;
-		/** Shows another guide in place of this one. */
 		onNavigate: (topic: SteamGuideTopic) => void;
-		/** Returns to the dialog this guide covers. */
 		onBack?: () => void;
-		/** Closes the guide beside a dialog. */
 		onClose?: () => void;
-		/** Offers the guide's own page, in a new tab so the dialog stays open. */
 		pageLink?: boolean;
-		/** Moves the focus to the title whenever the topic changes. */
 		focusOnShow?: boolean;
 	} = $props();
 
-	setGuideNavigator((next) => onNavigate(next));
-
 	let guide = $derived(STEAM_GUIDES[topic]);
-	let Body = $derived(guide.body);
 
 	function focusTitle(node: HTMLElement) {
 		if (focusOnShow) node.focus();
@@ -70,7 +62,7 @@
 	{/if}
 
 	<div class="flex flex-col gap-3 text-sm text-muted-foreground">
-		<Body level="h3" />
+		<SteamGuideBody {topic} level="h3" {onNavigate} />
 	</div>
 
 	{#if pageLink}

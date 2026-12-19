@@ -1,15 +1,13 @@
 <script lang="ts">
 	import Modal from '$lib/components/Modal.svelte';
 	import * as m from '$lib/paraglide/messages.js';
-	import { STEAM_GUIDES } from './steam-guides';
-	import { getGuidePanel, type SteamGuideTopic } from './steam-guide-topics';
+	import { getGuidePanel, STEAM_GUIDES, type SteamGuideTopic } from './steam-guide-topics';
 	import SteamGuideView from './SteamGuideView.svelte';
 
 	let { topic }: { topic: SteamGuideTopic } = $props();
 
 	const panel = getGuidePanel();
 
-	/** Outside a dialog the guide opens in a dialog of its own. */
 	let open = $state(false);
 	let shown = $state<SteamGuideTopic>('privacy');
 
@@ -29,6 +27,6 @@
 
 {#if !panel}
 	<Modal bind:open maxWidthClass="max-w-lg">
-		<SteamGuideView topic={shown} onNavigate={(next) => (shown = next)} pageLink focusOnShow />
+		<SteamGuideView topic={shown} onNavigate={(next) => (shown = next)} pageLink />
 	</Modal>
 {/if}

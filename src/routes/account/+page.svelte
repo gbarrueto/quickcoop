@@ -1,19 +1,29 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
+	import { createMutation } from '@tanstack/svelte-query';
 	import { Loader2 } from '@lucide/svelte';
 	import AppHeader from '$lib/components/AppHeader.svelte';
-	import LeaveSection from '$lib/components/account/LeaveSection.svelte';
-	import PcSection from '$lib/components/account/PcSection.svelte';
-	import ProfileSection from '$lib/components/account/ProfileSection.svelte';
+	import AccountSection from '$lib/components/account/AccountSection.svelte';
+	import CurrencySelect from '$lib/components/account/CurrencySelect.svelte';
 	import GamesSection from '$lib/components/account/GamesSection.svelte';
-	import PricesSection from '$lib/components/account/PricesSection.svelte';
+	import ProfileSection from '$lib/components/account/ProfileSection.svelte';
 	import StoresSection from '$lib/components/account/StoresSection.svelte';
+	import SpecsDialog from '$lib/components/matching/SpecsDialog.svelte';
+	import type { SteamCurrency } from '$lib/domain/currency';
+	import { DEFAULT_PLAYER_SPECS } from '$lib/domain/specs';
 	import * as m from '$lib/paraglide/messages.js';
 	import { familyStore } from '$lib/stores/family.svelte';
 	import { gameVisibilityStore } from '$lib/stores/game-visibility.svelte';
 	import { secondAccountsStore } from '$lib/stores/second-accounts.svelte';
 	import { sessionStore } from '$lib/stores/session.svelte';
 	import { steamAccessStore } from '$lib/stores/steam-access.svelte';
+
+	let specsOpen = $state(false);
+	let specs = $derived(sessionStore.playerSpecs ?? DEFAULT_PLAYER_SPECS);
+
+	const currencyMutation = createMutation(() => ({
+		mutationFn: (currency: SteamCurrency | null) => sessionStore.setPreferredCurrency(currency)
+	}));
 
 	// The sign-in request is set once the next page has mounted, so this page's own header doesn't
 	// take it on the way out. Only a server answer counts: a failed request is not a sign-out.
@@ -51,9 +61,59 @@
 				<ProfileSection />
 				<StoresSection />
 				<GamesSection />
-				<PricesSection />
-				<PcSection />
-				<LeaveSection />
+
+				<AccountSection
+					title={m.account_prices_title()}
+					description={m.account_prices_desc()}
+					bodyClass="flex flex-col gap-2"
+				>
+					<label for="preferred-currency" class="text-[15px] font-semibold">
+						{m.account_currency_label()}
+					</label>
+					<CurrencySelect
+						id="preferred-currency"
+						value={sessionStore.preferredCurrency}
+						onchange={(currency) => currencyMutation.mutate(currency)}
+						disabled={currencyMutation.isPending}
+						class="w-full max-w-sm"
+					/>
+					{#if currencyMutation.isError}
+						<p role="alert" class="text-[13px] text-red-300">{m.account_currency_error()}</p>
+					{/if}
+				</AccountSection>
+
+				<AccountSection
+					title={m.specs_your_pc()}
+					description={m.account_pc_desc()}
+					bodyClass="flex items-center justify-between gap-4"
+				>
+					<span class="flex flex-wrap gap-x-6 gap-y-1 text-[15px]">
+						<span>{specs.os}</span>
+						<span>{m.account_pc_gpu_tier({ tier: specs.gpuTier })}</span>
+						<span>{specs.ramGb} GB RAM</span>
+					</span>
+					<button type="button" onclick={() => (specsOpen = true)} class="pill-btn">
+						{m.common_edit()}
+					</button>
+				</AccountSection>
+				<SpecsDialog bind:open={specsOpen} />
+
+				<AccountSection
+					title={m.account_leave_title()}
+					bodyClass="flex flex-wrap items-center gap-3"
+				>
+					<button
+						type="button"
+						onclick={() => void sessionStore.logout()}
+						class="pill-btn is-outline"
+					>
+						{m.nav_sign_out()}
+					</button>
+					<button type="button" disabled class="pill-btn is-ghost is-danger">
+						{m.account_delete_account()}
+					</button>
+					<span class="text-[13px] text-muted-foreground">{m.account_soon()}</span>
+				</AccountSection>
 			{:else if sessionStore.hydrated && !sessionStore.serverAnswered}
 				<p class="flex flex-wrap items-center gap-3 text-sm text-muted-foreground" role="alert">
 					{m.account_load_error()}

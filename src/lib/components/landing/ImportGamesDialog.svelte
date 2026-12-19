@@ -1,7 +1,10 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
-	import { Gamepad2, Loader2, Plus, Search, Trash2, Upload, X } from '@lucide/svelte';
+	import { createQuery } from '@tanstack/svelte-query';
+	import { Plus, Trash2, Upload, X } from '@lucide/svelte';
+	import GameCover from '$lib/components/GameCover.svelte';
 	import Modal from '$lib/components/Modal.svelte';
+	import SearchField from '$lib/components/SearchField.svelte';
 	import { apiClient } from '$lib/api-client';
 	import * as m from '$lib/paraglide/messages.js';
 	import { sessionStore } from '$lib/stores/session.svelte';
@@ -10,59 +13,43 @@
 	let { open = $bindable(false) }: { open: boolean } = $props();
 
 	let query = $state('');
-	let results = $state<Array<{ appId: number; name: string; imageUrl: string; tags: string[] }>>([]);
-	let searching = $state(false);
-	let searchError = $state<string | null>(null);
+	let debouncedTerm = $state('');
 	let selected = $state<ImportedGame[]>([]);
 
-	let debounceTimer: ReturnType<typeof setTimeout> | null = null;
-	let searchSeq = 0;
-	let wasOpen = false;
-
 	$effect(() => {
-		const isOpen = open;
-		if (isOpen && !wasOpen) {
-			selected = untrack(() => sessionStore.importedGames.map((g) => ({ ...g })));
-			query = '';
-			results = [];
-			searchError = null;
-		}
-		wasOpen = isOpen;
+		if (!open) return;
+		selected = untrack(() => sessionStore.importedGames.map((g) => ({ ...g })));
+		query = '';
+		debouncedTerm = '';
 	});
 
 	$effect(() => {
 		const term = query.trim();
-		if (debounceTimer) clearTimeout(debounceTimer);
-
 		if (term.length < 2) {
-			results = [];
-			searching = false;
-			searchError = null;
+			debouncedTerm = '';
 			return;
 		}
-
-		searching = true;
-		searchError = null;
-		const reqId = ++searchSeq;
-
-		debounceTimer = setTimeout(async () => {
-			try {
-				const res = await apiClient.steamSearch(term, 8);
-				if (reqId !== searchSeq) return;
-				results = res.results;
-			} catch (err) {
-				if (reqId !== searchSeq) return;
-				results = [];
-				searchError = err instanceof Error ? err.message : m.import_search_failed();
-			} finally {
-				if (reqId === searchSeq) searching = false;
-			}
+		const timer = setTimeout(() => {
+			debouncedTerm = term;
 		}, 300);
-
-		return () => {
-			if (debounceTimer) clearTimeout(debounceTimer);
-		};
+		return () => clearTimeout(timer);
 	});
+
+	const searchQuery = createQuery(() => ({
+		queryKey: ['steam', 'search', debouncedTerm],
+		queryFn: () => apiClient.steamSearch(debouncedTerm, 8),
+		enabled: open && debouncedTerm.length >= 2
+	}));
+
+	let results = $derived(debouncedTerm.length >= 2 ? (searchQuery.data?.results ?? []) : []);
+	let searching = $derived(debouncedTerm.length >= 2 && searchQuery.isFetching);
+	let searchError = $derived(
+		searchQuery.error instanceof Error
+			? searchQuery.error.message
+			: searchQuery.isError
+				? m.import_search_failed()
+				: null
+	);
 
 	function isSelected(title: string, appId?: number | null): boolean {
 		const key = title.trim().toLowerCase();
@@ -81,7 +68,7 @@
 		if (!title) return;
 		addGame({ title, appId: null, imageUrl: null, tags: [] });
 		query = '';
-		results = [];
+		debouncedTerm = '';
 	}
 
 	function removeGame(index: number) {
@@ -108,37 +95,19 @@
 	</div>
 
 	<div class="space-y-5 p-6">
-		<div class="relative">
-			<Search
-				class="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-muted-foreground"
-			/>
-			<input
-				type="text"
-				bind:value={query}
-				placeholder={m.import_search_placeholder()}
-				onkeydown={(e) => {
-					if (e.key === 'Enter' && query.trim() && results.length === 0 && !searching) {
-						e.preventDefault();
-						addCustomGame();
-					}
-				}}
-				class="w-full rounded-xl border border-border bg-input py-2.5 pr-9 pl-9 text-sm text-foreground outline-none focus:border-primary focus:ring-2 focus:ring-primary/30"
-			/>
-			{#if searching}
-				<Loader2
-					class="absolute top-1/2 right-3 h-4 w-4 -translate-y-1/2 animate-spin text-primary"
-				/>
-			{:else if query}
-				<button
-					type="button"
-					onclick={() => (query = '')}
-					aria-label={m.common_clear_search()}
-					class="absolute top-1/2 right-2.5 -translate-y-1/2 cursor-pointer rounded p-0.5 text-muted-foreground hover:text-foreground"
-				>
-					<X class="h-4 w-4" />
-				</button>
-			{/if}
-		</div>
+		<SearchField
+			bind:value={query}
+			label={m.import_search_placeholder()}
+			placeholder={m.import_search_placeholder()}
+			loading={searching}
+			clearable
+			onkeydown={(e) => {
+				if (e.key === 'Enter' && query.trim() && results.length === 0 && !searching) {
+					e.preventDefault();
+					addCustomGame();
+				}
+			}}
+		/>
 
 		{#if query.trim().length >= 2}
 			<div class="space-y-2">
@@ -190,7 +159,7 @@
 							</li>
 						{/each}
 					</ul>
-				{:else if !searching}
+				{:else if !searching && debouncedTerm === query.trim()}
 					<p class="text-xs text-muted-foreground">
 						{m.import_no_matches({ query: query.trim() })}
 					</p>
@@ -239,19 +208,9 @@
 							class="flex items-center justify-between gap-2 rounded-xl border border-border bg-background/50 p-2"
 						>
 							<div class="flex min-w-0 items-center gap-2.5">
-								{#if game.imageUrl}
-									<img
-										src={game.imageUrl}
-										alt={game.title}
-										class="h-10 w-16 shrink-0 rounded-md object-cover"
-									/>
-								{:else}
-									<div
-										class="flex h-10 w-16 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground"
-									>
-										<Gamepad2 class="h-4 w-4" />
-									</div>
-								{/if}
+								<div class="h-10 w-16 shrink-0 overflow-hidden rounded-md">
+									<GameCover url={game.imageUrl} alt={game.title} width={64} iconClass="h-4 w-4" />
+								</div>
 								<div class="min-w-0">
 									<p class="truncate text-xs font-medium">{game.title}</p>
 									{#if game.tags && game.tags.length > 0}

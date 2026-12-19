@@ -2,8 +2,7 @@
 	import AppHeader from '$lib/components/AppHeader.svelte';
 	import BackgroundEffects from '$lib/components/landing/BackgroundEffects.svelte';
 	import SiteFooter from '$lib/components/landing/SiteFooter.svelte';
-	import { STEAM_GUIDES } from '$lib/components/help/steam-guides';
-	import { STEAM_GUIDE_TOPICS, steamGuidePath } from '$lib/components/help/steam-guide-topics';
+	import { STEAM_GUIDE_TOPICS, STEAM_GUIDES, steamGuidePath } from '$lib/components/help/steam-guide-topics';
 	import * as m from '$lib/paraglide/messages.js';
 </script>
 
