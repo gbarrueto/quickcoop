@@ -8,26 +8,23 @@
 	import GamesSection from '$lib/components/account/GamesSection.svelte';
 	import ProfileSection from '$lib/components/account/ProfileSection.svelte';
 	import StoresSection from '$lib/components/account/StoresSection.svelte';
-	import SpecsDialog from '$lib/components/matching/SpecsDialog.svelte';
 	import type { SteamCurrency } from '$lib/domain/currency';
 	import { DEFAULT_PLAYER_SPECS } from '$lib/domain/specs';
 	import * as m from '$lib/paraglide/messages.js';
 	import { sessionStore } from '$lib/stores/session.svelte';
 
-	let specsOpen = $state(false);
 	let specs = $derived(sessionStore.playerSpecs ?? DEFAULT_PLAYER_SPECS);
 
 	const currencyMutation = createMutation(() => ({
 		mutationFn: (currency: SteamCurrency | null) => sessionStore.setPreferredCurrency(currency)
 	}));
 
-	// The sign-in request is set once the next page has mounted, so this page's own header doesn't
-	// take it on the way out. Only a server answer counts: a failed request is not a sign-out.
+	// Only a server answer counts: a failed request is not a sign-out.
 	$effect(() => {
 		if (sessionStore.serverAnswered && !sessionStore.user) {
 			const target = sessionStore.canBeginMatching ? '/lobby' : '/';
 			void goto(target, { replaceState: true }).then(() => {
-				sessionStore.signInRequested = true;
+				if (!sessionStore.user) sessionStore.activeDialog = 'auth';
 			});
 		}
 	});
@@ -83,11 +80,14 @@
 						<span>{m.account_pc_gpu_tier({ tier: specs.gpuTier })}</span>
 						<span>{specs.ramGb} GB RAM</span>
 					</span>
-					<button type="button" onclick={() => (specsOpen = true)} class="pill-btn">
+					<button
+						type="button"
+						onclick={() => (sessionStore.activeDialog = 'specs')}
+						class="pill-btn"
+					>
 						{m.common_edit()}
 					</button>
 				</AccountSection>
-				<SpecsDialog bind:open={specsOpen} />
 
 				<AccountSection
 					title={m.account_leave_title()}

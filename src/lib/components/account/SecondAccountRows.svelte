@@ -7,7 +7,7 @@
 	import * as m from '$lib/paraglide/messages.js';
 	import { secondAccountsStore } from '$lib/stores/second-accounts.svelte';
 	import DisconnectControl from './DisconnectControl.svelte';
-	import SecondAccountDialog from './SecondAccountDialog.svelte';
+	import StoreConnectDialog from '$lib/components/landing/StoreConnectDialog.svelte';
 
 	let { store }: { store: AccountStore } = $props();
 
@@ -118,8 +118,9 @@
 	{/key}
 {/if}
 
-<SecondAccountDialog
+<StoreConnectDialog
 	bind:open={dialogOpen}
 	{store}
+	mode="secondary"
 	updating={updating ? nameOf(updating) : null}
 />

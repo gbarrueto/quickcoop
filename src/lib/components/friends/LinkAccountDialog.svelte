@@ -128,10 +128,14 @@
 	</section>
 {/snippet}
 
-<Modal {open} onClose={close} maxWidthClass="max-w-md">
+<Modal
+	{open}
+	onClose={close}
+	maxWidthClass="max-w-md"
+	title={profile ? m.friends_accounts_for({ name }) : undefined}
+>
 	{#if profile}
-		<div class="flex max-h-[85vh] flex-col gap-5 p-5 sm:p-6">
-			<h2 class="pr-8 text-lg font-semibold">{m.friends_accounts_for({ name })}</h2>
+		<div class="flex max-h-[85vh] flex-col gap-5 p-5 pt-4 sm:p-6 sm:pt-4">
 
 			{#if owner}
 				{@render accountGroup(
@@ -195,7 +199,7 @@
 				type="button"
 				onclick={link}
 				disabled={picked.length === 0}
-				class="h-11 shrink-0 cursor-pointer rounded-full bg-secondary px-5 text-[15px] font-semibold text-background transition-[filter] hover:brightness-110 active:brightness-95 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:brightness-100"
+				class="pill-btn is-accent"
 			>
 				{picked.length > 1 ? m.friends_link_many({ count: picked.length }) : m.friends_link_one()}
 			</button>

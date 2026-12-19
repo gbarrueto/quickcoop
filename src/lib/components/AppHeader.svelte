@@ -1,7 +1,6 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
 	import { Gamepad2, Globe } from '@lucide/svelte';
-	import AuthDialog from '$lib/components/landing/AuthDialog.svelte';
 	import { getInitials } from '$lib/domain/friends';
 	import * as m from '$lib/paraglide/messages.js';
 	import { getLocale, isLocale, locales, setLocale, type Locale } from '$lib/paraglide/runtime.js';
@@ -16,14 +15,7 @@
 
 	let { actions }: { actions?: Snippet } = $props();
 
-	let authOpen = $state(false);
 	const currentLocale = getLocale();
-
-	$effect(() => {
-		if (!sessionStore.signInRequested || !sessionStore.hydrated) return;
-		sessionStore.signInRequested = false;
-		if (!sessionStore.user) authOpen = true;
-	});
 
 	function handleLocaleChange(event: Event) {
 		const next = (event.currentTarget as HTMLSelectElement).value;
@@ -78,7 +70,7 @@
 		{:else}
 			<button
 				type="button"
-				onclick={() => (authOpen = true)}
+				onclick={() => (sessionStore.activeDialog = 'auth')}
 				class="pill-btn ml-2 h-9 font-medium"
 			>
 				{m.nav_sign_in()}
@@ -86,5 +78,3 @@
 		{/if}
 	</nav>
 </header>
-
-<AuthDialog bind:open={authOpen} />

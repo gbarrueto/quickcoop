@@ -1,6 +1,7 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
-	import { ArrowLeft, Filter, Gamepad2, Loader2, Sparkles, Users, X } from '@lucide/svelte';
+	import { goto } from '$app/navigation';
+	import { Filter, Loader2, Sparkles, Users, X } from '@lucide/svelte';
 	import AppHeader from '$lib/components/AppHeader.svelte';
 	import BackgroundGames from '$lib/components/BackgroundGames.svelte';
 	import GameCover from '$lib/components/GameCover.svelte';
@@ -11,7 +12,6 @@
 	import LibraryNotices from '$lib/components/matching/LibraryNotices.svelte';
 	import RecommendationsModal from '$lib/components/matching/RecommendationsModal.svelte';
 	import RequirementsDialog from '$lib/components/matching/RequirementsDialog.svelte';
-	import SpecsDialog from '$lib/components/matching/SpecsDialog.svelte';
 	import VirtualGameGrid from '$lib/components/matching/VirtualGameGrid.svelte';
 	import { friendsStore } from '$lib/stores/friends.svelte';
 	import * as m from '$lib/paraglide/messages.js';
@@ -22,14 +22,21 @@
 	import type { GameCard } from '$lib/types';
 
 	let activeDrawer = $state<'categories' | 'friends' | null>(null);
-	let specsOpen = $state(false);
 	let recommendationsOpen = $state(false);
 	let selectedGame = $state<GameCard | null>(null);
 	let scrollEl = $state<HTMLDivElement | null>(null);
 
-	let anyModalOpen = $derived(specsOpen || recommendationsOpen || Boolean(selectedGame));
+	let anyModalOpen = $derived(
+		sessionStore.activeDialog === 'specs' || recommendationsOpen || Boolean(selectedGame)
+	);
 	let carouselGames = $derived(matchingStore.recommendedGames.slice(0, 8));
 	const carousel = new Rotation(() => carouselGames.length, 8000);
+
+	$effect(() => {
+		if (sessionStore.hydrated && !sessionStore.canBeginMatching) {
+			void goto('/', { replaceState: true });
+		}
+	});
 
 	function toggleDrawer(drawer: 'categories' | 'friends') {
 		activeDrawer = activeDrawer === drawer ? null : drawer;
@@ -151,7 +158,11 @@
 	>
 		<AppHeader>
 			{#snippet actions()}
-				<button type="button" onclick={() => (specsOpen = true)} class="nav-link">
+				<button
+					type="button"
+					onclick={() => (sessionStore.activeDialog = 'specs')}
+					class="nav-link"
+				>
 					{m.matching_my_specs()}
 				</button>
 			{/snippet}
@@ -162,33 +173,12 @@
 		class="relative z-10 flex min-h-0 flex-1 flex-col gap-4 overflow-hidden px-4 pb-4 lg:col-start-2 lg:row-start-2 lg:px-0 lg:pb-6"
 	>
 		<div class="min-h-0 flex-1">
-			{#if !sessionStore.localReady || (!sessionStore.hydrated && !sessionStore.canBeginMatching)}
+			{#if !sessionStore.localReady || !sessionStore.canBeginMatching}
 				<div
 					class="flex h-full flex-col items-center justify-center gap-3 rounded-2xl border border-border/70 bg-card/55 backdrop-blur-md"
 				>
 					<Loader2 class="h-7 w-7 animate-spin text-primary" />
 					<p class="text-sm text-muted-foreground">{m.matching_restoring_libraries()}</p>
-				</div>
-			{:else if !sessionStore.canBeginMatching}
-				<div
-					class="flex h-full flex-col items-center justify-center gap-4 rounded-2xl border border-border/70 bg-card/60 px-6 text-center shadow-xl backdrop-blur-md"
-				>
-					<div class="rounded-full border border-primary/40 bg-primary/15 p-4">
-						<Gamepad2 class="h-9 w-9 text-secondary" />
-					</div>
-					<div class="max-w-md space-y-1.5">
-						<h2 class="text-xl font-bold text-foreground">{m.matching_no_libraries_title()}</h2>
-						<p class="text-sm text-muted-foreground">
-							{m.matching_no_libraries_desc()}
-						</p>
-					</div>
-					<a
-						href="/"
-						class="inline-flex items-center gap-2 rounded-xl bg-primary px-5 py-2.5 text-sm font-semibold text-foreground shadow-md transition-colors hover:bg-primary/85"
-					>
-						<ArrowLeft class="h-4 w-4" />
-						{m.matching_go_back_connect()}
-					</a>
 				</div>
 			{:else}
 				<div class="relative h-full w-full overflow-hidden rounded-2xl">
@@ -299,6 +289,5 @@
 	</main>
 </div>
 
-<SpecsDialog bind:open={specsOpen} />
 <RecommendationsModal bind:open={recommendationsOpen} />
 <RequirementsDialog game={selectedGame} onClose={() => (selectedGame = null)} />

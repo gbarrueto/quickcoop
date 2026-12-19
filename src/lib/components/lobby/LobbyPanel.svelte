@@ -1,22 +1,13 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
 	import Switch from '$lib/components/Switch.svelte';
+	import SteamFamilyControl from '$lib/components/family/SteamFamilyControl.svelte';
 	import FriendList from '$lib/components/friends/FriendList.svelte';
-	import SteamFamilyDialog from '$lib/components/family/SteamFamilyDialog.svelte';
 	import * as m from '$lib/paraglide/messages.js';
 	import { STORES } from '$lib/platforms';
 	import { familyStore } from '$lib/stores/family.svelte';
 	import { sessionStore } from '$lib/stores/session.svelte';
 
-	let {
-		onConnectSteam,
-		onOpenEpic
-	}: {
-		onConnectSteam: () => void;
-		onOpenEpic: () => void;
-	} = $props();
-
-	let familyOpen = $state(false);
 	let privateCount = $derived(familyStore.privateMembers.length);
 </script>
 
@@ -49,34 +40,19 @@
 			{#if sessionStore.steamId && !sessionStore.user}
 				<button
 					type="button"
-					onclick={() => (sessionStore.signInRequested = true)}
+					onclick={() => (sessionStore.activeDialog = 'auth')}
 					class="pill-btn is-sm"
 				>
 					{m.nav_sign_in()}
 				</button>
-			{:else if sessionStore.steamId && !familyStore.own}
+			{:else if sessionStore.steamId}
+				<SteamFamilyControl size="sm" />
+			{:else}
 				<button
 					type="button"
-					onclick={() => (familyOpen = true)}
-					disabled={familyStore.loadingOwn}
+					onclick={() => (sessionStore.activeDialog = 'steam')}
 					class="pill-btn is-sm"
 				>
-					{m.lobby_set_up()}
-				</button>
-			{:else if sessionStore.steamId && familyStore.own}
-				<span class="flex items-center gap-2">
-					<button type="button" onclick={() => (familyOpen = true)} class="pill-btn is-sm is-ghost">
-						{m.common_edit()}
-					</button>
-					<Switch
-						checked={familyStore.own.enabled}
-						disabled={familyStore.saving}
-						label={m.lobby_include_family_aria()}
-						onchange={() => familyStore.own && void familyStore.setEnabled(!familyStore.own.enabled)}
-					/>
-				</span>
-			{:else}
-				<button type="button" onclick={onConnectSteam} class="pill-btn is-sm">
 					{m.common_connect()}
 				</button>
 			{/if}
@@ -102,7 +78,11 @@
 		{@render storeRow(STORES.xbox.icon, STORES.xbox.shortName, xboxControl)}
 
 		{#snippet epicControl()}
-			<button type="button" onclick={onOpenEpic} class="pill-btn is-sm">
+			<button
+				type="button"
+				onclick={() => (sessionStore.activeDialog = 'epic')}
+				class="pill-btn is-sm"
+			>
 				{sessionStore.epicAccountId ? m.common_update() : m.common_connect()}
 			</button>
 		{/snippet}
@@ -122,5 +102,3 @@
 		<FriendList />
 	</section>
 </aside>
-
-<SteamFamilyDialog bind:open={familyOpen} />

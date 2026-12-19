@@ -50,10 +50,10 @@ export const MAX_SECONDARY_ACCOUNTS = 3;
 /** Stores QuickCoop does not read yet, listed as planned. */
 export const PLANNED_STORES = ['GOG'] as const;
 
-export const SOURCE_META: Record<LibrarySource, { label: string; color: string }> = {
+export const SOURCE_META = {
 	steam: { label: STORES.steam.shortName, color: 'oklch(62% 0.13 255)' },
-	family: { label: 'Steam Family', color: 'oklch(80% 0.07 235)' },
+	family: { color: 'oklch(80% 0.07 235)' },
 	epic: { label: STORES.epic.shortName, color: 'oklch(88% 0.01 270)' },
 	gamepass: { label: STORES.xbox.shortName, color: 'var(--color-secondary)' },
-	import: { label: 'Imported list', color: 'var(--color-quaternary)' }
-};
+	import: { color: 'var(--color-quaternary)' }
+} as const satisfies Record<LibrarySource, { color: string; label?: string }>;

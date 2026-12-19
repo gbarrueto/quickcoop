@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { RotateCcw, Users } from '@lucide/svelte';
+	import { RotateCcw } from '@lucide/svelte';
 	import * as m from '$lib/paraglide/messages.js';
 	import { matchingStore } from '$lib/stores/matching.svelte';
 
@@ -11,28 +11,7 @@
 	);
 </script>
 
-<div class="space-y-3 border-b border-border/50 px-4 py-3">
-	<button
-		type="button"
-		onclick={() => (matchingStore.coopOnly = !matchingStore.coopOnly)}
-		aria-pressed={matchingStore.coopOnly}
-		class="flex w-full items-center justify-between rounded-xl border px-3 py-2 text-xs font-medium transition-colors {matchingStore.coopOnly
-			? 'border-secondary bg-secondary/20 text-secondary'
-			: 'border-border/70 bg-background/50 text-foreground hover:border-secondary/50'}"
-	>
-		<span class="inline-flex items-center gap-2">
-			<Users class="h-3.5 w-3.5" />
-			{m.categories_coop_only()}
-		</span>
-		<span
-			class="rounded-full px-1.5 py-0.5 text-[10px] font-bold {matchingStore.coopOnly
-				? 'bg-secondary text-background'
-				: 'bg-muted text-muted-foreground'}"
-		>
-			{matchingStore.coopOnly ? m.categories_on() : m.categories_off()}
-		</span>
-	</button>
-
+<div class="border-b border-border/50 px-4 py-3">
 	<div class="flex items-center justify-between gap-2">
 		<div
 			class="inline-flex rounded-lg border border-border/70 bg-background/50 p-0.5"

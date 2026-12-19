@@ -11,13 +11,6 @@
 	import AppHeader from '$lib/components/AppHeader.svelte';
 	import SiteFooter from '$lib/components/landing/SiteFooter.svelte';
 	import TrendingPanel from '$lib/components/landing/TrendingPanel.svelte';
-	import SteamConnectDialog from '$lib/components/landing/SteamConnectDialog.svelte';
-	import EpicConnectDialog from '$lib/components/landing/EpicConnectDialog.svelte';
-	import ImportGamesDialog from '$lib/components/landing/ImportGamesDialog.svelte';
-
-	let steamModalOpen = $state(false);
-	let epicModalOpen = $state(false);
-	let importModalOpen = $state(false);
 
 	const trendingQuery = createQuery(() => ({
 		queryKey: ['trending'],
@@ -54,7 +47,7 @@
 			connected: Boolean(sessionStore.steamId),
 			ariaLabel: sessionStore.steamId ? m.landing_steam_connected() : m.landing_connect_steam(),
 			onclick: (): void => {
-				steamModalOpen = true;
+				sessionStore.activeDialog = 'steam';
 			},
 			isSwitch: false
 		},
@@ -63,7 +56,7 @@
 			connected: Boolean(sessionStore.epicAccountId),
 			ariaLabel: sessionStore.epicAccountId ? m.landing_epic_connected() : m.landing_connect_epic(),
 			onclick: (): void => {
-				epicModalOpen = true;
+				sessionStore.activeDialog = 'epic';
 			},
 			isSwitch: false
 		},
@@ -126,7 +119,7 @@
 
 									<button
 										type="button"
-										onclick={() => (importModalOpen = true)}
+										onclick={() => (sessionStore.activeDialog = 'import')}
 										class="{STORE_BUTTON} bg-tertiary/80 text-secondary/90 shadow-sm shadow-background hover:border-border hover:bg-tertiary hover:text-secondary active:inset-shadow-sm active:inset-shadow-background"
 									>
 										<Upload class="h-8 w-8" />
@@ -169,10 +162,6 @@
 			<TrendingPanel games={trendingGames} />
 		</section>
 	</main>
-
-	<SteamConnectDialog bind:open={steamModalOpen} />
-	<EpicConnectDialog bind:open={epicModalOpen} />
-	<ImportGamesDialog bind:open={importModalOpen} />
 
 	<SiteFooter />
 </div>

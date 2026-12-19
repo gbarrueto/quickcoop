@@ -2,10 +2,7 @@
 	import type { Snippet } from 'svelte';
 	import { List } from '@lucide/svelte';
 	import Switch from '$lib/components/Switch.svelte';
-	import EpicConnectDialog from '$lib/components/landing/EpicConnectDialog.svelte';
-	import ImportGamesDialog from '$lib/components/landing/ImportGamesDialog.svelte';
-	import SteamConnectDialog from '$lib/components/landing/SteamConnectDialog.svelte';
-	import SteamFamilyDialog from '$lib/components/family/SteamFamilyDialog.svelte';
+	import SteamFamilyControl from '$lib/components/family/SteamFamilyControl.svelte';
 	import { formatShortDate } from '$lib/format';
 	import { PLANNED_STORES, STORES } from '$lib/platforms';
 	import * as m from '$lib/paraglide/messages.js';
@@ -15,13 +12,7 @@
 	import AccountSection from './AccountSection.svelte';
 	import DisconnectControl from './DisconnectControl.svelte';
 	import SecondAccountRows from './SecondAccountRows.svelte';
-	import SteamAccessDialog from './SteamAccessDialog.svelte';
 
-	let steamOpen = $state(false);
-	let epicOpen = $state(false);
-	let importOpen = $state(false);
-	let familyOpen = $state(false);
-	let accessOpen = $state(false);
 	let confirmingEpic = $state(false);
 
 	let accessReadOn = $derived(
@@ -92,7 +83,7 @@
 	{#if sessionStore.steamId}
 		<DisconnectControl storeName="Steam" onDisconnect={() => sessionStore.disconnectSteam()} />
 	{:else}
-		<button type="button" onclick={() => (accessOpen = true)} class="pill-btn">
+		<button type="button" onclick={() => (sessionStore.activeDialog = 'steam-access')} class="pill-btn">
 			{m.common_connect()}
 		</button>
 	{/if}
@@ -101,7 +92,7 @@
 {#snippet steamAccessAction()}
 	<button
 		type="button"
-		onclick={() => (accessOpen = true)}
+		onclick={() => (sessionStore.activeDialog = 'steam-access')}
 		disabled={steamAccess.loading}
 		class="pill-btn shrink-0"
 	>
@@ -110,28 +101,7 @@
 {/snippet}
 
 {#snippet familyAction()}
-	{#if familyStore.own}
-		<span class="flex shrink-0 items-center gap-2">
-			<button type="button" onclick={() => (familyOpen = true)} class="pill-btn">
-				{m.common_edit()}
-			</button>
-			<Switch
-				checked={familyStore.own.enabled}
-				disabled={familyStore.saving}
-				label={m.lobby_include_family_aria()}
-				onchange={() => familyStore.own && void familyStore.setEnabled(!familyStore.own.enabled)}
-			/>
-		</span>
-	{:else}
-		<button
-			type="button"
-			onclick={() => (familyOpen = true)}
-			disabled={familyStore.loadingOwn}
-			class="pill-btn"
-		>
-			{m.lobby_set_up()}
-		</button>
-	{/if}
+	<SteamFamilyControl />
 {/snippet}
 
 {#snippet steamExtra()}
@@ -176,7 +146,7 @@
 
 {#snippet epicActions()}
 	{#if !confirmingEpic}
-		<button type="button" onclick={() => (epicOpen = true)} class="pill-btn">
+		<button type="button" onclick={() => (sessionStore.activeDialog = 'epic')} class="pill-btn">
 			{sessionStore.epicAccountId ? m.common_update() : m.common_connect()}
 		</button>
 	{/if}
@@ -204,7 +174,7 @@
 {/snippet}
 
 {#snippet importActions()}
-	<button type="button" onclick={() => (importOpen = true)} class="pill-btn">
+	<button type="button" onclick={() => (sessionStore.activeDialog = 'import')} class="pill-btn">
 		{sessionStore.importedGames.length > 0 ? m.common_edit() : m.landing_import()}
 	</button>
 {/snippet}
@@ -223,9 +193,3 @@
 		<span class="pl-10.5 text-sm text-muted-foreground">{m.account_store_planned({ store })}</span>
 	{/each}
 </AccountSection>
-
-<SteamConnectDialog bind:open={steamOpen} />
-<SteamFamilyDialog bind:open={familyOpen} />
-<SteamAccessDialog bind:open={accessOpen} onSignIn={() => (steamOpen = true)} />
-<EpicConnectDialog bind:open={epicOpen} />
-<ImportGamesDialog bind:open={importOpen} />

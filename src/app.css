@@ -152,6 +152,19 @@
 		&.is-outline {
 			@apply h-11 bg-transparent px-5 shadow-[inset_0_0_0_1.5px_var(--color-border)];
 		}
+		&.is-accent {
+			@apply h-11 bg-secondary px-5 text-[15px] font-semibold text-background transition-[filter];
+
+			&:hover:not(:disabled) {
+				filter: brightness(1.1);
+			}
+			&:active:not(:disabled) {
+				filter: brightness(0.95);
+			}
+			&:disabled {
+				@apply opacity-50;
+			}
+		}
 	}
 
 	.grained {

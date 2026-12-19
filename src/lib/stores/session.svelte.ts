@@ -13,6 +13,15 @@ import { getLocale } from '$lib/paraglide/runtime.js';
 import { queryClient } from '$lib/query-client.svelte';
 import type { AuthUser, ImportedGame, PlayerSystemSpecs } from '$lib/types';
 
+export type GlobalDialog =
+	| 'auth'
+	| 'steam'
+	| 'epic'
+	| 'import'
+	| 'family'
+	| 'steam-access'
+	| 'specs';
+
 class SessionStore {
 	user = $state<AuthUser | null>(null);
 	steamId = $state<string | null>(null);
@@ -38,8 +47,8 @@ class SessionStore {
 	hydrated = $state(false);
 	/** Whether the server answered who is signed in; false while it could not be reached. */
 	serverAnswered = $state(false);
-	/** Requests that the sign-in dialog be opened once the target page mounts. */
-	signInRequested = $state(false);
+	/** The dialog currently shown from the root layout, or null when none is open. */
+	activeDialog = $state<GlobalDialog | null>(null);
 
 	private hydratePromise: Promise<void> | null = null;
 	private saveSpecsTimer: ReturnType<typeof setTimeout> | null = null;

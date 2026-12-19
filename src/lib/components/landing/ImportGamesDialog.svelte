@@ -84,18 +84,20 @@
 	}
 </script>
 
-<Modal bind:open maxWidthClass="max-w-2xl">
-	<div class="bg-primary/20 px-6 py-5 text-center">
+<Modal
+	bind:open
+	maxWidthClass="max-w-2xl"
+	headerStyle="banner"
+	title={m.import_title()}
+	subtitle={m.import_subtitle()}
+>
+	{#snippet icon()}
 		<div
-			class="mx-auto mb-2 flex h-12 w-12 items-center justify-center rounded-xl bg-tertiary/60 text-secondary"
+			class="flex h-12 w-12 items-center justify-center rounded-xl bg-tertiary/60 text-secondary"
 		>
 			<Upload class="h-6 w-6" />
 		</div>
-		<h2 class="text-lg font-semibold">{m.import_title()}</h2>
-		<p class="mt-1 text-xs text-muted-foreground">
-			{m.import_subtitle()}
-		</p>
-	</div>
+	{/snippet}
 
 	<div class="space-y-5 p-6">
 		<SearchField
