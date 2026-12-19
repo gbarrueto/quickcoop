@@ -3,6 +3,7 @@
 	import GameCover from '$lib/components/GameCover.svelte';
 	import { formatGamePrice } from '$lib/domain/matching';
 	import { matchingStore } from '$lib/stores/matching.svelte';
+	import { storePricesStore } from '$lib/stores/store-prices.svelte';
 	import type { GameCard } from '$lib/types';
 
 	let {
@@ -20,7 +21,11 @@
 	const COVER_WIDTH = 480;
 	const COVER_SIZES = '(min-width: 1536px) 20vw, (min-width: 1280px) 25vw, (min-width: 640px) 33vw, 50vw';
 
-	let formattedPrice = $derived(formatGamePrice(game.price));
+	let formattedPrice = $derived(
+		formatGamePrice(
+			storePricesStore.priceFor(game.platform === 'steam' ? game.appId : null, game.price)
+		)
+	);
 	let displayTags = $derived((game.tags.length > 0 ? game.tags : (game.coopModes ?? [])).slice(0, 2));
 </script>
 

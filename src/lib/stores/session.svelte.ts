@@ -1,6 +1,7 @@
 import { clearSteamReads, steamReader } from '$lib/steam-read-cache';
 import { goto } from '$app/navigation';
 import { sanitizePlayerSpecs } from '$lib/domain/specs';
+import type { StoreCountry } from '$lib/domain/store-country';
 import { browser } from '$app/environment';
 import { apiClient, type PendingGuestConnections } from '$lib/api-client';
 import { getAuthClient } from '$lib/auth-client';
@@ -26,6 +27,8 @@ class SessionStore {
 	hasGamePass = $state(false);
 	importedGames = $state<ImportedGame[]>([]);
 	playerSpecs = $state<PlayerSystemSpecs | null>(null);
+	/** The Steam store whose prices the signed-in player sees, or null when not chosen. */
+	storeCountry = $state<StoreCountry | null>(null);
 	localReady = $state(false);
 	hydrated = $state(false);
 	/** Whether the server answered who is signed in; false while it could not be reached. */
@@ -94,6 +97,7 @@ class SessionStore {
 			this.epicLastSyncedAt = me.accounts.epicLastSyncedAt ?? null;
 			this.epicNeedsResync = Boolean(me.accounts.epicNeedsResync);
 			if (me.user) this.steamId = me.accounts.steamId;
+			this.storeCountry = me.user ? me.storeCountry : null;
 			const specs = sanitizePlayerSpecs(me.playerSpecs);
 			if (specs) this.playerSpecs = specs;
 
@@ -172,6 +176,19 @@ class SessionStore {
 		}, 400);
 	}
 
+	/** Saves the store country; on failure it keeps the previous one and rejects. */
+	async setStoreCountry(country: StoreCountry | null): Promise<void> {
+		const previous = this.storeCountry;
+		this.storeCountry = country;
+		try {
+			const saved = await apiClient.setStoreCountry(country);
+			this.storeCountry = saved.storeCountry;
+		} catch (err) {
+			this.storeCountry = previous;
+			throw err;
+		}
+	}
+
 	async disconnectSteam(): Promise<void> {
 		const reader = steamReader(this.user?.id ?? null, this.steamId);
 		try {
@@ -204,6 +221,7 @@ class SessionStore {
 		this.hasGamePass = false;
 		this.importedGames = [];
 		this.playerSpecs = null;
+		this.storeCountry = null;
 		this.pendingGuest = null;
 		clearLocalState();
 		for (const cleanup of this.logoutCleanups) {

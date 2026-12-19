@@ -4,12 +4,25 @@
 	import Modal from '$lib/components/Modal.svelte';
 	import { libraryStore } from '$lib/stores/library.svelte';
 	import { matchingStore } from '$lib/stores/matching.svelte';
+	import { storePricesStore } from '$lib/stores/store-prices.svelte';
+	import { formatGamePrice } from '$lib/domain/matching';
+	import type { RecommendedGame } from '$lib/types';
 
 	let {
 		open = $bindable(false)
 	}: {
 		open: boolean;
 	} = $props();
+
+	/** The price label: from the player's Steam store once read, otherwise the catalog label. */
+	function priceLabel(game: RecommendedGame): string | null {
+		const catalog = game.price && game.price !== '—' ? game.price : null;
+		if (!game.steamAppId || catalog === 'Free' || catalog === 'Owned') return catalog;
+		const regional = storePricesStore.lookup(game.steamAppId);
+		if (regional.state === 'loading') return null;
+		if (regional.state === 'unavailable') return catalog;
+		return formatGamePrice(regional.price);
+	}
 </script>
 
 <Modal bind:open maxWidthClass="max-w-3xl">
@@ -51,7 +64,7 @@
 								sizes="(min-width: 640px) 360px, 100vw"
 								iconClass="h-7 w-7"
 								rating={game.rating}
-								price={game.price && game.price !== '—' ? game.price : null}
+								price={priceLabel(game)}
 								priceHighlight={game.price === 'Owned'}
 							/>
 						</div>

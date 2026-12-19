@@ -1,6 +1,8 @@
+import type { StoreCountry } from './domain/store-country';
 import type {
 	AuthUser,
 	GameCard,
+	GamePrice,
 	ParsedRequirements,
 	PlayerSystemSpecs,
 	RecommendedGame,
@@ -214,8 +216,22 @@ export const apiClient = {
 				epicNeedsResync?: boolean;
 			};
 			playerSpecs: PlayerSystemSpecs | null;
+			storeCountry: StoreCountry | null;
 			pendingGuest?: PendingGuestConnections;
 		}>('/api/me'),
+
+	setStoreCountry: (storeCountry: StoreCountry | null) =>
+		fetchJson<{ storeCountry: StoreCountry | null }>('/api/me/store-country', {
+			method: 'PUT',
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify({ storeCountry })
+		}),
+
+	/** An app absent from `prices` could not be read now; null means no price in that store. */
+	steamPrices: (country: StoreCountry, appIds: number[]) =>
+		fetchJson<{ country: StoreCountry; prices: Record<string, GamePrice | null> }>(
+			`/api/steam/prices?cc=${country}&appids=${appIds.join(',')}`
+		),
 
 	discardGuestConnections: () =>
 		fetchJson<{ discarded: boolean }>('/api/auth/discard-guest', { method: 'POST' }),

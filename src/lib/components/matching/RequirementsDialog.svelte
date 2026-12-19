@@ -17,6 +17,7 @@
 	import PlatformBadge from '$lib/components/PlatformBadge.svelte';
 	import SpecsFields from '$lib/components/matching/SpecsFields.svelte';
 	import { formatGamePrice, gameMatchKey } from '$lib/domain/matching';
+	import { storePricesStore } from '$lib/stores/store-prices.svelte';
 	import {
 		evaluateParticipantCompatibility,
 		inferCpuTier,
@@ -80,7 +81,13 @@
 	let isLoadingRequirements = $derived(
 		Boolean(game && requirementsStore.loadingRequirementsFor === game.storeGameId)
 	);
-	let formattedPrice = $derived(game ? formatGamePrice(game.price) : null);
+	let formattedPrice = $derived(
+		game
+			? formatGamePrice(
+					storePricesStore.priceFor(game.platform === 'steam' ? game.appId : null, game.price)
+				)
+			: null
+	);
 	let dlcCount = $derived(game?.dlcs?.length ?? 0);
 
 	let participants = $derived.by<RequirementsParticipant[]>(() => [
