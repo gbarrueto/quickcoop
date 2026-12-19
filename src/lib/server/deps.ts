@@ -3,13 +3,11 @@ import { drizzle, type LibSQLDatabase } from 'drizzle-orm/libsql';
 import { runMigrations } from './db/migrate';
 import * as schema from './db/schema';
 
-export type Db = LibSQLDatabase<typeof schema>;
-
 /** Everything the server reaches outside its own code: the database and the network. */
 export type ServerDeps = {
 	/** Raw libSQL client, for batches and SQL that Drizzle doesn't cover. */
 	client: Client;
-	db: Db;
+	db: LibSQLDatabase<typeof schema>;
 	/** HTTP client for store APIs and metadata sources. */
 	fetch: typeof fetch;
 	/** Resolves once the schema is ready: applies pending migrations to a local database. */

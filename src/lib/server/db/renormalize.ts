@@ -1,4 +1,5 @@
 import type { Client } from '@libsql/client';
+import { chunk } from './chunk';
 
 type RenormalizeReport = {
 	updated: number;
@@ -23,9 +24,9 @@ export async function renormalizeGameNames(
 		}))
 		.filter((row) => row.next !== row.current);
 
-	for (let i = 0; i < changes.length; i += 200) {
+	for (const batch of chunk(changes)) {
 		await client.batch(
-			changes.slice(i, i + 200).map((row) => ({
+			batch.map((row) => ({
 				sql: 'UPDATE games SET normalized_name = ? WHERE id = ?',
 				args: [row.next, row.id]
 			})),

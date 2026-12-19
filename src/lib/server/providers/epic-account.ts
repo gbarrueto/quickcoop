@@ -1,5 +1,6 @@
 import type { ServerDeps } from '../deps';
 import { getCachedListings, type CachedListing } from '../db/catalog';
+import { chunk } from '../db/chunk';
 import { EPIC_USER_AGENT, FETCH_TIMEOUT_MS } from './epic-auth';
 import { fetchJson, mapWithConcurrency } from './utils';
 import type { EpicFriend } from '../db/external-accounts';
@@ -71,14 +72,9 @@ export async function fetchEpicFriends(
 	if (ids.length === 0) return [];
 
 	const displayNames = new Map<string, string>();
-	const chunks: string[][] = [];
-	for (let i = 0; i < ids.length; i += 100) {
-		chunks.push(ids.slice(i, i + 100));
-	}
-
-	const accountChunks = await mapWithConcurrency(chunks, 3, async (chunk) => {
+	const accountChunks = await mapWithConcurrency(chunk(ids, 100), 3, async (batch) => {
 		const params = new URLSearchParams();
-		for (const id of chunk) params.append('accountId', id);
+		for (const id of batch) params.append('accountId', id);
 		return (
 			(await epicGet<Array<{ id?: string; displayName?: string }>>(
 				deps,
@@ -163,17 +159,12 @@ export async function fetchEpicCatalogBulkForSync(
 		return { cachedMap, bulkItems, failedBulkIds };
 	}
 
-	const chunks: string[][] = [];
-	for (let i = 0; i < idsToResolve.length; i += 50) {
-		chunks.push(idsToResolve.slice(i, i + 50));
-	}
-
-	await mapWithConcurrency(chunks, 3, async (chunk) => {
+	await mapWithConcurrency(chunk(idsToResolve, 50), 3, async (batch) => {
 		const params = new URLSearchParams({
 			includeDLCDetails: 'true',
 			includeMainGameDetails: 'true'
 		});
-		for (const id of chunk) params.append('id', id);
+		for (const id of batch) params.append('id', id);
 
 		const data = await epicGet<Record<string, EpicCatalogBulkItem> | EpicCatalogBulkItem[]>(
 			deps,
@@ -181,7 +172,7 @@ export async function fetchEpicCatalogBulkForSync(
 			`${EPIC_CATALOG_BULK_URL}?${params}`
 		);
 		if (!data) {
-			for (const id of chunk) failedBulkIds.add(id);
+			for (const id of batch) failedBulkIds.add(id);
 			return;
 		}
 

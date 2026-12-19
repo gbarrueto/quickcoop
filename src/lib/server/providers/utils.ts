@@ -85,6 +85,11 @@ export function listingToGameCard(
 	}
 ): GameCard {
 	const dlcs = options.dlcs ?? [];
+	let requirements: ParsedRequirements | null = null;
+	if (source.requirements && hasRequirementDetails(source.requirements)) {
+		const { rawText: _rawText, ...summary } = source.requirements;
+		requirements = Object.keys(summary).length > 0 ? summary : null;
+	}
 	return {
 		appId: options.appId,
 		storeGameId: source.storeGameId,
@@ -96,7 +101,7 @@ export function listingToGameCard(
 		rating: source.rating ?? null,
 		description: source.description,
 		price: source.price,
-		requirements: hasRequirementDetails(source.requirements) ? source.requirements : null,
+		requirements,
 		...(dlcs.length > 0 ? { dlcs } : {})
 	};
 }

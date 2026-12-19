@@ -1,123 +1,68 @@
-import type { SteamCurrency } from './domain/currency';
+import {
+	hc,
+	type ClientResponse,
+	type InferRequestType,
+	type InferResponseType
+} from 'hono/client';
 import * as m from '$lib/paraglide/messages.js';
+import type { SteamCurrency } from './domain/currency';
 import { translateApiError, type ErrorParams } from './api-errors';
-import type {
-	AuthUser,
-	GameCard,
-	GamePrice,
-	ParsedRequirements,
-	PlayerSystemSpecs,
-	RecommendedGame,
-	TrendingGame
-} from './types';
+import type { AppType } from './server/api';
+import type { GameCard, PlayerSystemSpecs } from './types';
 
-export type PendingGuestConnections = {
-	steamId: string | null;
-	epic: { accountId: string; displayName: string | null } | null;
-};
+const rpc = hc<AppType>('/');
 
 export type LibraryLoadProgress = {
 	newGames: number;
 	batchSize: number;
 };
 
-export type SteamProfile = {
-	steamId: string;
-	name: string;
-	avatar: string | null;
-	isPrivate: boolean;
-};
+export type PendingGuestConnections = InferResponseType<
+	typeof rpc.api.me.$get,
+	200
+>['pendingGuest'];
 
-export type SharedFamilyApp = { appId: number; ownerSteamIds: string[]; shareable: boolean };
+export type SteamProfile = NonNullable<
+	InferResponseType<typeof rpc.api.steam.family.resolve.$get, 200>['profile']
+>;
 
-/** The player's last read of their own Steam account, without the lists. */
-export type SteamAccessSummary = {
-	steamId: string;
-	gameCount: number;
-	/** Null when no read included the friend list. */
-	friendCount: number | null;
-	syncedAt: number;
-};
+export type SteamFamilyResponse = InferResponseType<
+	typeof rpc.api.steam.family.$put,
+	200
+>['family'];
 
-/** Access to the own Steam account: the `steamLoginSecure` value, or a Web API key. */
-export type SteamAccessCredential = { sessionKey: string } | { apiKey: string };
+export type SharedFamilyApp = NonNullable<SteamFamilyResponse['apps']>[number];
 
-export type SteamAccessReadResponse = {
-	/** The Steam account read; linked to the player by this read when `linked`. */
-	steamId: string;
-	linked: boolean;
-	access: SteamAccessSummary;
-	/** Whether this read could include the Steam family, and whether there is one. */
-	familyRead: 'found' | 'none' | 'unavailable';
-	family: SteamFamilyResponse | null;
-	/**
-	 * Games of friends Steam showed to this access; the server does not keep them. Null when this
-	 * read could not include the friend list.
-	 */
-	friendLibraries: FriendLibraryRead[] | null;
-};
+export type SteamAccessCredential = InferRequestType<typeof rpc.api.steam.access.$post>['json'];
 
-/** One friend's games as Steam showed them to the player's access. */
-export type FriendLibraryRead = {
-	steamId: string;
-	games: Array<{ appId: number; name: string; playtimeMinutes: number }>;
-};
+export type SteamAccessReadResponse = InferResponseType<typeof rpc.api.steam.access.$post, 200>;
 
-/** A Steam friend as the friend list shows them. */
-export type SteamFriendListEntry = {
-	steamId: string;
-	name: string;
-	avatar: string | null;
-	isPrivate: boolean;
-	qcoopUserId: string | null;
-	qcoopUsername: string | null;
-};
+export type SteamAccessSummary = SteamAccessReadResponse['access'];
 
-/** A read with the player's own Steam access when they have no QuickCoop account. */
-export type BrowserSteamReadResponse = {
-	steamId: string;
-	games: GameCard[];
-	/** Null when the access could not read the friend list. */
-	friends: SteamFriendListEntry[] | null;
-	friendLibraries: FriendLibraryRead[] | null;
-};
+export type FriendLibraryRead = NonNullable<SteamAccessReadResponse['friendLibraries']>[number];
 
-/** A game the player hid from every library of theirs. */
-export type HiddenGame = { matchKey: string; name: string; hiddenAt: number };
+export type BrowserSteamReadResponse = InferResponseType<
+	typeof rpc.api.steam.access.browser.$post,
+	200
+>;
 
-/** Which of the player's games count: adult games, and the games they hid. */
-export type GameVisibilityResponse = { showAdultGames: boolean; hiddenGames: HiddenGame[] };
+export type SteamFriendListEntry = NonNullable<BrowserSteamReadResponse['friends']>[number];
 
-export type SteamFamilyResponse = {
-	source: 'manual' | 'steam_sync';
-	enabled: boolean;
-	/** Steam's name for the family, when read from Steam. */
-	name: string | null;
-	/** When the family was last read from Steam (epoch ms). */
-	syncedAt: number | null;
-	members: SteamProfile[];
-	/** The shared library, when read from Steam. */
-	apps?: SharedFamilyApp[];
-	/** Games the family can lend the player, when read from Steam. */
-	games?: GameCard[];
-};
+export type GameVisibilityResponse = InferResponseType<
+	(typeof rpc.api.me)['game-visibility']['$get'],
+	200
+>;
 
-/** An extra store account of the player that only adds games to their library. */
-export type SecondAccount = {
-	id: string;
-	store: 'steam' | 'epic';
-	accountId: string;
-	displayName: string | null;
-	/** When its games were last read (epoch ms). */
-	lastSyncedAt: number;
-	/** Games kept for an Epic account. */
-	gamesCount: number | null;
-};
+export type HiddenGame = GameVisibilityResponse['hiddenGames'][number];
 
-/** A friend's second-account games by store, as much as matching needs. */
-export type SecondAccountLibraries = Record<
-	'steam' | 'epic',
-	Array<{ appId: number; name: string }>
+export type SecondAccount = InferResponseType<
+	(typeof rpc.api)['secondary-accounts']['$get'],
+	200
+>['accounts'][number];
+
+export type SecondAccountLibraries = InferResponseType<
+	(typeof rpc.api)['secondary-accounts']['of'][':userId']['$get'],
+	200
 >;
 
 export class ApiError extends Error {
@@ -134,22 +79,26 @@ export class ApiError extends Error {
 
 type ErrorPayload = { error?: string; code?: string; params?: ErrorParams };
 
-async function fetchJson<T>(url: string, init?: RequestInit): Promise<T> {
-	const res = await fetch(url, init);
-	const data = await res.json().catch(() => ({}));
+function toApiError(status: number, body: ErrorPayload): ApiError {
+	return new ApiError(
+		translateApiError(body.code, body.error || m.api_err_request_failed({ status }), body.params),
+		status,
+		body.code
+	);
+}
+
+type OkJson<T> =
+	T extends ClientResponse<infer O, infer S, 'json'> ? (200 extends S ? O : never) : never;
+
+async function unwrap<TRes extends ClientResponse<unknown>>(
+	resPromise: Promise<TRes>
+): Promise<OkJson<TRes>> {
+	const res = await resPromise;
 	if (!res.ok) {
-		const body = data as ErrorPayload;
-		throw new ApiError(
-			translateApiError(
-				body.code,
-				body.error || m.api_err_request_failed({ status: res.status }),
-				body.params
-			),
-			res.status,
-			body.code
-		);
+		const body = (await res.json().catch(() => ({}))) as ErrorPayload;
+		throw toApiError(res.status, body);
 	}
-	return data as T;
+	return (await res.json()) as OkJson<TRes>;
 }
 
 async function fetchJsonOrNdjson<T>(
@@ -158,16 +107,8 @@ async function fetchJsonOrNdjson<T>(
 ): Promise<T> {
 	const res = await fetch(url);
 	if (!res.ok) {
-		const data = (await res.json().catch(() => ({}))) as ErrorPayload;
-		throw new ApiError(
-			translateApiError(
-				data.code,
-				data.error || m.api_err_request_failed({ status: res.status }),
-				data.params
-			),
-			res.status,
-			data.code
-		);
+		const body = (await res.json().catch(() => ({}))) as ErrorPayload;
+		throw toApiError(res.status, body);
 	}
 
 	const contentType = res.headers.get('content-type') ?? '';
@@ -187,7 +128,7 @@ async function fetchJsonOrNdjson<T>(
 		const event = JSON.parse(line) as
 			| { type: 'progress'; newGames: number; batchSize: number }
 			| { type: 'done'; data: T }
-			| { type: 'error'; status?: number; error?: string; code?: string; params?: ErrorParams };
+			| ({ type: 'error'; status?: number } & ErrorPayload);
 
 		if (event.type === 'progress') {
 			onProgress?.({ newGames: event.newGames, batchSize: event.batchSize });
@@ -195,16 +136,7 @@ async function fetchJsonOrNdjson<T>(
 			result = event.data;
 			hasResult = true;
 		} else if (event.type === 'error') {
-			const status = event.status ?? 502;
-			throw new ApiError(
-				translateApiError(
-					event.code,
-					event.error || m.api_err_request_failed({ status }),
-					event.params
-				),
-				status,
-				event.code
-			);
+			throw toApiError(event.status ?? 502, event);
 		}
 	};
 
@@ -222,62 +154,42 @@ async function fetchJsonOrNdjson<T>(
 	}
 
 	buffer += decoder.decode();
-	if (buffer.trim()) {
-		processLine(buffer);
-	}
+	if (buffer.trim()) processLine(buffer);
 
-	if (!hasResult) {
-		throw new ApiError(m.api_err_incomplete_stream(), 502);
-	}
+	if (!hasResult) throw new ApiError(m.api_err_incomplete_stream(), 502);
 	return result as T;
 }
 
+const api = rpc.api;
+
 export const apiClient = {
-	getMe: () =>
-		fetchJson<{
-			user: AuthUser | null;
-			accounts: { steamId: string | null; epicAccountId: string | null } & {
-				epicDisplayName?: string | null;
-				epicLastSyncedAt?: number | null;
-				epicNeedsResync?: boolean;
-			};
-			playerSpecs: PlayerSystemSpecs | null;
-			preferredCurrency: SteamCurrency | null;
-			pendingGuest?: PendingGuestConnections;
-		}>('/api/me'),
+	getMe: () => unwrap(api.me.$get()),
 
 	setPreferredCurrency: (preferredCurrency: SteamCurrency | null) =>
-		fetchJson<{ preferredCurrency: SteamCurrency | null }>('/api/me/preferred-currency', {
-			method: 'PUT',
-			headers: { 'Content-Type': 'application/json' },
-			body: JSON.stringify({ preferredCurrency })
-		}),
+		unwrap(api.me['preferred-currency'].$put({ json: { preferredCurrency } })),
 
 	/** An app absent from `prices` could not be read now; null means no price in that store. */
 	steamPrices: (currency: SteamCurrency, appIds: number[]) =>
-		fetchJson<{ currency: SteamCurrency; prices: Record<string, GamePrice | null> }>(
-			`/api/steam/prices?currency=${currency}&appids=${appIds.join(',')}`
-		),
+		unwrap(api.steam.prices.$get({ query: { currency, appids: appIds.join(',') } })),
 
-	discardGuestConnections: () =>
-		fetchJson<{ discarded: boolean }>('/api/auth/discard-guest', { method: 'POST' }),
+	discardGuestConnections: () => unwrap(api.auth['discard-guest'].$post()),
 
 	saveSpecs: (specs: PlayerSystemSpecs) =>
-		fetchJson<{ saved: boolean }>('/api/me/specs', {
-			method: 'PATCH',
-			headers: { 'Content-Type': 'application/json' },
-			body: JSON.stringify(specs)
-		}),
+		unwrap(
+			api.me.specs.$patch(
+				{},
+				{
+					init: {
+						headers: { 'Content-Type': 'application/json' },
+						body: JSON.stringify(specs)
+					}
+				}
+			)
+		),
 
-	steamLink: (steamId: string) =>
-		fetchJson<{ linked: boolean; steamId?: string }>('/api/steam/link', {
-			method: 'POST',
-			headers: { 'Content-Type': 'application/json' },
-			body: JSON.stringify({ steamId })
-		}),
+	steamLink: (steamId: string) => unwrap(api.steam.link.$post({ json: { steamId } })),
 
-	steamDisconnect: () =>
-		fetchJson<{ success: boolean }>('/api/steam/disconnect', { method: 'POST' }),
+	steamDisconnect: () => unwrap(api.steam.disconnect.$post()),
 
 	steamLibrary: (
 		steamId: string,
@@ -295,108 +207,51 @@ export const apiClient = {
 		);
 	},
 
-	steamFriends: (steamId: string) =>
-		fetchJson<{ friends: SteamFriendListEntry[]; isPrivate: boolean }>(
-			`/api/steam/friends?steamId=${encodeURIComponent(steamId)}`
-		),
+	steamFriends: (steamId: string) => unwrap(api.steam.friends.$get({ query: { steamId } })),
 
-	steamRequirements: (appId: number, searchName?: string) => {
-		const params = new URLSearchParams({ appId: String(appId) });
-		if (searchName) params.set('searchName', searchName);
-		return fetchJson<{ appId: number; requirements: ParsedRequirements }>(
-			`/api/steam/requirements?${params}`
-		);
-	},
+	steamRequirements: (appId: number, searchName?: string) =>
+		unwrap(
+			api.steam.requirements.$get({
+				query: { appId: String(appId), ...(searchName ? { searchName } : {}) }
+			})
+		),
 
 	steamSearch: (term: string, limit = 6) =>
-		fetchJson<{
-			results: Array<{ appId: number; name: string; imageUrl: string; tags: string[] }>;
-		}>(`/api/steam/search?term=${encodeURIComponent(term)}&limit=${limit}`),
+		unwrap(api.steam.search.$get({ query: { term, limit: String(limit) } })),
 
 	epicSync: (authorizationCode: string) =>
-		fetchJson<{
-			success: boolean;
-			accountId: string;
-			displayName: string | null;
-			gamesCount: number;
-			friendsCount: number;
-			friendsSynced: boolean;
-			lastSyncedAt: number;
-		}>('/api/epic/sync', {
-			method: 'POST',
-			headers: { 'Content-Type': 'application/json' },
-			body: JSON.stringify({ authorizationCode })
-		}),
+		unwrap(api.epic.sync.$post({ json: { authorizationCode } })),
 
-	epicMigrateSession: () =>
-		fetchJson<{ migrated: boolean; accountId?: string; lastSyncedAt?: number }>(
-			'/api/epic/auth/migrate',
-			{
-				method: 'POST'
-			}
-		),
+	epicMigrateSession: () => unwrap(api.epic.auth.migrate.$post()),
 
-	epicDisconnect: () =>
-		fetchJson<{ success: boolean }>('/api/epic/auth/disconnect', { method: 'POST' }),
+	epicDisconnect: () => unwrap(api.epic.auth.disconnect.$post()),
 
-	epicLibrary: (opts?: { onProgress?: (progress: LibraryLoadProgress) => void }) => {
-		const url = opts?.onProgress ? '/api/epic/library?stream=1' : '/api/epic/library';
-		return fetchJsonOrNdjson<{
+	epicLibrary: (opts?: { onProgress?: (progress: LibraryLoadProgress) => void }) =>
+		fetchJsonOrNdjson<{
 			accountId: string | null;
 			synced: boolean;
 			lastSyncedAt: number | null;
 			gamesCount: number;
 			games: GameCard[];
-		}>(url, opts?.onProgress);
-	},
+		}>(opts?.onProgress ? '/api/epic/library?stream=1' : '/api/epic/library', opts?.onProgress),
 
-	epicFriends: () =>
-		fetchJson<{
-			accountId: string | null;
-			synced: boolean;
-			friendsSynced: boolean;
-			lastSyncedAt: number | null;
-			friends: Array<{
-				accountId: string;
-				displayName: string;
-				qcoopUserId: string | null;
-				qcoopUsername: string | null;
-			}>;
-		}>('/api/epic/friends'),
+	epicFriends: () => unwrap(api.epic.friends.$get()),
 
-	steamFamily: () => fetchJson<{ family: SteamFamilyResponse | null }>('/api/steam/family'),
+	steamFamily: () => unwrap(api.steam.family.$get()),
 
 	saveSteamFamily: (memberSteamIds: string[]) =>
-		fetchJson<{ family: SteamFamilyResponse }>('/api/steam/family', {
-			method: 'PUT',
-			headers: { 'Content-Type': 'application/json' },
-			body: JSON.stringify({ memberSteamIds })
-		}),
+		unwrap(api.steam.family.$put({ json: { memberSteamIds } })),
 
 	setSteamFamilyEnabled: (enabled: boolean) =>
-		fetchJson<{ enabled: boolean }>('/api/steam/family', {
-			method: 'PATCH',
-			headers: { 'Content-Type': 'application/json' },
-			body: JSON.stringify({ enabled })
-		}),
+		unwrap(api.steam.family.$patch({ json: { enabled } })),
 
-	deleteSteamFamily: () =>
-		fetchJson<{ success: boolean }>('/api/steam/family', { method: 'DELETE' }),
+	deleteSteamFamily: () => unwrap(api.steam.family.$delete()),
 
-	steamAccess: () =>
-		fetchJson<{
-			access: SteamAccessSummary | null;
-			/** The linked Steam account's current name and avatar; null when Steam does not answer. */
-			profile: { name: string; avatar: string | null } | null;
-		}>('/api/steam/access'),
+	steamAccess: () => unwrap(api.steam.access.$get()),
 
 	/** Reads the own Steam account with access the player pastes; it is used for this request only. */
 	readSteamAccess: (credential: SteamAccessCredential) =>
-		fetchJson<SteamAccessReadResponse>('/api/steam/access', {
-			method: 'POST',
-			headers: { 'Content-Type': 'application/json' },
-			body: JSON.stringify(credential)
-		}),
+		unwrap(api.steam.access.$post({ json: credential })),
 
 	/**
 	 * Reads the Steam account this browser signed in to with access the player pastes, for a player
@@ -404,49 +259,27 @@ export const apiClient = {
 	 * only.
 	 */
 	readSteamAccessInBrowser: (credential: SteamAccessCredential) =>
-		fetchJson<BrowserSteamReadResponse>('/api/steam/access/browser', {
-			method: 'POST',
-			headers: { 'Content-Type': 'application/json' },
-			body: JSON.stringify(credential)
-		}),
+		unwrap(api.steam.access.browser.$post({ json: credential })),
 
-	deleteSteamAccess: () =>
-		fetchJson<{ success: boolean }>('/api/steam/access', { method: 'DELETE' }),
+	deleteSteamAccess: () => unwrap(api.steam.access.$delete()),
 
-	gameVisibility: () => fetchJson<GameVisibilityResponse>('/api/me/game-visibility'),
+	gameVisibility: () => unwrap(api.me['game-visibility'].$get()),
 
 	setShowAdultGames: (showAdultGames: boolean) =>
-		fetchJson<GameVisibilityResponse>('/api/me/game-visibility', {
-			method: 'PATCH',
-			headers: { 'Content-Type': 'application/json' },
-			body: JSON.stringify({ showAdultGames })
-		}),
+		unwrap(api.me['game-visibility'].$patch({ json: { showAdultGames } })),
 
-	hideGame: (name: string) =>
-		fetchJson<GameVisibilityResponse>('/api/me/hidden-games', {
-			method: 'POST',
-			headers: { 'Content-Type': 'application/json' },
-			body: JSON.stringify({ name })
-		}),
+	hideGame: (name: string) => unwrap(api.me['hidden-games'].$post({ json: { name } })),
 
 	showHiddenGame: (matchKey: string) =>
-		fetchJson<GameVisibilityResponse>(`/api/me/hidden-games/${encodeURIComponent(matchKey)}`, {
-			method: 'DELETE'
-		}),
+		unwrap(api.me['hidden-games'][':matchKey'].$delete({ param: { matchKey } })),
 
-	secondAccounts: () => fetchJson<{ accounts: SecondAccount[] }>('/api/secondary-accounts'),
+	secondAccounts: () => unwrap(api['secondary-accounts'].$get()),
 
 	removeSecondAccount: (id: string) =>
-		fetchJson<{ removed: boolean }>(`/api/secondary-accounts/${encodeURIComponent(id)}`, {
-			method: 'DELETE'
-		}),
+		unwrap(api['secondary-accounts'][':id'].$delete({ param: { id } })),
 
 	addEpicSecondAccount: (authorizationCode: string) =>
-		fetchJson<{ account: SecondAccount; gamesCount: number }>('/api/secondary-accounts/epic', {
-			method: 'POST',
-			headers: { 'Content-Type': 'application/json' },
-			body: JSON.stringify({ authorizationCode })
-		}),
+		unwrap(api['secondary-accounts'].epic.$post({ json: { authorizationCode } })),
 
 	secondEpicLibrary: (
 		id: string,
@@ -458,32 +291,21 @@ export const apiClient = {
 		),
 
 	friendSecondAccounts: (userId: string) =>
-		fetchJson<SecondAccountLibraries>(`/api/secondary-accounts/of/${encodeURIComponent(userId)}`),
+		unwrap(api['secondary-accounts'].of[':userId'].$get({ param: { userId } })),
 
 	resolveSteamAccount: (query: string) =>
-		fetchJson<{ profile: SteamProfile | null }>(
-			`/api/steam/family/resolve?q=${encodeURIComponent(query)}`
-		),
+		unwrap(api.steam.family.resolve.$get({ query: { q: query } })),
 
 	friendSteamFamily: (userId: string) =>
-		fetchJson<{ memberSteamIds: string[] | null; apps?: SharedFamilyApp[] }>(
-			`/api/steam/family/of/${encodeURIComponent(userId)}`
-		),
+		unwrap(api.steam.family.of[':userId'].$get({ param: { userId } })),
 
 	epicFriendLibrary: (userId: string) =>
-		fetchJson<{ userId: string; games: Array<{ appId: number; name: string }> }>(
-			`/api/epic/friend-library/${encodeURIComponent(userId)}`
-		),
+		unwrap(api.epic['friend-library'][':userId'].$get({ param: { userId } })),
 
-	gamePassCatalog: () => fetchJson<{ games: GameCard[] }>('/api/gamepass'),
+	gamePassCatalog: () => unwrap(api.gamepass.$get()),
 
-	trendingGames: () =>
-		fetchJson<{ source: string; updatedAt: string; games: TrendingGame[]; cached: boolean }>(
-			'/api/trending'
-		),
+	trendingGames: () => unwrap(api.trending.$get()),
 
 	catalogRecommendations: (tags: string[]) =>
-		fetchJson<{ candidates: RecommendedGame[] }>(
-			`/api/catalog/recommendations?tags=${encodeURIComponent(tags.join(','))}`
-		)
+		unwrap(api.catalog.recommendations.$get({ query: { tags: tags.join(',') } }))
 };

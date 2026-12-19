@@ -1,6 +1,7 @@
 import type { ServerDeps } from '../deps';
 import { hashIdFromString } from '$lib/domain/matching';
 import type { GameCard } from '$lib/types';
+import { chunk } from '../db/chunk';
 import { getOrFetchCached } from '../db/kv-cache';
 import { fetchJson, mapWithConcurrency, normalizeTagsAndCoop } from './utils';
 
@@ -122,13 +123,8 @@ export async function fetchGamePassCatalog(deps: ServerDeps): Promise<GameCard[]
 			const uniqueIds = [...new Set([...pcIds, ...consoleIds])];
 			if (uniqueIds.length === 0) return [];
 
-			const chunks: string[][] = [];
-			for (let i = 0; i < uniqueIds.length; i += 20) {
-				chunks.push(uniqueIds.slice(i, i + 20));
-			}
-
-			const chunkProducts = await mapWithConcurrency(chunks, 5, async (chunk) => {
-				const url = `${DISPLAY_CATALOG_URL}?bigIds=${encodeURIComponent(chunk.join(','))}&market=US&languages=en-us&MS-CV=DGU1mcuYo0WMMp+F.1`;
+			const chunkProducts = await mapWithConcurrency(chunk(uniqueIds, 20), 5, async (batch) => {
+				const url = `${DISPLAY_CATALOG_URL}?bigIds=${encodeURIComponent(batch.join(','))}&market=US&languages=en-us&MS-CV=DGU1mcuYo0WMMp+F.1`;
 				const data = await fetchJson<{ Products?: DisplayCatalogProduct[] }>(deps, url, {
 					timeoutMs: FETCH_TIMEOUT_MS
 				});

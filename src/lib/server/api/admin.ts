@@ -1,14 +1,10 @@
 import { Hono } from 'hono';
 import { z } from 'zod';
-import { STORE_IDS, isStoreId, type StoreId } from '$lib/platforms';
-import {
-	getCatalogCurationReport,
-	patchListingCuration,
-	type CurationMissingFilter
-} from '../db/catalog';
+import { STORE_IDS, type StoreId } from '$lib/platforms';
+import { getCatalogCurationReport, patchListingCuration } from '../db/catalog';
 import { enrichGameMetadata, mergeEnrichedMetadata } from '../providers/enrichment';
 import { mapWithConcurrency } from '../providers/utils';
-import { safeEqualStrings, type ApiEnv } from './shared';
+import { safeEqualStrings, zodJson, zodQuery, type ApiEnv } from './shared';
 
 const curateItemSchema = z.object({
 	provider: z.enum(STORE_IDS as [StoreId, ...StoreId[]]),
@@ -37,87 +33,84 @@ const curatePayloadSchema = z.object({
 	items: z.array(curateItemSchema).min(1).max(200)
 });
 
-const VALID_CURATE_MISSING = new Set<CurationMissingFilter>([
-	'price',
-	'rating',
-	'tags',
-	'image',
-	'description',
-	'any'
-]);
-
-export const admin = new Hono<ApiEnv>();
-
-admin.use('/curate', async (c, next) => {
-	const expectedSecret = process.env.CURATION_SECRET?.trim();
-	const providedSecret = c.req.header('x-curation-secret') ?? '';
-	if (!expectedSecret || !safeEqualStrings(providedSecret, expectedSecret)) {
-		return c.json({ error: 'Unauthorized' }, 401);
-	}
-	await next();
+const curateQuerySchema = z.object({
+	provider: z.enum(['all', ...(STORE_IDS as [StoreId, ...StoreId[]])]).catch('epic'),
+	missing: z.enum(['price', 'rating', 'tags', 'image', 'description', 'any']).catch('price'),
+	limit: z.coerce
+		.number()
+		.finite()
+		.catch(200)
+		.transform((n) => Math.min(500, Math.max(1, n)))
 });
 
-admin.get('/curate', async (c) => {
-	const deps = c.var.deps;
-	const rawProvider = c.req.query('provider')?.trim() || 'epic';
-	const provider = rawProvider === 'all' || isStoreId(rawProvider) ? rawProvider : 'epic';
-	const rawMissing = c.req.query('missing')?.trim() || 'price';
-	const missing: CurationMissingFilter = VALID_CURATE_MISSING.has(
-		rawMissing as CurationMissingFilter
-	)
-		? (rawMissing as CurationMissingFilter)
-		: 'price';
-	const rawLimit = Number(c.req.query('limit') ?? 200);
-	const limit = Math.min(500, Math.max(1, Number.isFinite(rawLimit) ? rawLimit : 200));
-
-	const { summary, listings } = await getCatalogCurationReport(deps, { provider, missing, limit });
-
-	return c.json({ provider, missing, count: listings.length, summary, listings });
-});
-
-admin.post('/curate', async (c) => {
-	const deps = c.var.deps;
-	const parsed = curatePayloadSchema.safeParse(await c.req.json().catch(() => null));
-	if (!parsed.success) {
-		return c.json({ error: 'Invalid curation payload', issues: parsed.error.issues }, 400);
-	}
-
-	const prepared = await mapWithConcurrency(parsed.data.items, 4, async (item) => {
-		const metadata = {
-			tags: item.tags,
-			coopModes: item.coopModes,
-			rating: item.rating,
-			maxPlayers: item.maxPlayers,
-			price: item.price
-		};
-
-		const enriched =
-			item.enrichFromAdapters &&
-			item.title &&
-			(item.provider === 'steam' || item.provider === 'epic')
-				? await enrichGameMetadata(deps, item.title, item.provider)
-				: null;
-		if (enriched) {
-			mergeEnrichedMetadata(Object.assign(metadata, { tags: metadata.tags ?? [] }), enriched);
+export const admin = new Hono<ApiEnv>()
+	.use('/curate', async (c, next) => {
+		const expectedSecret = process.env.CURATION_SECRET?.trim();
+		const providedSecret = c.req.header('x-curation-secret') ?? '';
+		if (!expectedSecret || !safeEqualStrings(providedSecret, expectedSecret)) {
+			return c.json({ error: 'Unauthorized' }, 401);
 		}
+		await next();
+	})
+	.get('/curate', zodQuery(curateQuerySchema, { error: 'Invalid query' }), async (c) => {
+		const { provider, missing, limit } = c.req.valid('query');
+		const { summary, listings } = await getCatalogCurationReport(c.var.deps, {
+			provider,
+			missing,
+			limit
+		});
+		return c.json({ provider, missing, count: listings.length, summary, listings });
+	})
+	.post(
+		'/curate',
+		zodJson(curatePayloadSchema, (issues) => ({ error: 'Invalid curation payload', issues })),
+		async (c) => {
+			const deps = c.var.deps;
+			const { items } = c.req.valid('json');
 
-		return {
-			provider: item.provider,
-			storeGameId: item.storeGameId,
-			description: item.description,
-			images: item.images,
-			...metadata
-		};
-	});
+			const prepared = await mapWithConcurrency(items, 4, async (item) => {
+				const metadata = {
+					tags: item.tags,
+					coopModes: item.coopModes,
+					rating: item.rating,
+					maxPlayers: item.maxPlayers,
+					price: item.price
+				};
 
-	let updated = 0;
-	let notFound = 0;
+				const enriched =
+					item.enrichFromAdapters &&
+					item.title &&
+					(item.provider === 'steam' || item.provider === 'epic')
+						? await enrichGameMetadata(deps, item.title, item.provider)
+						: null;
+				if (enriched) {
+					const merged = { ...metadata, tags: metadata.tags ?? [] };
+					mergeEnrichedMetadata(merged, enriched);
+					return {
+						provider: item.provider,
+						storeGameId: item.storeGameId,
+						description: item.description,
+						images: item.images,
+						...merged
+					};
+				}
 
-	for (const patch of prepared) {
-		const ok = await patchListingCuration(deps, patch);
-		if (ok) updated += 1;
-		else notFound += 1;
-	}
+				return {
+					provider: item.provider,
+					storeGameId: item.storeGameId,
+					description: item.description,
+					images: item.images,
+					...metadata
+				};
+			});
 
-	return c.json({ updated, notFound });
-});
+			let updated = 0;
+			let notFound = 0;
+			for (const patch of prepared) {
+				if (await patchListingCuration(deps, patch)) updated += 1;
+				else notFound += 1;
+			}
+
+			return c.json({ updated, notFound });
+		}
+	);

@@ -11,6 +11,7 @@ import {
 	type CachedListing,
 	type UpsertListingInput
 } from '../db/catalog';
+import { chunk } from '../db/chunk';
 import { getCacheMany, getOrFetchCached, setCacheMany } from '../db/kv-cache';
 import { STEAM_CURRENCY_COUNTRIES, type SteamCurrency } from '$lib/domain/currency';
 import { enrichListingsBatch } from './enrichment';
@@ -207,17 +208,11 @@ async function fetchPlayerSummaries(
 	steamIds: string[]
 ): Promise<SteamPlayerSummary[]> {
 	if (steamIds.length === 0) return [];
-	const chunks: string[][] = [];
-
-	for (let i = 0; i < steamIds.length; i += 100) {
-		chunks.push(steamIds.slice(i, i + 100));
-	}
-
-	const chunkResults = await mapWithConcurrency(chunks, 3, async (chunk) => {
+	const chunkResults = await mapWithConcurrency(chunk(steamIds, 100), 3, async (batch) => {
 		const data = await callSteamApi<{ response?: { players?: SteamPlayerSummary[] } }>(
 			deps,
 			'ISteamUser/GetPlayerSummaries/v2',
-			{ steamids: chunk.join(',') },
+			{ steamids: batch.join(',') },
 			{ auth: 'server', optional: true }
 		);
 		return Array.isArray(data?.response?.players) ? data.response.players : [];
@@ -549,12 +544,8 @@ export async function fetchSteamRegionalPrices(
 		else missing.push(id);
 	}
 
-	for (let start = 0; start < missing.length; start += STEAM_PRICE_BATCH) {
-		const batch = await fetchRegionalPriceBatch(
-			deps,
-			currency,
-			missing.slice(start, start + STEAM_PRICE_BATCH)
-		);
+	for (const idsBatch of chunk(missing, STEAM_PRICE_BATCH)) {
+		const batch = await fetchRegionalPriceBatch(deps, currency, idsBatch);
 		if (!batch) continue;
 		for (const [id, price] of batch) prices.set(id, price);
 		await setCacheMany<RegionalPriceEntry>(
