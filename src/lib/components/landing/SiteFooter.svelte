@@ -11,11 +11,19 @@
 			<span class="font-semibold">QCoop</span>
 		</div>
 		<p class="text-sm text-muted-foreground">Computines • 2026</p>
-		<a
-			href="/privacy"
-			class="text-sm text-muted-foreground transition-colors hover:text-primary"
-		>
-			Privacy Policy
-		</a>
+		<nav aria-label="Footer" class="flex items-center gap-5">
+			<a
+				href="/help/steam"
+				class="text-sm text-muted-foreground transition-colors hover:text-primary"
+			>
+				Steam guides
+			</a>
+			<a
+				href="/privacy"
+				class="text-sm text-muted-foreground transition-colors hover:text-primary"
+			>
+				Privacy Policy
+			</a>
+		</nav>
 	</div>
 </footer>

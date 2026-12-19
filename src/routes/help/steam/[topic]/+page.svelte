@@ -1,0 +1,38 @@
+<script lang="ts">
+	import { ArrowLeft } from '@lucide/svelte';
+	import AppHeader from '$lib/components/AppHeader.svelte';
+	import BackgroundEffects from '$lib/components/landing/BackgroundEffects.svelte';
+	import SiteFooter from '$lib/components/landing/SiteFooter.svelte';
+	import { STEAM_GUIDES } from '$lib/components/help/steam-guides';
+
+	let { data } = $props();
+
+	let guide = $derived(STEAM_GUIDES[data.topic]);
+	let Body = $derived(guide.body);
+</script>
+
+<svelte:head>
+	<title>{guide.title} — QCoop</title>
+	<meta name="description" content={guide.summary} />
+</svelte:head>
+
+<div class="relative min-h-screen bg-background text-foreground">
+	<BackgroundEffects />
+
+	<div class="relative z-10 mx-auto max-w-400 px-5 pt-7 sm:px-10 lg:px-14">
+		<AppHeader />
+	</div>
+
+	<main class="relative z-10 mx-auto max-w-2xl space-y-6 px-6 py-12">
+		<a href="/help/steam" class="nav-link -ml-2.5 text-muted-foreground">
+			<ArrowLeft class="h-4 w-4" />
+			Steam guides
+		</a>
+		<h1 class="text-3xl font-bold tracking-tight md:text-4xl">{guide.title}</h1>
+		<div class="flex flex-col gap-3 text-[15px] leading-relaxed text-muted-foreground">
+			<Body level="h2" />
+		</div>
+	</main>
+
+	<SiteFooter />
+</div>

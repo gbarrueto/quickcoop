@@ -292,6 +292,19 @@
 	.nav-link:active {
 		color: color-mix(in oklch, var(--foreground) 65%, transparent);
 	}
+
+	/* A link or link-styled button inside running text. */
+	.text-link {
+		cursor: pointer;
+		color: var(--foreground);
+		text-decoration-line: underline;
+		text-underline-offset: 2px;
+		transition: color 150ms ease;
+	}
+
+	.text-link:hover {
+		color: var(--secondary);
+	}
 }
 
 @keyframes timed-notice-countdown {
