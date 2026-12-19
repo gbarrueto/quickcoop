@@ -115,7 +115,6 @@
 						topic={guide}
 						onNavigate={(next) => (guide = next)}
 						onBack={closeGuide}
-						focusOnShow
 					/>
 				{/if}
 				<!-- Kept mounted while a guide covers it, so nothing typed in it is lost. -->
@@ -160,7 +159,6 @@
 						topic={guide}
 						onNavigate={(next) => (guide = next)}
 						onClose={closeGuide}
-						focusOnShow
 					/>
 				</aside>
 			{/if}

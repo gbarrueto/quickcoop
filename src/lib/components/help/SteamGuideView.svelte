@@ -9,21 +9,19 @@
 		onNavigate,
 		onBack,
 		onClose,
-		pageLink = false,
-		focusOnShow = true
+		pageLink = false
 	}: {
 		topic: SteamGuideTopic;
 		onNavigate: (topic: SteamGuideTopic) => void;
 		onBack?: () => void;
 		onClose?: () => void;
 		pageLink?: boolean;
-		focusOnShow?: boolean;
 	} = $props();
 
 	let guide = $derived(STEAM_GUIDES[topic]);
 
 	function focusTitle(node: HTMLElement) {
-		if (focusOnShow) node.focus();
+		node.focus();
 	}
 </script>
 
