@@ -72,7 +72,8 @@ function pickProductImage(images: Array<{ ImagePurpose?: string; Uri?: string }>
 
 async function fetchSiglIds(deps: ServerDeps, url: string): Promise<string[]> {
 	const data = await fetchJson<Array<{ id?: string }>>(deps, url, { timeoutMs: FETCH_TIMEOUT_MS });
-	return (data ?? []).map((item) => item.id).filter((id): id is string => Boolean(id));
+	if (!Array.isArray(data)) return [];
+	return data.map((item) => item.id).filter((id): id is string => Boolean(id));
 }
 
 function toGameCard(product: DisplayCatalogProduct): GameCard | null {

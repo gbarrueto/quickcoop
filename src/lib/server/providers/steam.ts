@@ -113,7 +113,12 @@ export async function callSteamApi<T>(
 		if (options.optional) return null;
 		throw new Error(`${label} failed (${res.status})`);
 	}
-	return (await res.json()) as T;
+	try {
+		return (await res.json()) as T;
+	} catch {
+		if (options.optional) return null;
+		throw new Error(`${label} returned invalid JSON`);
+	}
 }
 
 function toPlainText(html: string | null | undefined): string | null {
@@ -441,13 +446,16 @@ function mapSteamPrice(overview: z.infer<typeof steamPriceOverviewSchema>): Game
 	};
 }
 
+/** The store details of `appId`, or null when Steam has none. With `errorLabel`, a failed read throws instead. */
 async function fetchSteamAppDetails(
 	deps: ServerDeps,
-	appId: number
+	appId: number,
+	errorLabel?: string
 ): Promise<UpsertListingInput | null> {
 	const url = `${STEAM_STORE_BASE}/appdetails?appids=${appId}&l=english&cc=us`;
 	const json = await fetchJson<Record<string, { success?: boolean; data?: unknown }>>(deps, url, {
-		timeoutMs: FETCH_TIMEOUT_MS
+		timeoutMs: FETCH_TIMEOUT_MS,
+		errorLabel
 	});
 	const entry = json?.[String(appId)];
 	const parsed = entry?.success ? steamAppDetailsSchema.safeParse(entry.data) : null;
@@ -656,7 +664,7 @@ export async function getSteamGameRequirements(
 		if (existing && existing.requirements !== null) {
 			return hasRequirementDetails(existing.requirements) ? existing.requirements : null;
 		}
-		const details = await fetchSteamAppDetails(deps, id);
+		const details = await fetchSteamAppDetails(deps, id, 'Steam appdetails');
 		if (!details) return undefined;
 		await upsertListings(deps, 'steam', [details], cache);
 		return hasRequirementDetails(details.requirements) ? details.requirements : null;
@@ -682,7 +690,7 @@ export async function searchSteamGames(
 	const url = `${STEAM_STORE_BASE}/storesearch/?term=${encodeURIComponent(cleaned)}&l=english&cc=US`;
 	const data = await fetchJson<{
 		items?: Array<{ id?: number; name?: string; tiny_image?: string }>;
-	}>(deps, url, { timeoutMs: FETCH_TIMEOUT_MS });
+	}>(deps, url, { timeoutMs: FETCH_TIMEOUT_MS, errorLabel: 'Steam storesearch' });
 	const items = (data?.items ?? [])
 		.filter((item): item is { id: number; name: string; tiny_image?: string } =>
 			Boolean(item.id && item.name)
