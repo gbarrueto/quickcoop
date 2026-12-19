@@ -458,6 +458,7 @@ Extensión MV3 publicada en Chrome Web Store (mismo id que la antigua extensión
 
 | 2026-12-19 | Código compactado sin cambiar contratos: errores y validación de la API centralizados (`onError`, `onFailure`, `@hono/zod-validator`), cliente tipado desde los routers con `hc<AppType>`, stores sobre queries de TanStack Query en vez de carga y caché propias, consultas de la base en Drizzle con `db.batch`, y librerías en vez de código propio (`p-limit`, `entities`, `idb`, `hono/streaming`). El popup de inicio de sesión con Steam envía su respuesta como objeto | `refactor/compact` |
 | 2026-12-19 | Segunda compactación sin cambiar contratos: un solo `DomainError` para los errores de dominio; `db/accounts.ts` reúne cuentas externas y adicionales; `syncEpicWithCode` lee Epic, revoca el token y después guarda, para la cuenta principal y la adicional; los stores llaman al cliente tipado directo (`api` + `unwrap`); el matching usa siempre `filterPlayableTogether`; se quita `pnpm db:renormalize`, ya aplicado en producción | `refactor/compact` |
+| 2026-12-19 | `runMigrations` deja de marcar como migradas las bases anteriores a `0000_baseline`: `quickcoop` y `quickcoop-dev` ya tienen su historial en `__drizzle_migrations` | `refactor/compact` |
 | 2026-12-19 | Interfaz compactada: un solo `StoreConnectDialog` para Steam, Epic y cuentas adicionales; diálogos globales montados en el layout raíz con `sessionStore.activeDialog`; "How?" abre la guía en una pestaña nueva en vez del panel junto al diálogo; `/matching` sin fuentes redirige a `/` como `/lobby` | `refactor/compact` |
 | 2026-12-19 | QCoop Connector con una sola fuente y dos builds: la publicada para `quickcoop.me` y una de desarrollo solo para `localhost:5173`, con nombre, ícono y aviso propios; el origen de la app sale del manifest | `refactor/compact` |
 
@@ -468,7 +469,6 @@ Extensión MV3 publicada en Chrome Web Store (mismo id que la antigua extensión
 
 - Los juegos de amigos guardados en IndexedDB aplican lo que cada dueño ocultó al momento de la lectura: un juego que el amigo oculta después sigue en esa copia hasta la próxima lectura.
 - La lectura pide a Steam una biblioteca por amigo, hasta `MAX_FRIEND_LIBRARIES`; con muchos amigos tarda varios segundos.
-- Quitar el shim de `runMigrations` que marca como migradas las bases anteriores a `0000_baseline` en el release siguiente al primer despliegue de `development` en producción: hasta entonces la base de producción puede necesitarlo.
 - Borrar las columnas que ya no se escriben ni se leen (`games.max_players`, `steam_family_groups.steam_family_group_id`, `user_games.playtime_minutes`) en un release posterior al que dejó de usarlas.
 - Publicar QCoop Connector 0.4.0 (`steam-access`) antes o junto con el release de `development` a `main`.
 - Quitar de QCoop Connector la lectura de la familia en la página (`steam-family`, y con ella el permiso `scripting`) cuando producción use la versión con `steam-access`.

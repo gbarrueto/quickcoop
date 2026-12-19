@@ -1,11 +1,9 @@
-import { readFileSync } from 'node:fs';
 import { createClient, type Client } from '@libsql/client';
 import { count, eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApi } from '../src/lib/server/api';
 import { createServerDeps, type ServerDeps } from '../src/lib/server/deps';
 import { getCachedListings, upsertListings } from '../src/lib/server/db/catalog';
-import { runMigrations } from '../src/lib/server/db/migrate';
 import {
 	listSecondaryAccounts,
 	saveEpicSnapshot,
@@ -1652,31 +1650,5 @@ describe('Turso/libSQL persistence & Hono API', () => {
 		const listings = await getCachedListings(deps, 'steam', ['620', '999']);
 		expect(listings.get('620')?.providerMeta.familySharing).toBe(true);
 		expect(listings.get('999')?.providerMeta.familySharing).toBe(false);
-	});
-});
-
-describe('database migrations', () => {
-	it('upgrades a database created before migrations without recreating its tables', async () => {
-		const legacy = createClient({ url: ':memory:' });
-		const baselineSql = readFileSync('drizzle/0000_baseline.sql', 'utf8');
-		await legacy.executeMultiple(baselineSql.replaceAll('--> statement-breakpoint', ''));
-		await legacy.execute('ALTER TABLE external_accounts DROP COLUMN friends_json');
-		await legacy.execute(
-			"INSERT INTO user (id, name, email, created_at, updated_at) VALUES ('u1', 'Ana', 'ana@example.com', 0, 0)"
-		);
-
-		await runMigrations(legacy);
-		await runMigrations(legacy);
-
-		const columns = await legacy.execute('PRAGMA table_info(external_accounts)');
-		expect(columns.rows.map((row) => row.name)).toContain('friends_json');
-		const users = await legacy.execute('SELECT name FROM user');
-		expect(users.rows.map((row) => row.name)).toEqual(['Ana']);
-		const journal = JSON.parse(readFileSync('drizzle/meta/_journal.json', 'utf8')) as {
-			entries: unknown[];
-		};
-		const history = await legacy.execute('SELECT COUNT(*) AS n FROM "__drizzle_migrations"');
-		expect(Number(history.rows[0].n)).toBe(journal.entries.length);
-		legacy.close();
 	});
 });
