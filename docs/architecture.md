@@ -66,19 +66,19 @@ flowchart LR
 
 ## 3. Mapa del código
 
-| Carpeta                     | Contenido                                                                                                                                                           |
-| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `src/routes/`               | Páginas: `/` (conectar tiendas), `/lobby` (armar el grupo), `/matching` (juegos en común), `/account` (solo con sesión), `/privacy`                                 |
-| `src/lib/domain/`           | Lógica pura sin red ni Svelte: matching, amigos, familia de Steam, specs, recomendaciones, portadas, estado local                                                   |
-| `src/lib/stores/`           | Estado de la app con runes, uno por tema: sesión, biblioteca, amigos, familia, cuentas adicionales, requisitos y el coordinador `matching`                          |
-| `src/lib/platforms.ts`      | Registro de tiendas (`STORES`, `STORE_IDS`): nombre, ícono, color y tipo de cada tienda. Las vistas y la curación lo recorren en vez de repetir `'steam' \| 'epic'` |
-| `src/lib/api-client.ts`     | Cliente tipado de la API                                                                                                                                            |
-| `src/lib/server/api/`       | Routers Hono y ayudas compartidas (`shared.ts`), reglas de acceso a Steam (`steam-access.ts`)                                                                       |
-| `src/lib/server/providers/` | Llamadas a Steam, Epic (auth, cuenta, contenido de tienda, listados), Game Pass, familia de Steam y enriquecimiento                                                 |
-| `src/lib/server/db/`        | Esquema, migraciones, catálogo, caché, cuentas externas y adicionales, familia de Steam                                                                             |
-| `addon/`                    | Extensión de Chrome QCoop Connector                                                                                                                                 |
-| `drizzle/`                  | Migraciones SQL versionadas                                                                                                                                         |
-| `tests/`                    | Vitest: dominio y API contra libSQL en memoria (ver [testing-strategy.md](testing-strategy.md))                                                                     |
+| Carpeta                     | Contenido                                                                                                                                                                         |
+| --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/routes/`               | Páginas: `/` (conectar tiendas), `/lobby` (armar el grupo), `/matching` (juegos en común), `/account` (solo con sesión), `/privacy`, `/help/steam` y `/help/steam/<tema>` (guías) |
+| `src/lib/domain/`           | Lógica pura sin red ni Svelte: matching, amigos, familia de Steam, specs, recomendaciones, portadas, estado local                                                                 |
+| `src/lib/stores/`           | Estado de la app con runes, uno por tema: sesión, biblioteca, amigos, familia, cuentas adicionales, requisitos y el coordinador `matching`                                        |
+| `src/lib/platforms.ts`      | Registro de tiendas (`STORES`, `STORE_IDS`): nombre, ícono, color y tipo de cada tienda. Las vistas y la curación lo recorren en vez de repetir `'steam' \| 'epic'`               |
+| `src/lib/api-client.ts`     | Cliente tipado de la API                                                                                                                                                          |
+| `src/lib/server/api/`       | Routers Hono y ayudas compartidas (`shared.ts`), reglas de acceso a Steam (`steam-access.ts`)                                                                                     |
+| `src/lib/server/providers/` | Llamadas a Steam, Epic (auth, cuenta, contenido de tienda, listados), Game Pass, familia de Steam y enriquecimiento                                                               |
+| `src/lib/server/db/`        | Esquema, migraciones, catálogo, caché, cuentas externas y adicionales, familia de Steam                                                                                           |
+| `addon/`                    | Extensión de Chrome QCoop Connector                                                                                                                                               |
+| `drizzle/`                  | Migraciones SQL versionadas                                                                                                                                                       |
+| `tests/`                    | Vitest: dominio y API contra libSQL en memoria (ver [testing-strategy.md](testing-strategy.md))                                                                                   |
 
 ---
 
@@ -407,6 +407,7 @@ Extensión MV3 publicada en Chrome Web Store (mismo id que la antigua extensión
 - **Rutas:** quien vuelve con algo conectado entra por `/lobby`; `/lobby` sin fuentes conectadas redirige a `/`. `/account` solo con sesión.
 - **Grilla de `/matching`:** virtualizada con `@tanstack/svelte-virtual`; las portadas cargan cuando el scroll se frena y mientras tanto se ve un skeleton; sin desenfoques ni sombras pesadas al pasar el mouse.
 - **Componentes compartidos:** `GameCover`, `Avatar`, `FriendList`, `SpecsFields`, el popup de inicio de sesión, la clase `pill-btn`, los íconos de tienda desde `platforms.ts`.
+- **Guías de Steam:** cuatro temas (`privacy`, `qcoop-connector`, `session-key`, `web-api-key`) definidos una sola vez en `src/lib/components/help/` (`STEAM_GUIDES`). Las páginas `/help/steam` y `/help/steam/<tema>` se prerenderizan en el build, son públicas y no leen datos ni llaman a la API; un tema desconocido da 404. Cada enlace "How?" (`HelpLink`) dentro de un diálogo abre la guía junto a él (`Modal` desde 64rem de ancho) o en su lugar con "Back" en pantallas angostas, sin desmontar el formulario; fuera de un diálogo la abre en un diálogo propio con "Open as a page". Están en los pasos de acceso a Steam y en los avisos de biblioteca, lista de amigos y cuenta adicional privadas; el aviso de un amigo privado ofrece copiar el enlace a la guía de privacidad.
 - **Reglas de interfaz y redacción:** sección 3 de [AGENTS.md](../AGENTS.md). Las aclaraciones destacan frases clave en tres tonos (`hl`, `hl-safe`, `hl-caution`).
 
 ---
@@ -433,13 +434,13 @@ Extensión MV3 publicada en Chrome Web Store (mismo id que la antigua extensión
 | 2026-12-16 | Juegos de amigos en "solo amigos": se leen con el acceso a Steam de quien mira en la misma lectura, con la visibilidad de cada dueño, y se guardan solo en IndexedDB de ese navegador; una biblioteca cargada decide sobre la marca de privado                                                                                     | `feat/steam-access-own`   |
 | 2026-12-16 | Acceso a Steam sin cuenta: la misma lectura (Connector, sesión o clave propia de la API) en `POST /api/steam/access/browser`, para la cuenta de la cookie de Steam; el servidor no guarda nada y el navegador guarda juegos propios, amigos y juegos de amigos en IndexedDB `steamReads`                                           | `feat/steam-access-own`   |
 | 2026-12-17 | `GetOwnedGames` con `include_all_free_games`: la página de juegos de Steam Community lo usa, y sin él una cuenta con solo juegos gratis se ve vacía; `include_family_licenses` no, porque los prestados son de la familia                                                                                                          | `feat/steam-access-own`   |
+| 2026-12-18 | Guías de Steam en `/help/steam/<tema>`, prerenderizadas y con una sola fuente de contenido; "How?" las abre junto al diálogo, o en su lugar en pantallas angostas, y fuera de un diálogo en uno propio                                                                                                                             | `feat/steam-access-own`   |
 
 ### Pendiente conocido
 
 - Los juegos de amigos guardados en IndexedDB aplican lo que cada dueño ocultó al momento de la lectura: un juego que el amigo oculta después sigue en esa copia hasta la próxima lectura.
 - La lectura pide a Steam una biblioteca por amigo, hasta `MAX_FRIEND_LIBRARIES`; con muchos amigos tarda varios segundos.
 - Quitar de QCoop Connector la lectura de la familia en la página (`steam-family`) cuando producción use la versión con `steam-access`.
-- Tutoriales en el lugar y en `/help/steam/<tema>`. Ticket 012.
 - Sin cuenta, los juegos propios leídos con acceso traen detalles del catálogo de hasta `STEAM_LIBRARY_MAX_NEW` juegos nuevos por lectura; los demás quedan con nombre y portada hasta la próxima lectura.
 - Sin cuenta, la lista de amigos guardada en el navegador se usa solo cuando Steam la marca privada; una lista pública se sigue leyendo en vivo.
 - Juegos del catálogo marcados con la regla anterior de adultos que nadie vuelve a cargar con enriquecimiento siguen marcados hasta entonces.
