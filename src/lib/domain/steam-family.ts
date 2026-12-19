@@ -1,4 +1,4 @@
-import { dedupeGameCards, libraryHasGame } from './matching';
+import { dedupeGameCards, isFreePrice, libraryHasGame } from './matching';
 import type { FriendLibrarySnapshot, GameCard } from '../types';
 
 /** A game in a Steam family's shared library. */
@@ -35,21 +35,12 @@ type PlayTogetherCheck =
 	/** Players of one family need more Steam copies at once than the family has. */
 	| 'not-enough-copies';
 
-/** Free games need no license, so any number of family members play them at once. */
-function isFree(game: GameCard): boolean {
-	return game.price != null && game.price.initial === 0 && game.price.final === 0;
-}
-
 /**
- * Whether every player can play `game` at the same time.
- *
- * Steam Families lends each license to one member at a time, so members of one family who all
- * play through Steam need as many copies as there are of them. A member who has the game on
- * another store plays from there and uses no family copy. A game Family Sharing excludes is
- * never lent: each member needs their own license.
+ * Whether every player can play `game` at the same time. Each family license is lent to one
+ * member at a time unless the game is free, excluded from sharing, or owned on another store.
  */
 export function checkPlayTogether(game: GameCard, players: MatchPlayer[]): PlayTogetherCheck {
-	const free = isFree(game);
+	const free = isFreePrice(game.price);
 	const families = new Map<string, { family: SteamFamily; players: MatchPlayer[] }>();
 
 	for (const player of players) {

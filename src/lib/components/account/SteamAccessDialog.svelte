@@ -6,7 +6,12 @@
 	import * as m from '$lib/paraglide/messages.js';
 	import { CONNECTOR_STORE_URL, detectConnector, type ConnectorInfo } from '$lib/qcoop-connector';
 	import { sessionStore } from '$lib/stores/session.svelte';
-	import { steamAccessStore } from '$lib/stores/steam-access.svelte';
+	import {
+		readSteamAccess,
+		removeSteamAccess,
+		steamAccess,
+		type SteamAccessReadResult
+	} from '$lib/stores/steam-access.svelte';
 
 	let {
 		open = $bindable(false),
@@ -18,6 +23,10 @@
 
 	let linkedBefore = $state(false);
 	let done = $state(false);
+	let reading = $state(false);
+	let actionError = $state<string | null>(null);
+	let dismissedLoadErrorAt = $state(0);
+	let lastRead = $state<Extract<SteamAccessReadResult, { ok: true }> | null>(null);
 	let connector = $state<ConnectorInfo | null | undefined>(undefined);
 	let connectorReads = $derived(Boolean(connector?.features.includes('steam-access')));
 	let shown = $state<'none' | 'session' | 'apiKey'>('none');
@@ -29,7 +38,8 @@
 		done = false;
 		shown = 'none';
 		credential = '';
-		steamAccessStore.error = null;
+		actionError = null;
+		dismissedLoadErrorAt = steamAccess.loadError?.updatedAt ?? 0;
 	});
 
 	function findConnector() {
@@ -44,7 +54,7 @@
 	});
 
 	let linked = $derived(sessionStore.steamId !== null);
-	let access = $derived(steamAccessStore.access);
+	let access = $derived(steamAccess.access);
 	let readOn = $derived(access ? formatShortDate(access.syncedAt) : null);
 	let counts = $derived.by(() => {
 		if (!access) return '';
@@ -60,33 +70,63 @@
 		return m.access_counts_with_friends({ games, friends });
 	});
 	let familyNote = $derived(
-		steamAccessStore.lastFamilyRead === 'found'
+		lastRead?.familyRead === 'found'
 			? m.access_family_updated()
-			: steamAccessStore.lastFamilyRead === 'none'
+			: lastRead?.familyRead === 'none'
 				? m.access_family_none()
 				: null
 	);
-	let friendsRead = $derived(steamAccessStore.lastFriendsRead);
-	let inBrowser = $derived(steamAccessStore.inBrowser);
+	let friendsRead = $derived(lastRead?.friendsRead ?? null);
+	let inBrowser = $derived(sessionStore.user === null);
+	let error = $derived(
+		actionError ??
+			(steamAccess.loadError && steamAccess.loadError.updatedAt > dismissedLoadErrorAt
+				? steamAccess.loadError.message
+				: null)
+	);
 
 	function showForm(kind: 'session' | 'apiKey') {
 		shown = kind;
 		credential = '';
 	}
 
+	async function runRead(input: Parameters<typeof readSteamAccess>[0]) {
+		reading = true;
+		actionError = null;
+		dismissedLoadErrorAt = steamAccess.loadError?.updatedAt ?? 0;
+		const res = await readSteamAccess(input);
+		reading = false;
+		if (!res.ok) {
+			actionError = res.error;
+			return;
+		}
+		lastRead = res;
+		done = true;
+	}
+
 	async function readWithConnector() {
-		if (await steamAccessStore.readWithConnector()) done = true;
+		await runRead('connector');
 	}
 
 	async function readCredential(event: SubmitEvent, kind: 'session' | 'apiKey') {
 		event.preventDefault();
 		const value = credential.trim();
 		if (!value) return;
-		const ok = await steamAccessStore.read(
-			kind === 'session' ? { sessionKey: value } : { apiKey: value }
-		);
+		await runRead(kind === 'session' ? { sessionKey: value } : { apiKey: value });
 		credential = '';
-		if (ok) done = true;
+	}
+
+	async function removeAccess() {
+		reading = true;
+		actionError = null;
+		dismissedLoadErrorAt = steamAccess.loadError?.updatedAt ?? 0;
+		const res = await removeSteamAccess();
+		reading = false;
+		if (!res.ok) {
+			actionError = res.error;
+			return;
+		}
+		lastRead = null;
 	}
 
 	function signInInstead() {
@@ -122,10 +162,10 @@
 			/>
 			<button
 				type="submit"
-				disabled={!credential.trim() || steamAccessStore.reading}
+				disabled={!credential.trim() || reading}
 				class="pill-btn h-11 shrink-0"
 			>
-				{steamAccessStore.reading ? m.access_reading() : m.access_read_account()}
+				{reading ? m.access_reading() : m.access_read_account()}
 			</button>
 		</div>
 	</form>
@@ -207,8 +247,8 @@
 					{/if}
 				{:else}
 					<p class="text-sm text-muted-foreground">
-						{#if !linkedBefore && steamAccessStore.profile}
-							{m.access_done_linked_profile({ name: steamAccessStore.profile.name })}
+						{#if !linkedBefore && steamAccess.profile}
+							{m.access_done_linked_profile({ name: steamAccess.profile.name })}
 						{/if}
 						{m.access_done_browser_prefix()} <strong class="hl">{counts}</strong>{m.access_done_account_mid()}
 						<strong class="hl-safe">{m.access_done_private_hl()}</strong>{m.access_done_account_suffix()}
@@ -266,10 +306,10 @@
 						<button
 							type="button"
 							onclick={readWithConnector}
-							disabled={steamAccessStore.reading}
+							disabled={reading}
 							class="h-11 shrink-0 cursor-pointer self-center rounded-full bg-secondary px-5 text-[15px] font-semibold text-background transition-[filter] hover:brightness-110 active:brightness-95 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:brightness-100"
 						>
-							{steamAccessStore.reading ? m.access_reading_steam() : m.access_read_with_connector()}
+							{reading ? m.access_reading_steam() : m.access_read_with_connector()}
 						</button>
 					{:else}
 						<p class="text-sm text-muted-foreground">
@@ -329,8 +369,8 @@
 					{/if}
 				{/each}
 
-				{#if steamAccessStore.error}
-					<p role="alert" class="px-1 text-[13px] text-red-300">{steamAccessStore.error}</p>
+				{#if error}
+					<p role="alert" class="px-1 text-[13px] text-red-300">{error}</p>
 				{/if}
 			</div>
 
@@ -349,8 +389,8 @@
 			{#if access}
 				<button
 					type="button"
-					onclick={() => void steamAccessStore.remove()}
-					disabled={steamAccessStore.reading}
+					onclick={() => void removeAccess()}
+					disabled={reading}
 					class="pill-btn is-danger is-ghost self-start"
 				>
 					{m.access_forget_btn()}

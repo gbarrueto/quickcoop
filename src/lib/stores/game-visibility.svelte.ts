@@ -1,5 +1,5 @@
 import { browser } from '$app/environment';
-import { apiClient, type GameVisibilityResponse, type HiddenGame } from '$lib/api-client';
+import { api, unwrap, type GameVisibilityResponse, type HiddenGame } from '$lib/api-client';
 import { errorMessage } from '$lib/api-errors';
 import { gameMatchKey } from '$lib/domain/matching';
 import * as m from '$lib/paraglide/messages.js';
@@ -15,7 +15,7 @@ class GameVisibilityStore {
 		const userId = sessionStore.user?.id ?? null;
 		return {
 			queryKey: visibilityKey(userId ?? ''),
-			queryFn: () => apiClient.gameVisibility(),
+			queryFn: () => unwrap(api.me['game-visibility'].$get()),
 			// The player's own changes keep it current; a refetch could undo one still on its way.
 			staleTime: Infinity,
 			enabled: browser && Boolean(userId)
@@ -49,7 +49,6 @@ class GameVisibilityStore {
 			this.pending = 0;
 			this.mutationError = null;
 			this.lastHidden = null;
-			queryClient.removeQueries({ queryKey: ['me', 'game-visibility'] });
 		});
 	}
 
@@ -80,7 +79,11 @@ class GameVisibilityStore {
 		const hidden: HiddenGame = { matchKey: key, name: game.name, hiddenAt: Date.now() };
 		this.setLocal(userId, (cur) => ({ ...cur, hiddenGames: [...cur.hiddenGames, hidden] }));
 		this.lastHidden = hidden;
-		void this.save(userId, () => apiClient.hideGame(game.name), m.store_err_hide_game());
+		void this.save(
+			userId,
+			() => unwrap(api.me['hidden-games'].$post({ json: { name: game.name } })),
+			m.store_err_hide_game()
+		);
 	}
 
 	/** Lets a hidden game count again; libraries load again to bring it back. */
@@ -92,7 +95,17 @@ class GameVisibilityStore {
 			hiddenGames: cur.hiddenGames.filter((game) => game.matchKey !== matchKey)
 		}));
 		if (this.lastHidden?.matchKey === matchKey) this.lastHidden = null;
-		void this.save(userId, () => apiClient.showHiddenGame(matchKey), m.store_err_show_game(), true);
+		void this.save(
+			userId,
+			() =>
+				unwrap(
+					api.me['hidden-games'][':matchKey'].$delete({
+						param: { matchKey: encodeURIComponent(matchKey) }
+					})
+				),
+			m.store_err_show_game(),
+			true
+		);
 	}
 
 	setShowAdultGames(show: boolean): void {
@@ -101,7 +114,7 @@ class GameVisibilityStore {
 		this.setLocal(userId, (cur) => ({ ...cur, showAdultGames: show }));
 		void this.save(
 			userId,
-			() => apiClient.setShowAdultGames(show),
+			() => unwrap(api.me['game-visibility'].$patch({ json: { showAdultGames: show } })),
 			m.store_err_save_setting(),
 			true
 		);
@@ -134,7 +147,9 @@ class GameVisibilityStore {
 			if (seq === this.seq) this.pending -= 1;
 		}
 		if (!ok) {
-			await this.reloadChoices(userId, seq);
+			if (this.pending === 0) {
+				await queryClient.invalidateQueries({ queryKey: visibilityKey(userId) });
+			}
 			return;
 		}
 		if (reloadLibraries) {
@@ -143,17 +158,6 @@ class GameVisibilityStore {
 				queryClient.invalidateQueries({ queryKey: ['epic'] }),
 				queryClient.invalidateQueries({ queryKey: ['second-accounts'] })
 			]);
-		}
-	}
-
-	private async reloadChoices(userId: string, seq: number): Promise<void> {
-		try {
-			const res = await apiClient.gameVisibility();
-			if (seq === this.seq && this.pending === 0) {
-				queryClient.setQueryData(visibilityKey(userId), res);
-			}
-		} catch {
-			// The error of the failed change is already shown.
 		}
 	}
 }

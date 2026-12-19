@@ -614,8 +614,6 @@
 	"store_err_requirements": "Não foi possível obter os requisitos de PC.",
 	"store_err_second_load": "Não foi possível carregar suas contas adicionais.",
 	"store_err_second_add_steam": "Não foi possível adicionar a conta do Steam.",
-	"store_second_epic_added": "Adicionados {count} jogos de {name}.",
-	"store_second_epic_fallback_name": "esta conta da Epic",
 	"store_err_second_remove": "Não foi possível remover a conta.",
 	"store_err_link_steam": "Não foi possível vincular a conta do Steam.",
 	"store_err_link_epic": "Não foi possível vincular a conta da Epic.",

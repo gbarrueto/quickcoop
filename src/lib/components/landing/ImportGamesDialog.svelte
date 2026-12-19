@@ -5,7 +5,7 @@
 	import GameCover from '$lib/components/GameCover.svelte';
 	import Modal from '$lib/components/Modal.svelte';
 	import SearchField from '$lib/components/SearchField.svelte';
-	import { apiClient } from '$lib/api-client';
+	import { api, unwrap } from '$lib/api-client';
 	import * as m from '$lib/paraglide/messages.js';
 	import { sessionStore } from '$lib/stores/session.svelte';
 	import type { ImportedGame } from '$lib/types';
@@ -37,7 +37,7 @@
 
 	const searchQuery = createQuery(() => ({
 		queryKey: ['steam', 'search', debouncedTerm],
-		queryFn: () => apiClient.steamSearch(debouncedTerm, 8),
+		queryFn: () => unwrap(api.steam.search.$get({ query: { term: debouncedTerm, limit: '8' } })),
 		enabled: open && debouncedTerm.length >= 2
 	}));
 

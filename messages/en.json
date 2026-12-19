@@ -614,8 +614,6 @@
 	"store_err_requirements": "Unable to fetch PC requirements.",
 	"store_err_second_load": "Could not load your additional accounts.",
 	"store_err_second_add_steam": "Could not add the Steam account.",
-	"store_second_epic_added": "Added {count} games from {name}.",
-	"store_second_epic_fallback_name": "this Epic account",
 	"store_err_second_remove": "Could not remove the account.",
 	"store_err_link_steam": "Failed to link Steam account.",
 	"store_err_link_epic": "Failed to link Epic account.",

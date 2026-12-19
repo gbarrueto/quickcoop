@@ -1,6 +1,7 @@
 import { browser } from '$app/environment';
 import {
-	apiClient,
+	api,
+	unwrap,
 	type SteamAccessCredential,
 	type SteamAccessReadResponse,
 	type SteamAccessSummary
@@ -10,7 +11,6 @@ import {
 	clearSteamReads,
 	saveSteamRead,
 	savedSteamRead,
-	steamAccountReader,
 	steamReader,
 	type SavedSteamRead
 } from '$lib/steam-read-cache';
@@ -31,121 +31,76 @@ type AccessData = {
 	profile: { name: string; avatar: string | null } | null;
 };
 
+export type SteamAccessReadResult =
+	| {
+			ok: true;
+			familyRead: SteamAccessReadResponse['familyRead'] | null;
+			friendsRead: number | null;
+	  }
+	| { ok: false; error: string };
+
 const steamAccessKey = (userId: string | null, steamId: string) =>
 	['me', 'steam-access', userId ?? 'guest', steamId] as const;
 
-class SteamAccessStore {
-	#query = reactiveQuery<AccessData>(() => {
-		const userId = sessionStore.user?.id ?? null;
-		const steamId = sessionStore.steamId;
+const accessQuery = reactiveQuery<AccessData>(() => {
+	const userId = sessionStore.user?.id ?? null;
+	const steamId = sessionStore.steamId;
+	return {
+		queryKey: steamAccessKey(userId, steamId ?? ''),
+		queryFn: async () => {
+			if (!userId) {
+				const reader = steamReader(null, steamId);
+				const saved = reader ? await savedSteamRead(reader) : null;
+				return {
+					access: saved ? browserSummary(steamId ?? '', saved) : null,
+					profile: null
+				};
+			}
+			return unwrap(api.steam.access.$get());
+		},
+		enabled: browser && Boolean(steamId)
+	};
+});
+
+export const steamAccess = {
+	get access(): SteamAccessSummary | null {
+		return sessionStore.steamId ? (accessQuery.current.data?.access ?? null) : null;
+	},
+	get profile(): { name: string; avatar: string | null } | null {
+		return sessionStore.user && sessionStore.steamId
+			? (accessQuery.current.data?.profile ?? null)
+			: null;
+	},
+	get loading(): boolean {
+		return Boolean(sessionStore.steamId && accessQuery.current.isLoading);
+	},
+	get loadError(): { message: string; updatedAt: number } | null {
+		const load = accessQuery.current;
+		if (!sessionStore.steamId || !load.error) return null;
 		return {
-			queryKey: steamAccessKey(userId, steamId ?? ''),
-			queryFn: async () => {
-				if (!userId) {
-					const saved = await savedSteamRead(steamAccountReader(steamId ?? ''));
-					return {
-						access: saved ? browserSummary(steamId ?? '', saved) : null,
-						profile: null
-					};
-				}
-				return apiClient.steamAccess();
-			},
-			enabled: browser && Boolean(steamId)
+			message: errorMessage(load.error, m.store_err_access_load()),
+			updatedAt: load.errorUpdatedAt
 		};
-	});
+	}
+};
 
-	reading = $state(false);
-	private actionError = $state<string | null>(null);
-	/** What the last read found about the Steam family, until the next read. */
-	lastFamilyRead = $state<SteamAccessReadResponse['familyRead'] | null>(null);
-	/** How many friends' games the last read saved in this browser, until the next read. */
-	lastFriendsRead = $state<number | null>(null);
-	/** Bumped to drop answers that a sign-out replaced. */
-	private seq = 0;
-
-	access = $derived(sessionStore.steamId ? (this.#query.current.data?.access ?? null) : null);
-	profile = $derived(
-		sessionStore.user && sessionStore.steamId ? (this.#query.current.data?.profile ?? null) : null
-	);
-	loading = $derived(Boolean(sessionStore.steamId && this.#query.current.isLoading));
-
-	/** When the load error the player dismissed happened; a later one shows again. */
-	private dismissedLoadErrorAt = $state(0);
-
-	get error(): string | null {
-		const load = this.#query.current;
-		return (
-			this.actionError ??
-			(sessionStore.steamId && load.error && load.errorUpdatedAt > this.dismissedLoadErrorAt
-				? errorMessage(load.error, m.store_err_access_load())
-				: null)
-		);
+/** Reads the own games, friends and, with a session key or connector, the Steam family. */
+export async function readSteamAccess(
+	input: SteamAccessCredential | 'connector'
+): Promise<SteamAccessReadResult> {
+	let credential: SteamAccessCredential;
+	if (input === 'connector') {
+		const session = await readSteamSessionWithConnector(sessionStore.steamId);
+		if (!session.ok) return { ok: false, error: CONNECTOR_FAILURES[session.reason]() };
+		credential = { sessionKey: session.sessionKey };
+	} else {
+		credential = input;
 	}
 
-	/** Setting null also dismisses the current load error. */
-	set error(value: string | null) {
-		this.actionError = value;
-		if (value === null) this.dismissedLoadErrorAt = this.#query.current.errorUpdatedAt;
-	}
-
-	inBrowser = $derived(sessionStore.user === null);
-	canGiveAccess = $derived(sessionStore.user !== null || sessionStore.steamId !== null);
-
-	constructor() {
-		sessionStore.registerLogoutCleanup(() => {
-			this.seq += 1;
-			this.reading = false;
-			this.actionError = null;
-			this.lastFamilyRead = null;
-			this.lastFriendsRead = null;
-			queryClient.removeQueries({ queryKey: ['me', 'steam-access'] });
-			void clearSteamReads();
-		});
-	}
-
-	/** Reads the own games, friends and, with a session key, the Steam family. */
-	async read(credential: SteamAccessCredential): Promise<boolean> {
-		if (!sessionStore.user) return this.readInBrowser(credential);
-		const userId = sessionStore.user.id;
-		return this.run(async () => {
-			const res = await apiClient.readSteamAccess(credential);
-			if (res.linked) sessionStore.setSteamId(res.steamId);
-			const key = steamAccessKey(userId, res.steamId);
-			queryClient.setQueryData<AccessData>(key, (prev) => ({
-				access: res.access,
-				profile: prev?.profile ?? null
-			}));
-			if (res.linked) void queryClient.invalidateQueries({ queryKey: key });
-			this.lastFamilyRead = res.familyRead;
-			if (res.familyRead !== 'unavailable') familyStore.applyOwn(res.family);
-			this.lastFriendsRead = await this.saveFriendsRead(res);
-			void queryClient.invalidateQueries({ queryKey: ['steam'] });
-		}, m.store_err_access_read());
-	}
-
-	/**
-	 * Keeps the friends' games of a read in this browser; a read without the friend list keeps the
-	 * ones saved before. Null when this browser could not keep them.
-	 */
-	private async saveFriendsRead(res: SteamAccessReadResponse): Promise<number | null> {
-		const reader = steamReader(sessionStore.user?.id ?? null, null);
-		if (!reader || res.friendLibraries === null) return null;
-		try {
-			await saveSteamRead(reader, {
-				games: null,
-				friends: null,
-				friendLibraries: res.friendLibraries
-			});
-			return res.friendLibraries.length;
-		} catch {
-			return null;
-		}
-	}
-
-	/** Reads the own games and friends of a player without a QuickCoop account, for this browser. */
-	private async readInBrowser(credential: SteamAccessCredential): Promise<boolean> {
-		return this.run(async () => {
-			const res = await apiClient.readSteamAccessInBrowser(credential);
+	const userId = sessionStore.user?.id ?? null;
+	try {
+		if (!userId) {
+			const res = await unwrap(api.steam.access.browser.$post({ json: credential }));
 			const readAt = Date.now();
 			const read = {
 				games: res.games,
@@ -153,10 +108,11 @@ class SteamAccessStore {
 				friendLibraries: res.friendLibraries ?? []
 			};
 			try {
-				await saveSteamRead(steamAccountReader(res.steamId), read, readAt);
+				await saveSteamRead(steamReader(null, res.steamId)!, read, readAt);
 			} catch {
 				throw new Error(m.store_err_access_no_storage());
 			}
+			if (sessionStore.user?.id) return { ok: true, familyRead: null, friendsRead: null };
 			queryClient.setQueryData<AccessData>(steamAccessKey(null, res.steamId), {
 				access: browserSummary(res.steamId, {
 					readAt,
@@ -165,58 +121,68 @@ class SteamAccessStore {
 				}),
 				profile: null
 			});
-			this.lastFriendsRead = res.friendLibraries ? res.friendLibraries.length : null;
 			void queryClient.invalidateQueries({ queryKey: ['steam'] });
-		}, m.store_err_access_read());
-	}
-
-	/** Reads the account with the Steam session QCoop Connector finds in this browser. */
-	async readWithConnector(): Promise<boolean> {
-		const session = await readSteamSessionWithConnector(sessionStore.steamId);
-		if (!session.ok) {
-			this.actionError = CONNECTOR_FAILURES[session.reason]();
-			return false;
+			return {
+				ok: true,
+				familyRead: null,
+				friendsRead: res.friendLibraries ? res.friendLibraries.length : null
+			};
 		}
-		return this.read({ sessionKey: session.sessionKey });
-	}
 
-	/** Forgets the saved games and friends, here and in this browser; Steam itself is not changed. */
-	async remove(): Promise<boolean> {
-		return this.run(async () => {
-			const userId = sessionStore.user?.id ?? null;
-			const steamId = sessionStore.steamId;
-			if (userId) await apiClient.deleteSteamAccess();
-			if (steamId) {
-				queryClient.setQueryData<AccessData>(steamAccessKey(userId, steamId), (prev) => ({
-					access: null,
-					profile: prev?.profile ?? null
-				}));
+		const res = await unwrap(api.steam.access.$post({ json: credential }));
+		if (sessionStore.user?.id !== userId) {
+			return { ok: true, familyRead: null, friendsRead: null };
+		}
+		if (res.linked) sessionStore.setSteamId(res.steamId);
+		const key = steamAccessKey(userId, res.steamId);
+		queryClient.setQueryData<AccessData>(key, (prev) => ({
+			access: res.access,
+			profile: prev?.profile ?? null
+		}));
+		if (res.linked) void queryClient.invalidateQueries({ queryKey: key });
+		if (res.familyRead !== 'unavailable') familyStore.applyOwn(res.family);
+		let friendsRead: number | null = null;
+		const reader = steamReader(userId, null);
+		if (reader && res.friendLibraries !== null) {
+			try {
+				await saveSteamRead(reader, {
+					games: null,
+					friends: null,
+					friendLibraries: res.friendLibraries
+				});
+				friendsRead = res.friendLibraries.length;
+			} catch {
+				// IndexedDB may be unavailable; the rest of the read still succeeded.
 			}
-			this.lastFamilyRead = null;
-			this.lastFriendsRead = null;
-			const reader = steamReader(userId, steamId);
-			if (reader) await clearSteamReads(reader);
-			await queryClient.invalidateQueries({ queryKey: ['steam'] });
-		}, m.store_err_access_remove());
-	}
-
-	private async run(task: () => Promise<void>, fallback: string): Promise<boolean> {
-		const seq = this.seq;
-		this.reading = true;
-		this.error = null;
-		try {
-			await task();
-			return true;
-		} catch (err: unknown) {
-			if (seq === this.seq) this.actionError = errorMessage(err, fallback);
-			return false;
-		} finally {
-			if (seq === this.seq) this.reading = false;
 		}
+		void queryClient.invalidateQueries({ queryKey: ['steam'] });
+		return { ok: true, familyRead: res.familyRead, friendsRead };
+	} catch (err: unknown) {
+		return { ok: false, error: errorMessage(err, m.store_err_access_read()) };
 	}
 }
 
-/** The summary of a read saved in this browser, shaped like the one the server keeps. */
+/** Forgets the saved games and friends, here and in this browser; Steam itself is not changed. */
+export async function removeSteamAccess(): Promise<{ ok: true } | { ok: false; error: string }> {
+	const userId = sessionStore.user?.id ?? null;
+	const steamId = sessionStore.steamId;
+	try {
+		if (userId) await unwrap(api.steam.access.$delete());
+		if (steamId && (sessionStore.user?.id ?? null) === userId) {
+			queryClient.setQueryData<AccessData>(steamAccessKey(userId, steamId), (prev) => ({
+				access: null,
+				profile: prev?.profile ?? null
+			}));
+		}
+		const reader = steamReader(userId, steamId);
+		if (reader) await clearSteamReads(reader);
+		await queryClient.invalidateQueries({ queryKey: ['steam'] });
+		return { ok: true };
+	} catch (err: unknown) {
+		return { ok: false, error: errorMessage(err, m.store_err_access_remove()) };
+	}
+}
+
 function browserSummary(
 	steamId: string,
 	saved: Pick<SavedSteamRead, 'readAt' | 'games' | 'friends'>
@@ -228,5 +194,3 @@ function browserSummary(
 		syncedAt: saved.readAt
 	};
 }
-
-export const steamAccessStore = new SteamAccessStore();

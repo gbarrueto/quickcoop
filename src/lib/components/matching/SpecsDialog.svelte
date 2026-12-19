@@ -4,7 +4,7 @@
 	import SpecsFields from '$lib/components/matching/SpecsFields.svelte';
 	import { DEFAULT_PLAYER_SPECS } from '$lib/domain/specs';
 	import * as m from '$lib/paraglide/messages.js';
-	import { requirementsStore } from '$lib/stores/requirements.svelte';
+	import { sessionStore } from '$lib/stores/session.svelte';
 	import type { PlayerSystemSpecs } from '$lib/types';
 
 	let {
@@ -17,13 +17,13 @@
 
 	$effect(() => {
 		if (open) {
-			draft = { ...requirementsStore.getSpecs('self') };
+			draft = { ...sessionStore.getSpecs('self') };
 		}
 	});
 
 	function handleSave(event: SubmitEvent) {
 		event.preventDefault();
-		requirementsStore.updateParticipantSpecs('self', draft);
+		sessionStore.setSpecs('self', draft);
 		open = false;
 	}
 </script>

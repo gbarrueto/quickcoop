@@ -1,13 +1,13 @@
-import { apiClient } from '$lib/api-client';
+import { api, unwrap } from '$lib/api-client';
 import { openAuthPopup, type AuthPopup } from '$lib/auth-popup';
 import * as m from '$lib/paraglide/messages.js';
 import { sessionStore } from '$lib/stores/session.svelte';
 
 /** Sends an Epic authorization code to QuickCoop and returns what to tell the player. */
-type SubmitCode = (authorizationCode: string) => Promise<string>;
+type SubmitCode = (authorizationCode: string) => Promise<string | void>;
 
 const syncMainAccount: SubmitCode = async (code) => {
-	const res = await apiClient.epicSync(code);
+	const res = await unwrap(api.epic.sync.$post({ json: { authorizationCode: code } }));
 	sessionStore.setEpicSync({
 		accountId: res.accountId,
 		displayName: res.displayName,
@@ -38,14 +38,16 @@ export class EpicConnectFlow {
 	readonly #isOpen: () => boolean;
 	readonly #submit: SubmitCode;
 	readonly #connected: () => boolean;
+	readonly #onSynced?: () => void;
 
 	constructor(
 		isOpen: () => boolean,
-		options: { submit?: SubmitCode; connected?: () => boolean } = {}
+		options: { submit?: SubmitCode; connected?: () => boolean; onSynced?: () => void } = {}
 	) {
 		this.#isOpen = isOpen;
 		this.#submit = options.submit ?? syncMainAccount;
 		this.#connected = options.connected ?? (() => Boolean(sessionStore.epicAccountId));
+		this.#onSynced = options.onSynced;
 	}
 
 	get inSyncFlow(): boolean {
@@ -93,7 +95,8 @@ export class EpicConnectFlow {
 				this.popupClosed = false;
 				this.manualFallback = false;
 				this.authCode = '';
-				this.syncNotice = notice;
+				this.syncNotice = notice ?? null;
+				this.#onSynced?.();
 			}
 		} catch (err) {
 			if (!this.#isOpen() || reqSeq !== this.#flowSeq) return;

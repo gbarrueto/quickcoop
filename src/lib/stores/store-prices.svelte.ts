@@ -1,7 +1,7 @@
 import { SvelteMap } from 'svelte/reactivity';
-import { apiClient } from '$lib/api-client';
+import { api, unwrap } from '$lib/api-client';
 import { STEAM_PRICE_BATCH, type SteamCurrency } from '$lib/domain/currency';
-import { formatGamePrice } from '$lib/domain/matching';
+import { formatGamePrice, isFreePrice } from '$lib/domain/matching';
 import type { GamePrice } from '$lib/types';
 import { sessionStore } from './session.svelte';
 
@@ -9,10 +9,6 @@ type RegionalPrice =
 	| { state: 'loading' }
 	| { state: 'read'; price: GamePrice | null }
 	| { state: 'unavailable' };
-
-function isFree(price: GamePrice | null | undefined): boolean {
-	return price != null && price.initial === 0 && price.final === 0;
-}
 
 class StorePricesStore {
 	/** Keyed by `currency:appId`; 'failed' when the server could not read it. */
@@ -48,7 +44,9 @@ class StorePricesStore {
 					: null
 				: formatGamePrice(catalog);
 		const alreadyFreeOrOwned =
-			typeof catalog === 'string' ? catalog === 'Free' || catalog === 'Owned' : isFree(catalog);
+			typeof catalog === 'string'
+				? catalog === 'Free' || catalog === 'Owned'
+				: isFreePrice(catalog);
 		if (!steamAppId || alreadyFreeOrOwned) return fallback;
 		const regional = this.#lookup(steamAppId);
 		if (regional.state === 'read') return formatGamePrice(regional.price);
@@ -82,7 +80,8 @@ class StorePricesStore {
 	async #read(currency: SteamCurrency, ids: number[]): Promise<void> {
 		let prices: Record<string, GamePrice | null> = {};
 		try {
-			prices = (await apiClient.steamPrices(currency, ids)).prices;
+			prices = (await unwrap(api.steam.prices.$get({ query: { currency, appids: ids.join(',') } })))
+				.prices;
 		} catch {
 			// Each app below then counts as failed.
 		}

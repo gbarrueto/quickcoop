@@ -22,11 +22,8 @@
 
 	const epic = new EpicConnectFlow(() => open, {
 		submit: (code) => secondAccountsStore.addEpic(code),
+		onSynced: () => (open = false),
 		connected: () => false
-	});
-
-	$effect(() => {
-		if (epic.syncNotice) open = false;
 	});
 
 	let storeName = $derived(STORES[store].name);

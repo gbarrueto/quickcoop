@@ -1,31 +1,29 @@
 import { browser } from '$app/environment';
-import { apiClient, type LibraryLoadProgress } from '$lib/api-client';
+import type { QueryObserverResult } from '@tanstack/svelte-query';
+import { api, epicLibrary, steamLibrary, unwrap, type LibraryLoadProgress } from '$lib/api-client';
 import { errorMessage } from '$lib/api-errors';
 import { singleAccountProfile } from '$lib/domain/friends';
-import { dedupeGameCards, toImportedGameCard } from '$lib/domain/matching';
+import { dedupeGameCards, toImportedGameCard, toLibrarySnapshot } from '$lib/domain/matching';
 import { getTopPlayedTags } from '$lib/domain/recommendations';
-import { STORE_IDS, type StoreId } from '$lib/platforms';
+import type { StoreId } from '$lib/platforms';
 import * as m from '$lib/paraglide/messages.js';
 import { queryClient, queryKeys, reactiveQuery } from '$lib/query-client.svelte';
 import { gameVisibilityStore } from '$lib/stores/game-visibility.svelte';
 import { secondAccountsStore } from '$lib/stores/second-accounts.svelte';
-import { savedSteamRead, steamAccountReader, type SavedSteamRead } from '$lib/steam-read-cache';
+import { savedSteamRead, steamReader, type SavedSteamRead } from '$lib/steam-read-cache';
 import { sessionStore } from '$lib/stores/session.svelte';
 import type { FriendProfile, GameCard } from '$lib/types';
 
 const NEW_GAMES_NOTICE_THRESHOLD = 5;
-
-function perStore<T>(value: () => T): Record<StoreId, T> {
-	return Object.fromEntries(STORE_IDS.map((store) => [store, value()])) as Record<StoreId, T>;
-}
+const GAMEPASS_KEY = ['gamepass'] as const;
 
 function isCounted(game: GameCard): boolean {
 	return gameVisibilityStore.isVisible(game);
 }
 
 function browserSteamRead(steamId: string): Promise<SavedSteamRead | null> {
-	if (sessionStore.user) return Promise.resolve(null);
-	return savedSteamRead(steamAccountReader(steamId));
+	const reader = sessionStore.user ? null : steamReader(null, steamId);
+	return reader ? savedSteamRead(reader) : Promise.resolve(null);
 }
 
 class LibraryStore {
@@ -35,7 +33,10 @@ class LibraryStore {
 	);
 	private hasGamePass = $derived(sessionStore.localReady && sessionStore.hasGamePass);
 
-	progress = $state<Record<StoreId, LibraryLoadProgress | null>>(perStore(() => null));
+	progress = $state<{ steam: LibraryLoadProgress | null; epic: LibraryLoadProgress | null }>({
+		steam: null,
+		epic: null
+	});
 
 	#steamLibraryQuery = reactiveQuery(() => {
 		const steamId = this.steamId;
@@ -44,7 +45,7 @@ class LibraryStore {
 			queryFn: async () => {
 				const id = steamId ?? '';
 				try {
-					const res = await apiClient.steamLibrary(id, {
+					const res = await steamLibrary(id, {
 						onProgress: (p) => {
 							if (this.steamId === id) this.progress.steam = p;
 						}
@@ -65,10 +66,10 @@ class LibraryStore {
 	#steamFriendsQuery = reactiveQuery(() => {
 		const steamId = this.steamId;
 		return {
-			queryKey: queryKeys.steamFriends(steamId ?? ''),
+			queryKey: ['steam', 'friends', steamId ?? ''],
 			queryFn: async () => {
 				const id = steamId ?? '';
-				const res = await apiClient.steamFriends(id);
+				const res = await unwrap(api.steam.friends.$get({ query: { steamId: id } }));
 				if (!res.isPrivate) return res;
 				const saved = await browserSteamRead(id);
 				return saved?.friends ? { isPrivate: false, friends: saved.friends } : res;
@@ -81,11 +82,11 @@ class LibraryStore {
 	#epicLibraryQuery = reactiveQuery(() => {
 		const epicAccountId = this.epicAccountId;
 		return {
-			queryKey: queryKeys.epicLibrary(epicAccountId ?? ''),
+			queryKey: ['epic', 'library', epicAccountId ?? ''],
 			queryFn: async () => {
 				const id = epicAccountId ?? '';
 				try {
-					return await apiClient.epicLibrary({
+					return await epicLibrary({
 						onProgress: (p) => {
 							if (this.epicAccountId === id) this.progress.epic = p;
 						}
@@ -102,16 +103,16 @@ class LibraryStore {
 	#epicFriendsQuery = reactiveQuery(() => {
 		const epicAccountId = this.epicAccountId;
 		return {
-			queryKey: queryKeys.epicFriends(epicAccountId ?? ''),
-			queryFn: () => apiClient.epicFriends(),
+			queryKey: ['epic', 'friends', epicAccountId ?? ''],
+			queryFn: () => unwrap(api.epic.friends.$get()),
 			staleTime: 10 * 60_000,
 			enabled: browser && Boolean(epicAccountId)
 		};
 	});
 
 	#gamePassQuery = reactiveQuery(() => ({
-		queryKey: queryKeys.gamepass,
-		queryFn: () => apiClient.gamePassCatalog(),
+		queryKey: GAMEPASS_KEY,
+		queryFn: () => unwrap(api.gamepass.$get()),
 		staleTime: 30 * 60_000,
 		enabled: browser && this.hasGamePass
 	}));
@@ -192,6 +193,8 @@ class LibraryStore {
 		])
 	);
 
+	ownLibrarySnapshot = $derived(toLibrarySnapshot(this.allUserGames));
+
 	isAnyLibraryLoading = $derived(
 		Boolean(
 			(this.steamId && this.#steamLibraryQuery.current.isLoading) ||
@@ -212,23 +215,17 @@ class LibraryStore {
 		)
 	);
 
-	loadError = $derived(
-		(this.steamId && this.#steamLibraryQuery.current.error
-			? errorMessage(this.#steamLibraryQuery.current.error, m.store_err_steam_library())
-			: null) ??
-			(this.epicAccountId && this.#epicLibraryQuery.current.error
-				? errorMessage(this.#epicLibraryQuery.current.error, m.store_err_epic_library())
-				: null) ??
-			(this.hasGamePass && this.#gamePassQuery.current.error
-				? errorMessage(this.#gamePassQuery.current.error, m.store_err_gamepass())
-				: null) ??
-			(this.steamId && this.#steamFriendsQuery.current.error
-				? errorMessage(this.#steamFriendsQuery.current.error, m.store_err_steam_friends())
-				: null) ??
-			(this.epicAccountId && this.#epicFriendsQuery.current.error
-				? errorMessage(this.#epicFriendsQuery.current.error, m.store_err_epic_friends())
-				: null)
-	);
+	loadError = $derived.by(() => {
+		const checks: Array<[unknown, QueryObserverResult<unknown, Error>, () => string]> = [
+			[this.steamId, this.#steamLibraryQuery.current, m.store_err_steam_library],
+			[this.epicAccountId, this.#epicLibraryQuery.current, m.store_err_epic_library],
+			[this.hasGamePass, this.#gamePassQuery.current, m.store_err_gamepass],
+			[this.steamId, this.#steamFriendsQuery.current, m.store_err_steam_friends],
+			[this.epicAccountId, this.#epicFriendsQuery.current, m.store_err_epic_friends]
+		];
+		const hit = checks.find(([enabled, query]) => enabled && query.error);
+		return hit ? errorMessage(hit[1].error, hit[2]()) : null;
+	});
 
 	indexingNotice = $derived.by<LibraryLoadProgress | null>(() => {
 		let newGames = 0;
@@ -255,8 +252,8 @@ class LibraryStore {
 	#recommendationsQuery = reactiveQuery(() => {
 		const tags = this.recommendationTags;
 		return {
-			queryKey: queryKeys.recommendations(tags),
-			queryFn: () => apiClient.catalogRecommendations(tags),
+			queryKey: ['catalog', 'recommendations', [...tags].toSorted().join(',')],
+			queryFn: () => unwrap(api.catalog.recommendations.$get({ query: { tags: tags.join(',') } })),
 			staleTime: 10 * 60_000,
 			enabled: browser && this.recommendationsReady
 		};
@@ -271,19 +268,16 @@ class LibraryStore {
 
 	constructor() {
 		sessionStore.registerLogoutCleanup(() => {
-			this.progress = perStore(() => null);
-			queryClient.removeQueries({ queryKey: ['steam'] });
-			queryClient.removeQueries({ queryKey: ['epic'] });
-			queryClient.removeQueries({ queryKey: ['catalog', 'recommendations'] });
+			this.progress = { steam: null, epic: null };
 		});
 	}
 
 	async reloadAll(): Promise<void> {
-		this.progress = perStore(() => null);
+		this.progress = { steam: null, epic: null };
 		await Promise.all([
 			queryClient.invalidateQueries({ queryKey: ['steam'] }),
 			queryClient.invalidateQueries({ queryKey: ['epic'] }),
-			queryClient.invalidateQueries({ queryKey: queryKeys.gamepass }),
+			queryClient.invalidateQueries({ queryKey: GAMEPASS_KEY }),
 			queryClient.invalidateQueries({ queryKey: ['catalog', 'recommendations'] })
 		]);
 	}

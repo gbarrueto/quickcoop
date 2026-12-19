@@ -12,7 +12,7 @@
 		Star,
 		XCircle
 	} from '@lucide/svelte';
-	import { apiClient } from '$lib/api-client';
+	import { api, unwrap } from '$lib/api-client';
 	import { errorMessage } from '$lib/api-errors';
 	import GameCover from '$lib/components/GameCover.svelte';
 	import Modal from '$lib/components/Modal.svelte';
@@ -29,12 +29,10 @@
 	} from '$lib/domain/specs';
 	import { getProfileDisplayName } from '$lib/domain/friends';
 	import * as m from '$lib/paraglide/messages.js';
-	import { queryKeys } from '$lib/query-client.svelte';
 	import { friendsStore } from '$lib/stores/friends.svelte';
 	import { gameVisibilityStore } from '$lib/stores/game-visibility.svelte';
 	import { matchingStore } from '$lib/stores/matching.svelte';
 	import { sessionStore } from '$lib/stores/session.svelte';
-	import { requirementsStore } from '$lib/stores/requirements.svelte';
 	import type { GameCard } from '$lib/types';
 
 	let {
@@ -56,8 +54,16 @@
 		const current = game;
 		const steamAppId = current?.platform === 'steam' ? current.appId : 0;
 		return {
-			queryKey: queryKeys.requirements(current?.storeGameId ?? ''),
-			queryFn: () => apiClient.steamRequirements(steamAppId, current?.name ?? ''),
+			queryKey: ['requirements', current?.storeGameId ?? ''],
+			queryFn: () =>
+				unwrap(
+					api.steam.requirements.$get({
+						query: {
+							appId: String(steamAppId),
+							...(current?.name ? { searchName: current.name } : {})
+						}
+					})
+				),
 			enabled: browser && Boolean(current && !hasRequirementDetails(current.requirements)),
 			staleTime: 30 * 60_000
 		};
@@ -272,7 +278,7 @@
 
 					<div class="space-y-2.5">
 						{#each participants as participant (participant.id)}
-							{@const specs = requirementsStore.getSpecs(participant.id)}
+							{@const specs = sessionStore.getSpecs(participant.id)}
 							{@const evaluation = requirements
 								? evaluateParticipantCompatibility(specs, requirements)
 								: null}
@@ -343,7 +349,7 @@
 										<SpecsFields
 											compact
 											{specs}
-											onChange={(next) => requirementsStore.updateParticipantSpecs(participant.id, next)}
+											onChange={(next) => sessionStore.setSpecs(participant.id, next)}
 										/>
 									</div>
 								{/if}

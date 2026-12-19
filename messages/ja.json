@@ -614,8 +614,6 @@
 	"store_err_requirements": "PC動作環境を取得できませんでした。",
 	"store_err_second_load": "追加アカウントを読み込めませんでした。",
 	"store_err_second_add_steam": "Steamアカウントを追加できませんでした。",
-	"store_second_epic_added": "{name}から{count}本のゲームを追加しました。",
-	"store_second_epic_fallback_name": "このEpicアカウント",
 	"store_err_second_remove": "アカウントを削除できませんでした。",
 	"store_err_link_steam": "Steamアカウントを紐づけられませんでした。",
 	"store_err_link_epic": "Epicアカウントを紐づけられませんでした。",

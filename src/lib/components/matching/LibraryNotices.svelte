@@ -9,7 +9,7 @@
 	import { friendsStore } from '$lib/stores/friends.svelte';
 	import { gameVisibilityStore } from '$lib/stores/game-visibility.svelte';
 	import { libraryStore } from '$lib/stores/library.svelte';
-	import { steamAccessStore } from '$lib/stores/steam-access.svelte';
+	import { sessionStore } from '$lib/stores/session.svelte';
 
 	const TONES = {
 		error: {
@@ -55,7 +55,7 @@
 </script>
 
 {#snippet readWithAccess()}
-	{#if steamAccessStore.canGiveAccess}
+	{#if sessionStore.user || sessionStore.steamId}
 		<button type="button" onclick={() => (accessOpen = true)} class="pill-btn is-sm mt-2">
 			{m.notice_read_with_access()}
 		</button>

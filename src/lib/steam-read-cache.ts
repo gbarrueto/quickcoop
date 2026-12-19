@@ -12,12 +12,7 @@ const STORE = 'steamReads';
  */
 export function steamReader(userId: string | null, steamId: string | null): string | null {
 	if (userId) return `user:${userId}`;
-	return steamId ? steamAccountReader(steamId) : null;
-}
-
-/** The reader of a player without a QuickCoop account, by the Steam account they signed in to. */
-export function steamAccountReader(steamId: string): string {
-	return `steam:${steamId}`;
+	return steamId ? `steam:${steamId}` : null;
 }
 
 /** What one read with the player's own Steam access found. */
@@ -75,22 +70,6 @@ export async function savedSteamRead(reader: string): Promise<SavedSteamRead | n
 	} catch {
 		return null;
 	}
-}
-
-/** One friend's saved games with the time of the read, or null when that read did not include them. */
-export async function savedFriendGames(
-	reader: string,
-	friendSteamId: string
-): Promise<{ games: FriendLibraryRead['games']; readAt: number } | null> {
-	const saved = await savedSteamRead(reader);
-	const games = saved?.friendGames[friendSteamId];
-	return saved && games ? { games, readAt: saved.readAt } : null;
-}
-
-/** The SteamIDs of the friends whose games the reader's last read saved. */
-export async function savedFriendIds(reader: string): Promise<string[]> {
-	const saved = await savedSteamRead(reader);
-	return saved ? Object.keys(saved.friendGames) : [];
 }
 
 /** Forgets the saved read of one reader, or of every reader in this browser. */

@@ -11,7 +11,7 @@
 	import * as m from '$lib/paraglide/messages.js';
 	import { familyStore } from '$lib/stores/family.svelte';
 	import { sessionStore } from '$lib/stores/session.svelte';
-	import { steamAccessStore } from '$lib/stores/steam-access.svelte';
+	import { steamAccess } from '$lib/stores/steam-access.svelte';
 	import AccountSection from './AccountSection.svelte';
 	import DisconnectControl from './DisconnectControl.svelte';
 	import SecondAccountRows from './SecondAccountRows.svelte';
@@ -25,7 +25,7 @@
 	let confirmingEpic = $state(false);
 
 	let accessReadOn = $derived(
-		steamAccessStore.access ? formatShortDate(steamAccessStore.access.syncedAt, false) : null
+		steamAccess.access ? formatShortDate(steamAccess.access.syncedAt, false) : null
 	);
 	let familyNames = $derived(
 		(familyStore.own?.members ?? [])
@@ -35,8 +35,8 @@
 	let steamSubtitle = $derived(
 		!sessionStore.steamId
 			? m.account_not_connected()
-			: steamAccessStore.profile
-				? steamAccessStore.profile.name
+			: steamAccess.profile
+				? steamAccess.profile.name
 				: m.account_connected()
 	);
 	let importSubtitle = $derived(
@@ -102,10 +102,10 @@
 	<button
 		type="button"
 		onclick={() => (accessOpen = true)}
-		disabled={steamAccessStore.loading}
+		disabled={steamAccess.loading}
 		class="pill-btn shrink-0"
 	>
-		{steamAccessStore.access ? m.common_update() : m.account_give_access()}
+		{steamAccess.access ? m.common_update() : m.account_give_access()}
 	</button>
 {/snippet}
 
@@ -138,9 +138,9 @@
 	{#if sessionStore.steamId}
 		{@render subRow(
 			m.account_steam_access(),
-			steamAccessStore.access && accessReadOn
+			steamAccess.access && accessReadOn
 				? m.account_steam_access_saved({
-						count: steamAccessStore.access.gameCount,
+						count: steamAccess.access.gameCount,
 						date: accessReadOn
 					})
 				: m.account_not_given(),

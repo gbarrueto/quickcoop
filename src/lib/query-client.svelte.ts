@@ -23,21 +23,7 @@ export const queryClient = new QueryClient({
 });
 
 export const queryKeys = {
-	trending: ['trending'] as const,
-	gamepass: ['gamepass'] as const,
-	steamLibrary: (steamId: string) => ['steam', 'library', steamId] as const,
-	steamFriendLibrary: (steamId: string) => ['steam', 'friend-library', steamId] as const,
-	steamFriends: (steamId: string) => ['steam', 'friends', steamId] as const,
-	friendSteamFamily: (userId: string) => ['steam', 'family', userId] as const,
-	epicLibrary: (accountId: string) => ['epic', 'library', accountId] as const,
-	epicFriends: (accountId: string) => ['epic', 'friends', accountId] as const,
-	epicFriendLibrary: (userId: string) => ['epic', 'friend-library', userId] as const,
-	secondEpicLibrary: (id: string, syncedAt: number) =>
-		['epic', 'second-library', id, syncedAt] as const,
-	friendSecondAccounts: (userId: string) => ['second-accounts', 'of', userId] as const,
-	requirements: (storeGameId: string) => ['requirements', storeGameId] as const,
-	recommendations: (tags: string[]) =>
-		['catalog', 'recommendations', [...tags].toSorted().join(',')] as const
+	steamLibrary: (steamId: string) => ['steam', 'library', steamId] as const
 };
 
 type ObserverOptions<T> = QueryObserverOptions<T, Error, T, T, QueryKey>;
@@ -96,4 +82,21 @@ export function reactiveQueries<T>(options: () => ObserverOptions<T>[]): {
 			return results as QueryObserverResult<T, Error>[];
 		}
 	};
+}
+
+/** Projects parallel query items and results into a record, skipping undefined projections. */
+export function mapQueryResults<K, T, R>(
+	items: K[],
+	results: QueryObserverResult<T, Error>[],
+	keyOf: (item: K) => string,
+	project: (result: QueryObserverResult<T, Error>, item: K) => R | undefined
+): Record<string, R> {
+	const map: Record<string, R> = {};
+	for (let i = 0; i < items.length; i++) {
+		const res = results[i];
+		if (!res) continue;
+		const value = project(res, items[i]);
+		if (value !== undefined) map[keyOf(items[i])] = value;
+	}
+	return map;
 }
