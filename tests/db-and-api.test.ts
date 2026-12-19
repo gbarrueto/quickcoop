@@ -434,6 +434,16 @@ describe('Turso/libSQL persistence & Hono API', () => {
 		expect(await savedCurrency()).toBeNull();
 	});
 
+	it('says Steam failed, not that nothing matched, when the store cannot be reached', async () => {
+		const search = await req('/api/steam/search?term=portal');
+		expect(search.status).toBe(502);
+		expect((await search.json()).code).toBe('steam_search_failed');
+
+		const requirements = await req('/api/steam/requirements?appId=620');
+		expect(requirements.status).toBe(502);
+		expect((await requirements.json()).code).toBe('steam_reqs_failed');
+	});
+
 	it('reads Steam prices in a currency from its store in one request and serves them again from the cache', async () => {
 		const asked: string[] = [];
 		fakeFetch = mockFetch((rawUrl) => {
