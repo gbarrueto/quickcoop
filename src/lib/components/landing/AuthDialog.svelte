@@ -2,7 +2,7 @@
 	import { goto } from '$app/navigation';
 	import { Gamepad2, Link2, Loader2 } from '@lucide/svelte';
 	import Modal from '$lib/components/Modal.svelte';
-	import { apiClient, type PendingGuestConnections } from '$lib/api-client';
+	import { api, unwrap, type PendingGuestConnections } from '$lib/api-client';
 	import { translateApiError } from '$lib/api-errors';
 	import { getAuthClient } from '$lib/auth-client';
 	import CurrencySelect from '$lib/components/account/CurrencySelect.svelte';
@@ -74,7 +74,9 @@
 			password = '';
 			if (mode === 'signup' && preferredCurrency) {
 				// The account exists by now, so a failed save does not undo the sign-up.
-				await apiClient.setPreferredCurrency(preferredCurrency).catch(() => {});
+				await unwrap(
+					api.me['preferred-currency'].$put({ json: { preferredCurrency } })
+				).catch(() => {});
 			}
 			const pending = await sessionStore.onAuthSuccess();
 			if (pending && (pending.steamId || pending.epic)) {

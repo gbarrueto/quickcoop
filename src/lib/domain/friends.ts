@@ -4,12 +4,16 @@ import {
 	canMergeProfiles,
 	friendSecondLibraries,
 	identityKey,
+	isFriendExcluded,
+	isIdentityReadable,
 	isLocalIdentity,
+	mergeLibrarySnapshots,
 	mergeProfileIdentities,
 	profileOwner,
 	type FriendStatus,
 	type SecondLibraries
 } from './matching';
+import type { MatchPlayer, SteamFamily } from './steam-family';
 
 export function getProfileDisplayName(profile: Pick<FriendProfile, 'identities'>): string {
 	return profile.identities[0]?.displayName || 'Unknown player';
@@ -33,26 +37,6 @@ export function singleAccountProfile(identity: IdentityRef): FriendProfile {
 		identities: [identity],
 		selected: false
 	};
-}
-
-/**
- * Keeps the party picked so far when the friend list is rebuilt: a friend stays selected
- * if it was, or if one of its accounts belonged to a selected friend.
- */
-export function keepSelection(previous: FriendProfile[], next: FriendProfile[]): FriendProfile[] {
-	const profiles = new Set<string>();
-	const accounts = new Set<string>();
-	for (const friend of previous) {
-		if (!friend.selected) continue;
-		profiles.add(friend.profileId);
-		for (const id of friend.identities) accounts.add(identityKey(id));
-	}
-	return next.map((profile) => ({
-		...profile,
-		selected:
-			profiles.has(profile.profileId) ||
-			profile.identities.some((id) => accounts.has(identityKey(id)))
-	}));
 }
 
 type LinkResult =
@@ -165,9 +149,27 @@ export function friendLibraries(
 	const sources: Array<{ source: AccountStore; library: FriendLibrarySnapshot }> = [];
 	for (const identity of profile.identities) {
 		const library = libraries[identityKey(identity)];
-		if (library && isAccountStore(identity.platform)) {
+		if (library && isAccountStore(identity.platform) && isIdentityReadable(identity, libraries)) {
 			sources.push({ source: identity.platform, library });
 		}
 	}
 	return [...sources, ...friendSecondLibraries(profile, secondLibraries)];
+}
+
+/** A selected friend as a party member for matching, or null when no library of theirs can be read. */
+export function friendMatchPlayer(
+	profile: FriendProfile,
+	libraries: Record<string, FriendLibrarySnapshot>,
+	secondLibraries: SecondLibraries = {},
+	family?: SteamFamily
+): MatchPlayer | null {
+	if (isFriendExcluded(profile, libraries, secondLibraries)) return null;
+	const entries = friendLibraries(profile, libraries, secondLibraries);
+	return {
+		library: mergeLibrarySnapshots(entries.map((entry) => entry.library)),
+		offSteam: mergeLibrarySnapshots(
+			entries.filter((entry) => entry.source !== 'steam').map((entry) => entry.library)
+		),
+		family
+	};
 }

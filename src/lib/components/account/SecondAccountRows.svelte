@@ -33,7 +33,7 @@
 			: m.second_notice_added({ name: displayName });
 		if (secondAccountsStore.loadingLibraries[account.id])
 			return { name, rest: m.second_notice_reading(), caution: false, done: false };
-		if (secondAccountsStore.privateAccounts.includes(account)) {
+		if (secondAccountsStore.libraries[account.id] === null) {
 			return { name, rest: m.second_notice_private(), caution: true, done: false };
 		}
 		const count = secondAccountsStore.libraries[account.id]?.length ?? account.gamesCount ?? 0;
@@ -51,7 +51,7 @@
 	<div class="flex items-center justify-between gap-4 pl-10.5">
 		<span class="flex min-w-0 flex-col gap-0.5">
 			<span class="truncate text-sm">{nameOf(account)}</span>
-			{#if secondAccountsStore.privateAccounts.includes(account)}
+			{#if secondAccountsStore.libraries[account.id] === null}
 				<span class="text-[13px] text-amber-200">{m.lobby_private_library_one()}</span>
 			{:else if account.gamesCount !== null}
 				<span class="text-[13px] text-muted-foreground">

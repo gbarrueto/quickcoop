@@ -1,9 +1,10 @@
 import { clearSteamReads, steamReader } from '$lib/steam-read-cache';
 import { goto } from '$app/navigation';
-import { sanitizePlayerSpecs } from '$lib/domain/specs';
+import { DEFAULT_PLAYER_SPECS, sanitizePlayerSpecs } from '$lib/domain/specs';
 import type { SteamCurrency } from '$lib/domain/currency';
 import { browser } from '$app/environment';
-import { apiClient, type PendingGuestConnections } from '$lib/api-client';
+import type { InferResponseType } from 'hono/client';
+import { api, unwrap, type PendingGuestConnections } from '$lib/api-client';
 import { errorMessage } from '$lib/api-errors';
 import { getAuthClient } from '$lib/auth-client';
 import { clearLocalState, loadLocalState, saveLocalState } from '$lib/domain/local-state';
@@ -30,6 +31,7 @@ class SessionStore {
 	hasGamePass = $state(false);
 	importedGames = $state<ImportedGame[]>([]);
 	playerSpecs = $state<PlayerSystemSpecs | null>(null);
+	friendSpecs = $state<Record<string, PlayerSystemSpecs>>({});
 	/** The currency the signed-in player sees Steam prices in, or null when not chosen. */
 	preferredCurrency = $state<SteamCurrency | null>(null);
 	localReady = $state(false);
@@ -50,7 +52,7 @@ class SessionStore {
 		}
 	}
 
-	initLocal(): void {
+	private initLocal(): void {
 		if (this.localReady) return;
 		const local = loadLocalState();
 		this.steamId = local.steamId;
@@ -81,7 +83,7 @@ class SessionStore {
 		return this.hydratePromise;
 	}
 
-	private applyMe(me: Awaited<ReturnType<typeof apiClient.getMe>>): void {
+	private applyMe(me: InferResponseType<typeof api.me.$get, 200>): void {
 		this.user = me.user;
 		this.serverAnswered = true;
 		// Server is the source of truth for Epic synced snapshots.
@@ -105,7 +107,7 @@ class SessionStore {
 		this.initLocal();
 
 		try {
-			this.applyMe(await apiClient.getMe());
+			this.applyMe(await unwrap(api.me.$get()));
 		} catch {
 			// Offline or initial cold load — local state still works
 		} finally {
@@ -158,6 +160,18 @@ class SessionStore {
 		saveLocalState({ importedGames: games });
 	}
 
+	getSpecs(participantId: string): PlayerSystemSpecs {
+		if (participantId === 'self') return this.playerSpecs ?? DEFAULT_PLAYER_SPECS;
+		return this.friendSpecs[participantId] ?? DEFAULT_PLAYER_SPECS;
+	}
+
+	setSpecs(participantId: string, specs: PlayerSystemSpecs): void {
+		const cleanSpecs = sanitizePlayerSpecs(specs);
+		if (!cleanSpecs) return;
+		if (participantId === 'self') this.setPlayerSpecs(cleanSpecs);
+		else this.friendSpecs[participantId] = cleanSpecs;
+	}
+
 	setPlayerSpecs(specs: PlayerSystemSpecs): void {
 		this.playerSpecs = specs;
 		saveLocalState({ playerSpecs: specs });
@@ -172,7 +186,17 @@ class SessionStore {
 		this.saveSpecsTimer = setTimeout(() => {
 			this.saveSpecsTimer = null;
 			if (this.user?.id !== userId) return;
-			void apiClient.saveSpecs(snapshot).catch(() => {});
+			void unwrap(
+				api.me.specs.$patch(
+					{},
+					{
+						init: {
+							headers: { 'Content-Type': 'application/json' },
+							body: JSON.stringify(snapshot)
+						}
+					}
+				)
+			).catch(() => {});
 		}, 400);
 	}
 
@@ -181,7 +205,9 @@ class SessionStore {
 		const previous = this.preferredCurrency;
 		this.preferredCurrency = currency;
 		try {
-			const saved = await apiClient.setPreferredCurrency(currency);
+			const saved = await unwrap(
+				api.me['preferred-currency'].$put({ json: { preferredCurrency: currency } })
+			);
 			this.preferredCurrency = saved.preferredCurrency;
 		} catch (err) {
 			this.preferredCurrency = previous;
@@ -192,7 +218,7 @@ class SessionStore {
 	async disconnectSteam(): Promise<void> {
 		const reader = steamReader(this.user?.id ?? null, this.steamId);
 		try {
-			await apiClient.steamDisconnect();
+			await unwrap(api.steam.disconnect.$post());
 		} finally {
 			this.setSteamId(null);
 			if (reader) void clearSteamReads(reader);
@@ -201,7 +227,7 @@ class SessionStore {
 
 	async disconnectEpic(): Promise<void> {
 		try {
-			await apiClient.epicDisconnect();
+			await unwrap(api.epic.auth.disconnect.$post());
 		} finally {
 			this.clearEpicState();
 			saveLocalState({ epicAccountId: null });
@@ -221,9 +247,11 @@ class SessionStore {
 		this.hasGamePass = false;
 		this.importedGames = [];
 		this.playerSpecs = null;
+		this.friendSpecs = {};
 		this.preferredCurrency = null;
 		this.pendingGuest = null;
 		clearLocalState();
+		void clearSteamReads();
 		for (const cleanup of this.logoutCleanups) {
 			cleanup();
 		}
@@ -232,7 +260,7 @@ class SessionStore {
 	}
 
 	async onAuthSuccess(): Promise<PendingGuestConnections | null> {
-		const me = await apiClient.getMe();
+		const me = await unwrap(api.me.$get());
 		const rawPending = me.pendingGuest;
 		const pendingSteam =
 			rawPending?.steamId && rawPending.steamId !== me.accounts.steamId ? rawPending.steamId : null;
@@ -269,10 +297,15 @@ class SessionStore {
 
 		const tasks: Array<Promise<void>> = [];
 		if (choices.linkSteam && pending?.steamId) {
-			tasks.push(link(apiClient.steamLink(pending.steamId), m.store_err_link_steam()));
+			tasks.push(
+				link(
+					unwrap(api.steam.link.$post({ json: { steamId: pending.steamId } })),
+					m.store_err_link_steam()
+				)
+			);
 		}
 		if (choices.linkEpic && pending?.epic) {
-			tasks.push(link(apiClient.epicMigrateSession(), m.store_err_link_epic()));
+			tasks.push(link(unwrap(api.epic.auth.migrate.$post()), m.store_err_link_epic()));
 		}
 
 		await Promise.all(tasks);
@@ -282,7 +315,7 @@ class SessionStore {
 				Boolean(pending?.steamId && !choices.linkSteam) ||
 				Boolean(pending?.epic && !choices.linkEpic);
 			if (hasUnselected) {
-				await apiClient.discardGuestConnections().catch(() => {});
+				await unwrap(api.auth['discard-guest'].$post()).catch(() => {});
 			}
 			this.pendingGuest = null;
 		}
@@ -292,11 +325,9 @@ class SessionStore {
 	}
 
 	async skipGuestLink(): Promise<void> {
-		this.pendingGuest = null;
-		await apiClient.discardGuestConnections().catch(() => {});
 		this.steamId = null;
 		this.clearEpicState();
-		await this.resetGuestAndHydrate();
+		await this.confirmGuestLink({ linkSteam: false, linkEpic: false });
 	}
 }
 

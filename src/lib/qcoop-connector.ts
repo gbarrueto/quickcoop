@@ -39,7 +39,7 @@ function requestExtension<T>(
 }
 
 /** The installed extension, or null when it does not answer in time. */
-export function detectConnector(timeoutMs = DETECT_TIMEOUT_MS): Promise<ConnectorInfo | null> {
+export function detectConnector(): Promise<ConnectorInfo | null> {
 	return requestExtension<ConnectorInfo | null>(
 		{ type: 'epic-ext-ping' },
 		(data) => {
@@ -51,7 +51,7 @@ export function detectConnector(timeoutMs = DETECT_TIMEOUT_MS): Promise<Connecto
 					: ['epic']
 			};
 		},
-		timeoutMs,
+		DETECT_TIMEOUT_MS,
 		null
 	);
 }

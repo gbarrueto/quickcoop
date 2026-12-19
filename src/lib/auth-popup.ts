@@ -9,7 +9,7 @@ export const AUTH_POPUP_CHANNEL = 'qcoop-auth-popup';
  * The popup sends both, so the handler must ignore an answer it already handled.
  * Returns the cleanup.
  */
-export function listenForPopupAnswers(onMessage: (data: unknown) => void): () => void {
+function listenForPopupAnswers(onMessage: (data: unknown) => void): () => void {
 	const onWindowMessage = (event: MessageEvent) => {
 		if (event.origin === window.location.origin) onMessage(event.data);
 	};
@@ -58,7 +58,7 @@ export function openAuthPopup(url: string, name: string, onClosed: () => void): 
 	};
 }
 
-export type PopupMessage = {
+type PopupMessage = {
 	type?: string;
 	error?: string;
 	code?: string;
@@ -66,7 +66,7 @@ export type PopupMessage = {
 	[key: string]: unknown;
 };
 
-export type AuthPopupResult<T> = { ok: true; value: T } | { ok: false; error: string | null };
+type AuthPopupResult<T> = { ok: true; value: T } | { ok: false; error: string | null };
 
 export type RunningAuthPopup<T> = {
 	done: Promise<AuthPopupResult<T>>;

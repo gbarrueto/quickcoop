@@ -4,7 +4,7 @@
 	import Avatar from '$lib/components/Avatar.svelte';
 	import Modal from '$lib/components/Modal.svelte';
 	import SearchField from '$lib/components/SearchField.svelte';
-	import type { SteamProfile } from '$lib/api-client';
+	import { api, unwrap, type SteamProfile } from '$lib/api-client';
 	import SteamAccessDialog from '$lib/components/account/SteamAccessDialog.svelte';
 	import { getInitials } from '$lib/domain/friends';
 	import { formatShortDate } from '$lib/format';
@@ -73,7 +73,8 @@
 	}
 
 	const lookupMutation = createMutation(() => ({
-		mutationFn: (value: string) => familyStore.findAccount(value),
+		mutationFn: async (value: string) =>
+			(await unwrap(api.steam.family.resolve.$get({ query: { q: value } }))).profile,
 		onSuccess(profile) {
 			if (!profile) notice = m.family_err_not_found();
 			else if (profile.steamId === sessionStore.steamId) notice = m.family_err_own_account();

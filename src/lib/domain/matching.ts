@@ -138,6 +138,10 @@ export function dedupeGameCards(games: GameCard[]): GameCard[] {
 	return result;
 }
 
+export function isFreePrice(price: GamePrice | null | undefined): boolean {
+	return price != null && price.initial === 0 && price.final === 0;
+}
+
 export function formatGamePrice(price: GamePrice | null | undefined): string | null {
 	if (!price) return null;
 	if (price.formatted && price.formatted.trim().length > 0) {
@@ -390,30 +394,10 @@ export function friendSecondLibraries(
 		.map(([source, library]) => ({ source, library }));
 }
 
-export function buildSelectedLibrarySets(
-	selectedProfiles: FriendProfile[],
-	identityLibraries: Record<string, FriendLibrarySnapshot>,
-	secondLibraries: SecondLibraries = {}
-): FriendLibrarySnapshot[] {
-	return selectedProfiles.map((profile) => {
-		const libs = [
-			...profile.identities.flatMap((id) => {
-				const snap = identityLibraries[identityKey(id)];
-				return snap && isIdentityReadable(id, identityLibraries) ? [snap] : [];
-			}),
-			...friendSecondLibraries(profile, secondLibraries).map((entry) => entry.library)
-		];
-		const merged = mergeLibrarySnapshots(libs);
-		return isFriendExcluded(profile, identityLibraries, secondLibraries)
-			? { ...merged, isPrivate: true }
-			: merged;
-	});
-}
-
 export type FriendStatus = 'loading' | 'private' | 'unlinked' | 'ready';
 
 /** Whether this account's library can be read; a loaded library overrides `identity.isPrivate`. */
-function isIdentityReadable(
+export function isIdentityReadable(
 	identity: IdentityRef,
 	identityLibraries: Record<string, FriendLibrarySnapshot>
 ): boolean {
@@ -422,10 +406,10 @@ function isIdentityReadable(
 	return !(identity.platform === 'epic' && !identity.qcoopUserId);
 }
 
-function isFriendExcluded(
+export function isFriendExcluded(
 	profile: FriendProfile,
 	identityLibraries: Record<string, FriendLibrarySnapshot>,
-	secondLibraries: SecondLibraries
+	secondLibraries: SecondLibraries = {}
 ): boolean {
 	return (
 		profile.identities.length > 0 &&
@@ -467,21 +451,6 @@ export function libraryHasGame(
 		(game.appId > 0 && library.appIds.has(game.appId)) ||
 		(nameKey.length > 0 && library.nameKeys.has(nameKey))
 	);
-}
-
-export function filterSharedGames(
-	allUserGames: GameCard[],
-	selectedLibrarySets: FriendLibrarySnapshot[]
-): GameCard[] {
-	const visibleSets = selectedLibrarySets.filter((library) => !library.isPrivate);
-	if (visibleSets.length === 0) {
-		return allUserGames;
-	}
-
-	return allUserGames.filter((game) => {
-		const nameKey = gameMatchKey(game);
-		return visibleSets.every((library) => libraryHasGame(library, game, nameKey));
-	});
 }
 
 export type LibrarySource = 'steam' | 'family' | 'epic' | 'gamepass' | 'import';
@@ -543,10 +512,6 @@ export function rankGameLabels(
 		.toSorted((a, b) => b.score - a.score || a.label.localeCompare(b.label))
 		.map((entry) => entry.label);
 	return limit === undefined ? sorted : sorted.slice(0, limit);
-}
-
-export function getAvailableCategories(games: GameCard[]): string[] {
-	return rankGameLabels(games);
 }
 
 export function filterGamesByCategories(

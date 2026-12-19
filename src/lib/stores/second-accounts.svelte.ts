@@ -1,10 +1,16 @@
 import { browser } from '$app/environment';
-import { apiClient, type SecondAccount } from '$lib/api-client';
+import { api, steamLibrary, unwrap, type SecondAccount } from '$lib/api-client';
 import { errorMessage } from '$lib/api-errors';
 import { runAuthPopup, type RunningAuthPopup } from '$lib/auth-popup';
 import type { AccountStore } from '$lib/platforms';
 import * as m from '$lib/paraglide/messages.js';
-import { queryClient, queryKeys, reactiveQueries, reactiveQuery } from '$lib/query-client.svelte';
+import {
+	mapQueryResults,
+	queryClient,
+	queryKeys,
+	reactiveQueries,
+	reactiveQuery
+} from '$lib/query-client.svelte';
 import { sessionStore } from '$lib/stores/session.svelte';
 import type { GameCard } from '$lib/types';
 
@@ -17,7 +23,7 @@ class SecondAccountsStore {
 		const userId = sessionStore.user?.id ?? null;
 		return {
 			queryKey: secondAccountsKey(userId ?? ''),
-			queryFn: async () => (await apiClient.secondAccounts()).accounts,
+			queryFn: async () => (await unwrap(api['secondary-accounts'].$get())).accounts,
 			enabled: browser && Boolean(userId)
 		};
 	});
@@ -26,19 +32,24 @@ class SecondAccountsStore {
 	loadingList = $derived(Boolean(sessionStore.user && this.#accountsQuery.current.isLoading));
 
 	#libraryQueries = reactiveQueries<
-		Awaited<ReturnType<typeof apiClient.steamLibrary>> | { games: GameCard[] }
+		Awaited<ReturnType<typeof steamLibrary>> | { games: GameCard[] }
 	>(() =>
 		this.accounts.map((account) =>
 			account.store === 'steam'
 				? {
 						queryKey: queryKeys.steamLibrary(account.accountId),
-						queryFn: () => apiClient.steamLibrary(account.accountId),
+						queryFn: () => steamLibrary(account.accountId),
 						staleTime: 10 * 60_000,
 						enabled: browser
 					}
 				: {
-						queryKey: queryKeys.secondEpicLibrary(account.id, account.lastSyncedAt),
-						queryFn: () => apiClient.secondEpicLibrary(account.id),
+						queryKey: ['epic', 'second-library', account.id, account.lastSyncedAt],
+						queryFn: () =>
+							unwrap(
+								api['secondary-accounts'][':id'].library.$get({
+									param: { id: encodeURIComponent(account.id) }
+								})
+							) as Promise<{ games: GameCard[] }>,
 						staleTime: 10 * 60_000,
 						enabled: browser
 					}
@@ -66,31 +77,30 @@ class SecondAccountsStore {
 		this.actionError = value;
 	}
 
-	libraries = $derived.by<Record<string, AccountLibrary>>(() => {
-		const accounts = this.accounts;
-		const results = this.#libraryQueries.current;
-		const map: Record<string, AccountLibrary> = {};
-		accounts.forEach((account, i) => {
-			const res = results[i];
-			const data = res?.data;
-			if (data) {
-				map[account.id] = 'isPrivate' in data && data.isPrivate ? null : data.games;
-			} else if (res?.isError) {
-				map[account.id] = [];
-			}
-		});
-		return map;
-	});
+	libraries = $derived<Record<string, AccountLibrary>>(
+		mapQueryResults(
+			this.accounts,
+			this.#libraryQueries.current,
+			(a) => a.id,
+			(res) =>
+				res.data
+					? 'isPrivate' in res.data && res.data.isPrivate
+						? null
+						: res.data.games
+					: res.isError
+						? []
+						: undefined
+		)
+	);
 
-	loadingLibraries = $derived.by<Record<string, boolean>>(() => {
-		const accounts = this.accounts;
-		const results = this.#libraryQueries.current;
-		const map: Record<string, boolean> = {};
-		accounts.forEach((account, i) => {
-			if (results[i]?.isLoading) map[account.id] = true;
-		});
-		return map;
-	});
+	loadingLibraries = $derived<Record<string, boolean>>(
+		mapQueryResults(
+			this.accounts,
+			this.#libraryQueries.current,
+			(a) => a.id,
+			(res) => (res.isLoading ? true : undefined)
+		)
+	);
 
 	constructor() {
 		sessionStore.registerLogoutCleanup(() => {
@@ -100,7 +110,6 @@ class SecondAccountsStore {
 			this.lastAdded = null;
 			this.steamPopup?.cancel(true);
 			this.steamPopup = null;
-			queryClient.removeQueries({ queryKey: ['second-accounts', 'list'] });
 		});
 	}
 
@@ -129,12 +138,6 @@ class SecondAccountsStore {
 		}
 		return names;
 	});
-
-	privateAccounts = $derived(
-		this.accounts.filter(
-			(account) => account.store === 'steam' && this.libraries[account.id] === null
-		)
-	);
 
 	isLoadingGames = $derived(this.#libraryQueries.current.some((res) => res.isLoading));
 
@@ -185,21 +188,19 @@ class SecondAccountsStore {
 		});
 	}
 
-	/** Adds or updates a second Epic account with a code from Epic's sign-in. Returns a notice. */
-	async addEpic(authorizationCode: string): Promise<string> {
+	/** Adds or updates a second Epic account with a code from Epic's sign-in. */
+	async addEpic(authorizationCode: string): Promise<void> {
 		const seq = this.seq;
 		this.actionError = null;
 		this.lastAdded = null;
 		this.busy = 'epic';
 		try {
-			const { account, gamesCount } = await apiClient.addEpicSecondAccount(authorizationCode);
+			const { account } = await unwrap(
+				api['secondary-accounts'].epic.$post({ json: { authorizationCode } })
+			);
 			const updated = this.accounts.some((a) => a.id === account.id);
 			await this.refresh(seq);
 			if (seq === this.seq) this.lastAdded = { id: account.id, updated };
-			return m.store_second_epic_added({
-				count: gamesCount,
-				name: account.displayName ?? m.store_second_epic_fallback_name()
-			});
 		} finally {
 			if (seq === this.seq) this.busy = null;
 		}
@@ -212,7 +213,9 @@ class SecondAccountsStore {
 		this.lastAdded = null;
 		this.busy = id;
 		try {
-			await apiClient.removeSecondAccount(id);
+			await unwrap(
+				api['secondary-accounts'][':id'].$delete({ param: { id: encodeURIComponent(id) } })
+			);
 			const next = this.accounts.filter((a) => a.id !== id);
 			queryClient.setQueryData(secondAccountsKey(userId), next);
 		} catch (err: unknown) {
@@ -224,7 +227,7 @@ class SecondAccountsStore {
 
 	private async refresh(seq: number): Promise<SecondAccount[]> {
 		const userId = sessionStore.user?.id;
-		const { accounts } = await apiClient.secondAccounts();
+		const { accounts } = await unwrap(api['secondary-accounts'].$get());
 		if (userId && seq === this.seq) {
 			queryClient.setQueryData(secondAccountsKey(userId), accounts);
 		}
