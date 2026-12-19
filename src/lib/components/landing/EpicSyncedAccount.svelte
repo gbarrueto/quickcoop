@@ -1,6 +1,7 @@
 <script lang="ts">
 	import TimedNotice from '$lib/components/TimedNotice.svelte';
 	import { CircleCheckBig, Info, RefreshCw } from '@lucide/svelte';
+	import * as m from '$lib/paraglide/messages.js';
 	import { sessionStore } from '$lib/stores/session.svelte';
 	import type { EpicConnectFlow } from './epic-connect-flow.svelte';
 
@@ -12,18 +13,18 @@
 		class="flex flex-col items-center gap-1 rounded-xl border border-primary/30 bg-primary/10 px-4 py-3 text-sm text-primary"
 	>
 		<div class="flex items-center gap-2 font-medium">
-			Epic library synced
+			{m.epic_synced_heading()}
 			<CircleCheckBig class="h-4 w-4" />
 		</div>
 		{#if sessionStore.epicDisplayName}
 			<span class="text-xs font-medium text-foreground">{sessionStore.epicDisplayName}</span>
 		{/if}
 		<span class="font-mono text-xs text-muted-foreground">
-			Account ID: {sessionStore.epicAccountId}
+			{m.epic_account_id({ id: sessionStore.epicAccountId ?? '' })}
 		</span>
 		{#if sessionStore.epicLastSyncedLabel}
 			<span class="text-xs text-muted-foreground">
-				Last synced: {sessionStore.epicLastSyncedLabel}
+				{m.epic_last_synced({ time: sessionStore.epicLastSyncedLabel })}
 			</span>
 		{/if}
 	</div>
@@ -41,8 +42,9 @@
 		<p
 			class="rounded-lg border border-amber-400/35 bg-amber-500/10 px-3 py-2 text-xs text-amber-200"
 		>
-			Your Epic friends list isn't synced yet. <strong class="font-semibold">Re-sync Epic</strong> to
-			load your friends and full game library.
+			{m.epic_friends_not_synced_prefix()}
+			<strong class="font-semibold">{m.epic_friends_not_synced_hl()}</strong>
+			{m.epic_friends_not_synced_suffix()}
 		</p>
 	{:else}
 		<div
@@ -50,8 +52,8 @@
 		>
 			<Info class="mt-0.5 h-4 w-4 shrink-0 text-primary" />
 			<p>
-				Re-sync anytime you add new games or friends on Epic. Friends' libraries appear
-				<strong class="hl">once both of you have synced on QCoop</strong>.
+				{m.epic_resync_tip_prefix()}
+				<strong class="hl">{m.epic_resync_tip_hl()}</strong>{m.epic_resync_tip_suffix()}
 			</p>
 		</div>
 	{/if}
@@ -64,7 +66,7 @@
 			class="inline-flex flex-1 cursor-pointer items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-50"
 		>
 			<RefreshCw class="h-4 w-4" />
-			Re-sync Epic
+			{m.epic_resync_btn()}
 		</button>
 		<button
 			type="button"
@@ -72,13 +74,14 @@
 			disabled={flow.disconnecting}
 			class="flex-1 cursor-pointer rounded-lg border border-border bg-background/40 px-4 py-2 text-sm font-medium transition-colors hover:bg-muted disabled:opacity-50"
 		>
-			{flow.disconnecting ? 'Removing...' : 'Remove Epic data'}
+			{flow.disconnecting ? m.epic_removing() : m.epic_remove_data()}
 		</button>
 	</div>
 
 	{#if !sessionStore.user}
 		<p class="text-xs text-muted-foreground">
-			<strong class="hl">Sign up</strong> to keep your synced Epic library saved across devices.
+			<strong class="hl">{m.steam_guest_save_hl()}</strong>
+			{m.epic_guest_save_rest()}
 		</p>
 	{/if}
 </div>

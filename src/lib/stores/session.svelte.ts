@@ -6,6 +6,8 @@ import { browser } from '$app/environment';
 import { apiClient, type PendingGuestConnections } from '$lib/api-client';
 import { getAuthClient } from '$lib/auth-client';
 import { clearLocalState, loadLocalState, saveLocalState } from '$lib/domain/local-state';
+import * as m from '$lib/paraglide/messages.js';
+import { getLocale } from '$lib/paraglide/runtime.js';
 import { queryClient } from '$lib/query-client';
 import type { AuthUser, ImportedGame, PlayerSystemSpecs } from '$lib/types';
 
@@ -19,7 +21,7 @@ class SessionStore {
 	epicLastSyncedLabel = $derived(
 		this.epicLastSyncedAt === null
 			? null
-			: new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(
+			: new Intl.DateTimeFormat(getLocale(), { dateStyle: 'medium', timeStyle: 'short' }).format(
 					new Date(this.epicLastSyncedAt)
 				)
 	);
@@ -267,7 +269,7 @@ class SessionStore {
 					.steamLink(steamId)
 					.then(() => {})
 					.catch((err: unknown) => {
-						errors.push(err instanceof Error ? err.message : 'Failed to link Steam account.');
+						errors.push(err instanceof Error ? err.message : m.store_err_link_steam());
 					})
 			);
 		}
@@ -278,7 +280,7 @@ class SessionStore {
 					.epicMigrateSession()
 					.then(() => {})
 					.catch((err: unknown) => {
-						errors.push(err instanceof Error ? err.message : 'Failed to link Epic account.');
+						errors.push(err instanceof Error ? err.message : m.store_err_link_epic());
 					})
 			);
 		}

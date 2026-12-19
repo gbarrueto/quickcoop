@@ -2,6 +2,7 @@
 	import type { TrendingGame } from '$lib/types';
 	import BackgroundGames from '$lib/components/BackgroundGames.svelte';
 	import GameCover from '$lib/components/GameCover.svelte';
+	import * as m from '$lib/paraglide/messages.js';
 	import { Rotation } from '$lib/rotation.svelte';
 
 	let { games }: { games: TrendingGame[] } = $props();
@@ -25,7 +26,7 @@
 						class="flex items-center justify-between gap-4 pb-6 opacity-0 transition-all duration-300 ease-in-out group-hover:opacity-100"
 					>
 						<h2 id="matched-games-title" class="text-base font-semibold">
-							Trending Multiplayer Games
+							{m.landing_trending_title()}
 						</h2>
 					</div>
 
@@ -40,7 +41,7 @@
 										? '-translate-x-[10%]'
 										: ''}"
 									aria-current={index === rotation.index ? 'true' : 'false'}
-									aria-label={`Slide ${index + 1}: ${game.name}`}
+									aria-label={m.landing_trending_slide({ index: index + 1, name: game.name })}
 								>
 									<article class="flex w-full items-center gap-4">
 										<div

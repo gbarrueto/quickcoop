@@ -1,5 +1,6 @@
 import { apiClient } from '$lib/api-client';
 import { openAuthPopup, type AuthPopup } from '$lib/auth-popup';
+import * as m from '$lib/paraglide/messages.js';
 import { sessionStore } from '$lib/stores/session.svelte';
 
 /** Sends an Epic authorization code to QuickCoop and returns what to tell the player. */
@@ -15,8 +16,8 @@ const syncMainAccount: SubmitCode = async (code) => {
 		friendsSynced: res.friendsSynced
 	});
 	return res.friendsSynced
-		? `Synced ${res.gamesCount} games and ${res.friendsCount} friends.`
-		: `Synced ${res.gamesCount} games. Epic friends did not load. Update Epic later to get them.`;
+		? m.epic_synced_full({ gamesCount: res.gamesCount, friendsCount: res.friendsCount })
+		: m.epic_synced_no_friends({ gamesCount: res.gamesCount });
 };
 
 /**
@@ -86,7 +87,7 @@ export class EpicConnectFlow {
 	submitAuthCode = async (rawCode: string) => {
 		const trimmed = rawCode.trim();
 		if (!trimmed) {
-			this.error = 'Authorization code cannot be empty.';
+			this.error = m.epic_err_empty_code();
 			return;
 		}
 
@@ -107,7 +108,7 @@ export class EpicConnectFlow {
 			}
 		} catch (err) {
 			if (!this.#isOpen() || reqSeq !== this.#flowSeq) return;
-			this.error = err instanceof Error ? err.message : 'Epic sync failed.';
+			this.error = err instanceof Error ? err.message : m.epic_err_sync_failed();
 		} finally {
 			if (reqSeq === this.#flowSeq) {
 				this.isWaiting = false;
@@ -132,15 +133,14 @@ export class EpicConnectFlow {
 			this.isWaiting = false;
 			if (this.extensionAvailable) {
 				this.popupClosed = false;
-				this.retryNotice =
-					'The popup closed before the code was captured. Try again or enter the authorization code manually.';
+				this.retryNotice = m.epic_err_popup_closed_early();
 			} else {
 				this.popupClosed = true;
 			}
 		});
 		if (!this.#popup) {
 			this.isWaiting = false;
-			this.error = 'Popup blocked. Please allow popups and try again.';
+			this.error = m.epic_err_popup_blocked();
 		}
 	};
 
@@ -161,7 +161,7 @@ export class EpicConnectFlow {
 			await sessionStore.disconnectEpic();
 			this.reset();
 		} catch (err) {
-			this.error = err instanceof Error ? err.message : 'Failed to remove Epic data.';
+			this.error = err instanceof Error ? err.message : m.epic_err_remove_failed();
 		} finally {
 			this.disconnecting = false;
 		}

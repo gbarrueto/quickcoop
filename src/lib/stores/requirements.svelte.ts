@@ -5,6 +5,7 @@ import {
 	sanitizePlayerSpecs
 } from '$lib/domain/specs';
 import { queryClient, queryKeys } from '$lib/query-client';
+import * as m from '$lib/paraglide/messages.js';
 import { sessionStore } from '$lib/stores/session.svelte';
 import type { GameCard, ParsedRequirements, PlayerSystemSpecs } from '$lib/types';
 
@@ -76,8 +77,7 @@ class RequirementsStore {
 			return res.requirements;
 		} catch (err: unknown) {
 			if (this.loadingRequirementsFor === game.storeGameId) {
-				this.requirementsError =
-					err instanceof Error ? err.message : 'Unable to fetch PC requirements.';
+				this.requirementsError = err instanceof Error ? err.message : m.store_err_requirements();
 			}
 			return null;
 		} finally {

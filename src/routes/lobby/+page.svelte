@@ -7,6 +7,7 @@
 	import LobbyPanel from '$lib/components/lobby/LobbyPanel.svelte';
 	import PartyCarousel, { type PartyMember } from '$lib/components/lobby/PartyCarousel.svelte';
 	import { SOURCE_META } from '$lib/platforms';
+	import * as m from '$lib/paraglide/messages.js';
 	import type { Platform } from '$lib/types';
 	import type { LibrarySource } from '$lib/domain/matching';
 	import { getInitials, getProfileAvatar, getProfileDisplayName } from '$lib/domain/friends';
@@ -43,8 +44,8 @@
 	let members = $derived<PartyMember[]>([
 		{
 			id: 'self',
-			name: 'You',
-			initials: getInitials(sessionStore.user?.name ?? 'You'),
+			name: m.common_you(),
+			initials: getInitials(sessionStore.user?.name ?? m.common_you()),
 			avatarUrl: null,
 			platforms: ownPlatforms,
 			counts: matchingStore.partySourceCounts.self ?? {},
@@ -84,13 +85,19 @@
 		)
 	);
 
+	function sourceLabel(source: LibrarySource): string {
+		if (source === 'family') return m.source_family();
+		if (source === 'import') return m.source_import();
+		return SOURCE_META[source].label;
+	}
+
 	function removeMember(id: string) {
 		friendsStore.toggleFriend(id);
 	}
 </script>
 
 <svelte:head>
-	<title>Who’s playing · QuickCoop</title>
+	<title>{m.lobby_page_title()}</title>
 </svelte:head>
 
 <div class="app-screen grained flex min-h-dvh flex-col text-foreground xl:h-dvh xl:min-h-190">
@@ -101,7 +108,7 @@
 
 		{#if !sessionStore.localReady || !sessionStore.canBeginMatching}
 			<div class="flex flex-1 items-center justify-center">
-				<Loader2 class="h-6 w-6 animate-spin text-primary motion-reduce:animate-none" aria-label="Loading" />
+				<Loader2 class="h-6 w-6 animate-spin text-primary motion-reduce:animate-none" aria-label={m.common_loading()} />
 			</div>
 		{:else}
 			<div class="flex min-h-0 flex-1 flex-wrap items-stretch gap-12 xl:flex-nowrap">
@@ -110,10 +117,10 @@
 				>
 					<div class="flex flex-col items-center gap-2.5">
 						<h1 class="text-4xl leading-tight font-bold tracking-tight md:text-5xl">
-							Who’s playing?
+							{m.lobby_heading()}
 						</h1>
 						<p class="max-w-130 text-[17px] text-pretty text-foreground/75">
-							Add the friends you’re playing with to see which games you all have.
+							{m.lobby_subtitle()}
 						</p>
 					</div>
 
@@ -128,7 +135,7 @@
 											class="h-2.5 w-2.5 rounded-[3px]"
 											style="background: {SOURCE_META[source].color}"
 										></span>
-										{SOURCE_META[source].label}
+										{sourceLabel(source)}
 									</li>
 								{/each}
 							</ul>
@@ -139,7 +146,7 @@
 						<div class="flex items-center gap-4 text-left">
 							{#if checking && comparing}
 								<Loader2 class="h-8 w-8 animate-spin text-foreground/60 motion-reduce:animate-none" aria-hidden="true" />
-								<span class="text-lg font-medium">Checking libraries</span>
+								<span class="text-lg font-medium">{m.lobby_checking_libraries()}</span>
 							{:else}
 								{#if comparing}
 									<span
@@ -153,11 +160,11 @@
 								<span class="flex flex-col gap-1">
 									<span class="text-lg font-medium">
 										{#if !comparing}
-											Add a friend to see the games you share
+											{m.lobby_add_friend_prompt()}
 										{:else if sharedCount > 0}
-											games in common
+											{m.lobby_games_in_common()}
 										{:else}
-											No games in common
+											{m.lobby_no_games_in_common()}
 										{/if}
 									</span>
 									{#if libraryStore.loadError}
@@ -168,12 +175,12 @@
 												onclick={() => void libraryStore.loadAll(true)}
 												class="cursor-pointer font-semibold whitespace-nowrap text-foreground underline-offset-4 hover:underline"
 											>
-												Retry
+												{m.common_retry()}
 											</button>
 										</span>
 									{:else if friendsStore.selectedProfiles.some((profile) => friendsStore.friendStatuses.get(profile.profileId) === 'private')}
 										<span class="text-[13px] text-muted-foreground">
-											Private profiles aren’t included
+											{m.lobby_private_excluded()}
 										</span>
 									{/if}
 								</span>
@@ -187,7 +194,7 @@
 									onclick={() => friendsStore.clearSelectedFriends()}
 									class="h-11 cursor-pointer rounded-full px-5 text-[15px] whitespace-nowrap text-foreground/75 transition-colors hover:bg-foreground/10 hover:text-foreground active:bg-foreground/15"
 								>
-									Remove all
+									{m.common_remove_all()}
 								</button>
 							{/if}
 							<button
@@ -195,7 +202,7 @@
 								onclick={() => void goto('/matching')}
 								class="cta inline-flex cursor-pointer items-center gap-3 rounded-full bg-quaternary px-11 py-4.5 text-[19px] font-semibold whitespace-nowrap text-white"
 							>
-								Start matching
+								{m.lobby_start_matching()}
 								<ArrowRight class="h-5 w-5" />
 							</button>
 						</div>

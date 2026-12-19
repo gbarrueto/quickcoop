@@ -14,16 +14,16 @@ import {
 	type SavedSteamRead
 } from '$lib/steam-read-cache';
 import { readSteamSessionWithConnector, type ConnectorSessionFailure } from '$lib/qcoop-connector';
+import * as m from '$lib/paraglide/messages.js';
 import { familyStore } from '$lib/stores/family.svelte';
 import { friendsStore } from '$lib/stores/friends.svelte';
 import { libraryStore } from '$lib/stores/library.svelte';
 import { sessionStore } from '$lib/stores/session.svelte';
 
-const CONNECTOR_FAILURES: Record<ConnectorSessionFailure, string> = {
-	'signed-out': 'Sign in to the Steam store in this browser, then try again.',
-	'other-account':
-		'This browser is signed in to another Steam account. Sign in with the one you connected to QuickCoop.',
-	failed: 'QCoop Connector could not read your Steam session. Try again.'
+const CONNECTOR_FAILURES: Record<ConnectorSessionFailure, () => string> = {
+	'signed-out': m.store_connector_signed_out,
+	'other-account': m.store_connector_other_account,
+	failed: m.store_connector_failed
 };
 
 /**
@@ -113,7 +113,7 @@ class SteamAccessStore {
 			this.access = access;
 			this.profile = profile;
 		} catch (err: unknown) {
-			if (seq === this.seq) this.error = messageOf(err, 'Could not load your Steam access.');
+			if (seq === this.seq) this.error = messageOf(err, m.store_err_access_load());
 		} finally {
 			if (seq === this.seq) this.loading = false;
 		}
@@ -147,7 +147,7 @@ class SteamAccessStore {
 			// The read is saved: the libraries reload behind the confirmation.
 			void libraryStore.loadAll(true);
 			void friendsStore.reloadSteamLibraries();
-		}, 'Could not read your Steam account.');
+		}, m.store_err_access_read());
 	}
 
 	/**
@@ -182,7 +182,7 @@ class SteamAccessStore {
 			try {
 				await saveSteamRead(steamAccountReader(res.steamId), read, readAt);
 			} catch {
-				throw new Error('This browser does not keep site data, so the read could not be saved.');
+				throw new Error(m.store_err_access_no_storage());
 			}
 			this.access = browserSummary(res.steamId, {
 				readAt,
@@ -192,14 +192,14 @@ class SteamAccessStore {
 			this.lastFriendsRead = res.friendLibraries ? res.friendLibraries.length : null;
 			void libraryStore.loadAll(true);
 			void friendsStore.reloadSteamLibraries();
-		}, 'Could not read your Steam account.');
+		}, m.store_err_access_read());
 	}
 
 	/** Reads the account with the Steam session QCoop Connector finds in this browser. */
 	async readWithConnector(): Promise<boolean> {
 		const session = await readSteamSessionWithConnector(sessionStore.steamId);
 		if (!session.ok) {
-			this.error = CONNECTOR_FAILURES[session.reason];
+			this.error = CONNECTOR_FAILURES[session.reason]();
 			return false;
 		}
 		return this.read({ sessionKey: session.sessionKey });
@@ -216,7 +216,7 @@ class SteamAccessStore {
 			if (reader) await clearSteamReads(reader);
 			await libraryStore.loadAll(true);
 			void friendsStore.reloadSteamLibraries();
-		}, 'Could not remove your saved Steam games.');
+		}, m.store_err_access_remove());
 	}
 
 	private async run(task: () => Promise<void>, fallback: string): Promise<boolean> {

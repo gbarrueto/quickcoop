@@ -18,6 +18,7 @@
 	import { untrack } from 'svelte';
 	import { ChevronLeft, ChevronRight, List, Loader2, Lock, UserPlus } from '@lucide/svelte';
 	import Avatar from '$lib/components/Avatar.svelte';
+	import * as m from '$lib/paraglide/messages.js';
 	import { SOURCE_META, STORES } from '$lib/platforms';
 
 	let {
@@ -109,7 +110,7 @@
 	onwheel={handleWheel}
 	role="group"
 	aria-roledescription="carousel"
-	aria-label="Players in your party"
+	aria-label={m.party_carousel_aria()}
 >
 	{#each members as member, index (member.id)}
 		{@const isFocus = offsetOf(index) === 0}
@@ -121,7 +122,7 @@
 			<button
 				type="button"
 				onclick={() => (focus = index)}
-				aria-label={`Show ${member.name}`}
+				aria-label={m.party_show_member_aria({ name: member.name })}
 				aria-current={isFocus}
 				class="avatar h-30 w-30 cursor-pointer rounded-full {isFocus ? 'is-focus' : ''}"
 			>
@@ -141,7 +142,7 @@
 			<span class="flex min-h-4 items-center justify-center gap-2">
 				{#each member.platforms as platform (platform)}
 					{#if platform === 'import'}
-						<List class="h-4 w-4 text-foreground/80" aria-label="Imported list" />
+						<List class="h-4 w-4 text-foreground/80" aria-label={m.source_import()} />
 					{:else}
 						<img
 							src={STORES[platform].icon}
@@ -154,14 +155,14 @@
 			</span>
 
 			{#if member.status === 'loading'}
-				<Loader2 class="h-4 w-4 animate-spin text-foreground/60 motion-reduce:animate-none" aria-label="Loading library" />
+				<Loader2 class="h-4 w-4 animate-spin text-foreground/60 motion-reduce:animate-none" aria-label={m.party_loading_library_aria()} />
 			{:else if member.status === 'private'}
 				<span class="inline-flex items-center gap-1.5 text-[13px] text-amber-200">
-					<Lock class="h-3 w-3" />Private profile
+					<Lock class="h-3 w-3" />{m.friends_status_private()}
 				</span>
 			{:else if member.status === 'unlinked'}
 				<span class="inline-flex items-center gap-1.5 text-[13px] text-amber-200">
-					<UserPlus class="h-3 w-3" />Not on QuickCoop
+					<UserPlus class="h-3 w-3" />{m.friends_status_unlinked()}
 				</span>
 			{:else}
 				<span aria-hidden="true" class="flex h-2 w-37.5 gap-0.5 overflow-hidden rounded bg-foreground/10">
@@ -180,7 +181,7 @@
 					onclick={() => onRemove(member.id)}
 					class="h-8.5 cursor-pointer rounded-full px-3.5 text-[13px] whitespace-nowrap text-foreground/75 transition-colors hover:bg-foreground/10 hover:text-foreground active:bg-foreground/15"
 				>
-					Remove
+					{m.common_remove()}
 				</button>
 			{/if}
 		</div>
@@ -190,7 +191,7 @@
 		<button
 			type="button"
 			onclick={() => spin(-1)}
-			aria-label="Previous player"
+			aria-label={m.party_prev_aria()}
 			class="spin-btn absolute top-9.5 left-0 z-20 flex h-11 w-11 cursor-pointer items-center justify-center rounded-full"
 		>
 			<ChevronLeft class="h-4.5 w-4.5" />
@@ -198,7 +199,7 @@
 		<button
 			type="button"
 			onclick={() => spin(1)}
-			aria-label="Next player"
+			aria-label={m.party_next_aria()}
 			class="spin-btn absolute top-9.5 right-0 z-20 flex h-11 w-11 cursor-pointer items-center justify-center rounded-full"
 		>
 			<ChevronRight class="h-4.5 w-4.5" />

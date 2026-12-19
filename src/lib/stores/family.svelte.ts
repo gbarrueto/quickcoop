@@ -13,6 +13,7 @@ import {
 	type SteamFamily
 } from '$lib/domain/steam-family';
 import { queryClient, queryKeys } from '$lib/query-client';
+import * as m from '$lib/paraglide/messages.js';
 import { friendsStore } from '$lib/stores/friends.svelte';
 import { libraryStore } from '$lib/stores/library.svelte';
 import { gameVisibilityStore } from '$lib/stores/game-visibility.svelte';
@@ -82,15 +83,15 @@ class FamilyStore {
 		if (this.own.apps) {
 			return steamFamilyFromApps(
 				OWN_FAMILY_ID,
-				this.own.members.map((m) => m.steamId),
+				this.own.members.map((member) => member.steamId),
 				this.own.apps
 			);
 		}
 		return buildSteamFamily(
 			OWN_FAMILY_ID,
-			this.own.members.map((m) => ({
-				steamId: m.steamId,
-				games: this.memberLibraries[m.steamId] ?? null
+			this.own.members.map((member) => ({
+				steamId: member.steamId,
+				games: this.memberLibraries[member.steamId] ?? null
 			}))
 		);
 	});
@@ -122,8 +123,8 @@ class FamilyStore {
 		}
 		const ownSteamId = sessionStore.steamId;
 		const others = this.own.members
-			.filter((m) => m.steamId !== ownSteamId)
-			.map((m) => this.memberLibraries[m.steamId] ?? []);
+			.filter((member) => member.steamId !== ownSteamId)
+			.map((member) => this.memberLibraries[member.steamId] ?? []);
 		return familyLendableGames(others, ownLibrary).filter((game) =>
 			gameVisibilityStore.isVisible(game)
 		);
@@ -136,7 +137,8 @@ class FamilyStore {
 	privateMembers = $derived(
 		this.own?.source === 'manual'
 			? this.own.members.filter(
-					(m) => m.steamId !== sessionStore.steamId && this.memberLibraries[m.steamId] === null
+					(member) =>
+						member.steamId !== sessionStore.steamId && this.memberLibraries[member.steamId] === null
 				)
 			: []
 	);
@@ -169,7 +171,7 @@ class FamilyStore {
 			if (seq !== this.seq) return;
 			this.applyOwn(family);
 		} catch (err: unknown) {
-			if (seq === this.seq) this.error = messageOf(err, 'Could not load your Steam family.');
+			if (seq === this.seq) this.error = messageOf(err, m.store_err_family_load());
 		} finally {
 			if (seq === this.seq) this.loadingOwn = false;
 		}
@@ -236,7 +238,7 @@ class FamilyStore {
 		return this.mutate(async () => {
 			const { family } = await apiClient.saveSteamFamily(memberSteamIds);
 			this.applyOwn(family);
-		}, 'Could not save your Steam family.');
+		}, m.store_err_family_save());
 	}
 
 	async setEnabled(enabled: boolean): Promise<boolean> {
@@ -246,7 +248,7 @@ class FamilyStore {
 		const ok = await this.mutate(async () => {
 			await apiClient.setSteamFamilyEnabled(enabled);
 			if (enabled) this.applyOwn(this.own);
-		}, 'Could not change your Steam family.');
+		}, m.store_err_family_change());
 		if (!ok) this.own = previous;
 		return ok;
 	}
@@ -255,7 +257,7 @@ class FamilyStore {
 		return this.mutate(async () => {
 			await apiClient.deleteSteamFamily();
 			this.own = null;
-		}, 'Could not remove your Steam family.');
+		}, m.store_err_family_remove());
 	}
 
 	/** Finds a Steam account from a SteamID64, profile link or custom URL name. */

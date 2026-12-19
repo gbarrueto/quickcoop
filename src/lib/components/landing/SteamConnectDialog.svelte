@@ -1,7 +1,9 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { CircleCheckBig } from '@lucide/svelte';
+	import { translateApiError, type ErrorParams } from '$lib/api-errors';
 	import Modal from '$lib/components/Modal.svelte';
+	import * as m from '$lib/paraglide/messages.js';
 	import { STORES } from '$lib/platforms';
 	import { sessionStore } from '$lib/stores/session.svelte';
 	import { openAuthPopup, type AuthPopup, listenForPopupAnswers } from '$lib/auth-popup';
@@ -23,7 +25,7 @@
 			isWaiting = false;
 		});
 		if (!popup) {
-			steamError = 'Popup blocked. Please allow popups for this site and try again.';
+			steamError = m.steam_popup_blocked();
 			return;
 		}
 		answered = false;
@@ -36,7 +38,7 @@
 		try {
 			await sessionStore.disconnectSteam();
 		} catch (err) {
-			steamError = err instanceof Error ? err.message : 'Failed to disconnect Steam.';
+			steamError = err instanceof Error ? err.message : m.steam_disconnect_error();
 		} finally {
 			disconnecting = false;
 		}
@@ -55,7 +57,13 @@
 		}
 
 		if (!payload || typeof payload !== 'object') return;
-		const msg = payload as { type?: string; steamId?: string; error?: string };
+		const msg = payload as {
+			type?: string;
+			steamId?: string;
+			error?: string;
+			code?: string;
+			params?: ErrorParams;
+		};
 
 		if (msg.type === 'steam-auth-success' && msg.steamId) {
 			answered = true;
@@ -67,7 +75,7 @@
 			answered = true;
 			popup?.close();
 			isWaiting = false;
-			steamError = msg.error || 'Could not sign in with Steam.';
+			steamError = translateApiError(msg.code, msg.error || m.steam_auth_error(), msg.params);
 		}
 	}
 
@@ -93,16 +101,16 @@
 				<img
 					class="h-10 w-10 rounded-full bg-primary/10 shadow-lg shadow-primary/15"
 					src={STORES.steam.icon}
-					alt="Steam logo"
+					alt={m.steam_logo_alt()}
 				/>
 			</div>
-			<h2 class="text-lg font-semibold">Connect Steam</h2>
+			<h2 class="text-lg font-semibold">{m.steam_connect_title()}</h2>
 		</div>
 	</div>
 
 	<div class="space-y-5 px-6 py-6">
 		<section class="space-y-3 text-center" aria-labelledby="steam-auth-title">
-			<h3 id="steam-auth-title" class="font-semibold">Sign in with Steam</h3>
+			<h3 id="steam-auth-title" class="font-semibold">{m.steam_sign_in_heading()}</h3>
 
 			{#if sessionStore.steamId}
 				<div class="space-y-3">
@@ -110,11 +118,11 @@
 						class="flex flex-col items-center gap-1 rounded-xl border border-primary/30 bg-primary/10 px-4 py-3 text-sm text-primary"
 					>
 						<div class="flex items-center gap-2 font-medium">
-							Steam connected
+							{m.landing_steam_connected()}
 							<CircleCheckBig class="h-4 w-4" />
 						</div>
 						<span class="font-mono text-xs text-muted-foreground">
-							Steam ID: {sessionStore.steamId}
+							{m.steam_id_label({ id: sessionStore.steamId })}
 						</span>
 					</div>
 
@@ -124,21 +132,23 @@
 						disabled={disconnecting}
 						class="w-full cursor-pointer rounded-lg border border-border bg-background/40 px-4 py-2 text-sm font-medium transition-colors hover:bg-muted disabled:opacity-50"
 					>
-						{disconnecting ? 'Disconnecting...' : 'Disconnect Steam account'}
+						{disconnecting ? m.steam_disconnecting() : m.steam_disconnect_account()}
 					</button>
 
 					{#if !sessionStore.user}
 						<p class="text-xs text-muted-foreground">
-							<strong class="hl">Sign up</strong> to keep this connection saved across devices and
-							sessions.
+							<strong class="hl">{m.steam_guest_save_hl()}</strong>
+							{m.steam_guest_save_rest()}
 						</p>
 					{/if}
 				</div>
 			{:else}
 				<p class="text-sm text-muted-foreground">
-					QuickCoop reads your <strong class="hl-safe">public</strong> game library and friends list.
+					{m.steam_public_note_prefix()}
+					<strong class="hl-safe">{m.steam_public_note_hl()}</strong>
+					{m.steam_public_note_suffix()}
 					<a href="/privacy" class="text-primary/80 underline-offset-2 hover:text-primary hover:underline">
-						Privacy policy
+						{m.footer_privacy()}
 					</a>
 				</p>
 				<div class="flex justify-center">
@@ -150,7 +160,7 @@
 					>
 						<img
 							src="/sits_01.png"
-							alt="Sign in with Steam"
+							alt={m.steam_sign_in_heading()}
 							width="180"
 							height="42"
 							class="block h-auto w-auto"
@@ -160,7 +170,7 @@
 			{/if}
 
 			{#if isWaiting}
-				<p class="text-sm text-primary">Waiting for Steam…</p>
+				<p class="text-sm text-primary">{m.steam_waiting()}</p>
 			{/if}
 
 			{#if steamError}
