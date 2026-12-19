@@ -1,31 +1,33 @@
-import type { ServerDeps } from '../deps';
-import { Hono } from 'hono';
-import { getCookie, setCookie, deleteCookie } from 'hono/cookie';
-import { and, eq } from 'drizzle-orm';
-import { parseSteamCurrency } from '$lib/domain/currency';
+import { Hono, type Context } from 'hono';
+import { deleteCookie } from 'hono/cookie';
+import { z } from 'zod';
+import { parseSteamCurrency, type SteamCurrency } from '$lib/domain/currency';
 import type { GameCard, GamePrice } from '$lib/types';
 import { getCachedListings } from '../db/catalog';
-import { DuplicateAccountLinkError, saveExternalAccount } from '../db/external-accounts';
+import {
+	deleteExternalAccount,
+	getLinkedAccountId,
+	saveExternalAccount
+} from '../db/external-accounts';
 import {
 	applyGameVisibility,
 	getGameVisibility,
 	ownerOfStoreAccount,
 	type GameVisibility
 } from '../db/game-visibility';
-import { externalAccounts } from '../db/schema';
 import { deleteSteamAccess, getSavedSteamGames, steamIdsWithSavedGames } from '../db/steam-access';
 import { deleteSteamFamily } from '../db/steam-family';
+import type { ServerDeps } from '../deps';
 import {
+	STEAM_PRICE_BATCH,
 	buildSteamGameDetails,
 	fetchSteamFriends,
 	fetchSteamOwnedGames,
 	fetchSteamRegionalPrices,
 	getSteamGameRequirements,
-	STEAM_PRICE_BATCH,
 	searchSteamGames,
 	steamHeaderImageUrl,
-	type SteamFriend,
-	type SteamOwnedGame
+	type SteamFriend
 } from '../providers/steam';
 import { isSteamId64 } from '../providers/utils';
 import {
@@ -33,42 +35,58 @@ import {
 	STEAM_PROOF_LINK_MAX_AGE_SECONDS,
 	STEAM_PROOF_TTL_SECONDS,
 	findQcoopUsersByAccount,
-	finishSteamSignIn,
-	getPublicOrigin,
-	ndjsonLibraryStream,
-	popupCallbackHtml,
-	redirectToSteamSignIn,
+	mountSteamPopupRoutes,
+	onFailure,
+	readSteamProof,
+	requireUser,
+	respondLibrary,
+	setHttpOnlyCookie,
 	signSteamProof,
-	stripRequirementsRawText,
-	verifySteamProof,
+	zodJson,
+	zodQuery,
 	type ApiEnv
 } from './shared';
 import { canSeeSteamLibrary, viewerSteamIds } from './steam-access';
 
 const STEAM_LIBRARY_MAX_NEW = 30;
+const STEAM_CALLBACK_PATH = '/api/steam/callback';
 
-const CONNECT_STEAM_FIRST = 'Connect your Steam account again to load Steam libraries.';
-const NOT_YOUR_FRIEND =
-	'You can only see the Steam games of your own accounts and of your Steam friends.';
+export type SteamCardInput = {
+	appId: number;
+	name?: string | null;
+	playtimeMinutes?: number | null;
+};
 
-function toBasicSteamCard(game: SteamOwnedGame): GameCard {
+function steamAccessDenied(c: Context<ApiEnv>, hasViewer: boolean) {
+	return c.json(
+		{
+			error: hasViewer
+				? 'You can only see the Steam games of your own accounts and of your Steam friends.'
+				: 'Connect your Steam account again to load Steam libraries.',
+			code: hasViewer ? 'steam_not_friend' : 'steam_connect_first'
+		},
+		hasViewer ? 403 : 401
+	);
+}
+
+function toBasicSteamCard(game: SteamCardInput): GameCard {
 	return {
-		appId: game.appid,
-		storeGameId: String(game.appid),
-		name: game.name ?? `Steam App ${game.appid}`,
-		imageUrl: steamHeaderImageUrl(game.appid),
+		appId: game.appId,
+		storeGameId: String(game.appId),
+		name: game.name ?? `Steam App ${game.appId}`,
+		imageUrl: steamHeaderImageUrl(game.appId),
 		platform: 'steam',
 		tags: [],
 		rating: null,
-		playtimeMinutes: game.playtime_forever ?? 0
+		...(game.playtimeMinutes !== undefined ? { playtimeMinutes: game.playtimeMinutes ?? 0 } : {})
 	};
 }
 
-function steamAppIds(owned: SteamOwnedGame[]): number[] {
-	return [...new Set(owned.map((g) => g.appid).filter((id) => Number.isInteger(id) && id > 0))];
+function steamAppIds(owned: SteamCardInput[]): number[] {
+	return [...new Set(owned.map((g) => g.appId).filter((id) => Number.isInteger(id) && id > 0))];
 }
 
-function cachedSteamListings(deps: ServerDeps, owned: SteamOwnedGame[]) {
+function cachedSteamListings(deps: ServerDeps, owned: SteamCardInput[]) {
 	return getCachedListings(
 		deps,
 		'steam',
@@ -78,12 +96,12 @@ function cachedSteamListings(deps: ServerDeps, owned: SteamOwnedGame[]) {
 
 /**
  * An owner's Steam games as cards, with catalog details where known, looking up at most
- * `STEAM_LIBRARY_MAX_NEW` games the catalog lacks, without what `visibility` hides.
+ * `STEAM_LIBRARY_MAX_NEW` games the catalog lacks. When `visibility` is provided, applies it.
  */
 export async function steamLibraryCards(
 	deps: ServerDeps,
-	owned: SteamOwnedGame[],
-	visibility: GameVisibility,
+	owned: SteamCardInput[],
+	visibility: GameVisibility | null,
 	cachedMap?: Awaited<ReturnType<typeof getCachedListings>>
 ): Promise<GameCard[]> {
 	const { games: detailed, excludedAppIds } = await buildSteamGameDetails(
@@ -91,26 +109,24 @@ export async function steamLibraryCards(
 		steamAppIds(owned),
 		{
 			maxNew: STEAM_LIBRARY_MAX_NEW,
-			// `visibility` decides below, together with the games the owner hid.
 			includeNsfw: true,
 			cachedMap: cachedMap ?? (await cachedSteamListings(deps, owned))
 		}
 	);
 	const detailedByApp = new Map(detailed.map((g) => [g.appId, g]));
 	const games = owned
-		.filter((g) => !excludedAppIds.has(g.appid))
+		.filter((g) => !excludedAppIds.has(g.appId))
 		.map((g) => {
-			const found = detailedByApp.get(g.appid);
+			const found = detailedByApp.get(g.appId);
 			if (!found) return toBasicSteamCard(g);
-			return stripRequirementsRawText({ ...found, playtimeMinutes: g.playtime_forever ?? 0 });
+			return g.playtimeMinutes !== undefined
+				? { ...found, playtimeMinutes: g.playtimeMinutes ?? 0 }
+				: found;
 		});
-	return applyGameVisibility(deps, visibility, games);
+	return visibility ? applyGameVisibility(deps, visibility, games) : games;
 }
 
-/**
- * Steam friends with the QuickCoop account behind each one. A friend who gave QuickCoop access to
- * their Steam account shares their games even when Steam marks them private.
- */
+/** Steam friends with the QuickCoop account behind each one; saved reads override Steam privacy. */
 export async function withQcoopFriends(deps: ServerDeps, friends: SteamFriend[]) {
 	const friendIds = friends.map((f) => f.steamId);
 	const [qcoopBySteamId, withSavedGames] = await Promise.all([
@@ -125,315 +141,227 @@ export async function withQcoopFriends(deps: ServerDeps, friends: SteamFriend[])
 	}));
 }
 
-/** Links `steamId` as the user's Steam account, unless another QuickCoop account already has it. */
-export async function upsertSteamExternalAccount(
-	deps: ServerDeps,
-	userId: string,
-	steamId: string
-): Promise<
-	| { ok: true }
-	| { ok: false; error: string; code: string; params?: Record<string, string | number> }
-> {
-	try {
-		await saveExternalAccount(deps, userId, 'steam', steamId);
-		return { ok: true };
-	} catch (err) {
-		if (err instanceof DuplicateAccountLinkError) {
-			return { ok: false, error: err.message, code: err.code, params: err.params };
-		}
-		throw err;
-	}
-}
-
-export const steam = new Hono<ApiEnv>();
-
-const STEAM_CALLBACK_PATH = '/api/steam/callback';
-
-steam.get('/login', (c) => redirectToSteamSignIn(c, STEAM_CALLBACK_PATH));
-
-steam.get('/callback', async (c) => {
-	const deps = c.var.deps;
-	const origin = getPublicOrigin(c);
-
-	try {
-		const steamId = await finishSteamSignIn(c, STEAM_CALLBACK_PATH);
-		if (!steamId) {
-			return c.html(
-				popupCallbackHtml(origin, {
-					type: 'steam-auth-error',
-					error: 'Steam OpenID verification failed',
-					code: 'steam_openid_failed'
-				})
-			);
-		}
-
-		const userId = c.get('userId');
-		if (userId) {
-			const result = await upsertSteamExternalAccount(deps, userId, steamId);
-			if (!result.ok) {
-				return c.html(
-					popupCallbackHtml(origin, {
-						type: 'steam-auth-error',
-						error: result.error,
-						code: result.code,
-						params: result.params
-					})
-				);
-			}
-		} else {
-			setCookie(c, STEAM_PROOF_COOKIE, signSteamProof(steamId), {
-				httpOnly: true,
-				secure: process.env.NODE_ENV === 'production',
-				sameSite: 'Lax',
-				path: '/',
-				maxAge: STEAM_PROOF_TTL_SECONDS
-			});
-		}
-
-		return c.html(popupCallbackHtml(origin, { type: 'steam-auth-success', steamId }));
-	} catch (err) {
-		console.error('[api/steam/callback] failed:', err);
-		return c.html(
-			popupCallbackHtml(origin, {
-				type: 'steam-auth-error',
-				error: 'Could not sign in with Steam.',
-				code: 'steam_sign_in_failed'
-			})
-		);
-	}
+const steamIdQuerySchema = z.object({ steamId: z.string().trim().min(1) });
+const linkBodySchema = z.object({ steamId: z.string().trim().refine(isSteamId64) });
+const requirementsQuerySchema = z
+	.object({
+		appId: z.coerce.number().catch(0),
+		searchName: z
+			.string()
+			.trim()
+			.optional()
+			.transform((v) => v || undefined)
+	})
+	.refine((data) => Boolean(data.appId || data.searchName));
+const pricesQuerySchema = z.object({
+	currency: z
+		.string()
+		.optional()
+		.transform((v) => parseSteamCurrency(v))
+		.refine((v): v is SteamCurrency => v !== null, 'Steam does not price in that currency'),
+	appids: z
+		.string()
+		.default('')
+		.transform((raw) =>
+			raw
+				.split(',')
+				.map(Number)
+				.filter((id) => Number.isSafeInteger(id) && id > 0)
+		)
+		.refine(
+			(ids) => ids.length > 0 && ids.length <= STEAM_PRICE_BATCH,
+			`Ask for 1 to ${STEAM_PRICE_BATCH} Steam apps`
+		)
+});
+const searchQuerySchema = z.object({
+	term: z.string().trim().optional(),
+	limit: z.coerce
+		.number()
+		.catch(6)
+		.transform((n) => Math.min(10, Math.max(1, n)))
 });
 
-steam.post('/link', async (c) => {
-	const deps = c.var.deps;
-	const userId = c.get('userId');
-	if (!userId)
-		return c.json({ error: 'Sign in to QuickCoop first.', code: 'sign_in_required' }, 401);
-
-	const body = (await c.req.json().catch(() => null)) as { steamId?: unknown } | null;
-	const steamId = typeof body?.steamId === 'string' ? body.steamId.trim() : '';
-	if (!isSteamId64(steamId)) {
-		return c.json({ error: 'Invalid steamId' }, 400);
+export const steam = mountSteamPopupRoutes(new Hono<ApiEnv>(), {
+	prefix: '',
+	callbackPath: STEAM_CALLBACK_PATH,
+	errorType: 'steam-auth-error',
+	unconfirmed: { error: 'Steam OpenID verification failed', code: 'steam_openid_failed' },
+	fallback: { error: 'Could not sign in with Steam.', code: 'steam_sign_in_failed' },
+	onVerified: async (c, steamId, reply) => {
+		const userId = c.get('userId');
+		if (userId) {
+			await saveExternalAccount(c.var.deps, userId, 'steam', steamId);
+		} else {
+			setHttpOnlyCookie(c, STEAM_PROOF_COOKIE, signSteamProof(steamId), STEAM_PROOF_TTL_SECONDS);
+		}
+		return reply({ type: 'steam-auth-success', steamId });
 	}
+})
+	.post(
+		'/link',
+		requireUser('Sign in to QuickCoop first.', 'sign_in_required'),
+		zodJson(linkBodySchema, { error: 'Invalid steamId' }),
+		async (c) => {
+			const deps = c.var.deps;
+			const userId = c.get('userId');
+			const { steamId } = c.req.valid('json');
+			const proofSteamId = readSteamProof(c, STEAM_PROOF_LINK_MAX_AGE_SECONDS);
+			if (!proofSteamId || proofSteamId !== steamId) {
+				return c.json(
+					{ error: 'Sign in with Steam again to link this account.', code: 'steam_link_again' },
+					403
+				);
+			}
 
-	const proofSteamId = verifySteamProof(getCookie(c, STEAM_PROOF_COOKIE), {
-		maxAgeSeconds: STEAM_PROOF_LINK_MAX_AGE_SECONDS
-	});
-	if (!proofSteamId || proofSteamId !== steamId) {
-		return c.json(
-			{ error: 'Sign in with Steam again to link this account.', code: 'steam_link_again' },
-			403
-		);
-	}
+			const existingSteamId = await getLinkedAccountId(deps, userId, 'steam');
+			if (existingSteamId) {
+				if (existingSteamId === steamId) {
+					deleteCookie(c, STEAM_PROOF_COOKIE, { path: '/' });
+					return c.json({ linked: true, steamId });
+				}
+				return c.json(
+					{
+						error: 'A Steam account is already linked. Disconnect it first before linking another.',
+						code: 'steam_already_linked'
+					},
+					409
+				);
+			}
 
-	await deps.ready();
-	const db = deps.db;
-
-	const existingUserSteam = await db
-		.select()
-		.from(externalAccounts)
-		.where(and(eq(externalAccounts.userId, userId), eq(externalAccounts.provider, 'steam')))
-		.get();
-
-	if (existingUserSteam) {
-		if (existingUserSteam.providerAccountId === steamId) {
+			await saveExternalAccount(deps, userId, 'steam', steamId);
 			deleteCookie(c, STEAM_PROOF_COOKIE, { path: '/' });
 			return c.json({ linked: true, steamId });
 		}
-		return c.json(
-			{
-				error: 'A Steam account is already linked. Disconnect it first before linking another.',
-				code: 'steam_already_linked'
-			},
-			409
-		);
-	}
-
-	const result = await upsertSteamExternalAccount(deps, userId, steamId);
-	if (!result.ok) {
-		return c.json({ error: result.error, code: result.code, params: result.params }, 409);
-	}
-
-	deleteCookie(c, STEAM_PROOF_COOKIE, { path: '/' });
-	return c.json({ linked: true, steamId });
-});
-
-steam.post('/disconnect', async (c) => {
-	const deps = c.var.deps;
-	const userId = c.get('userId');
-	if (userId) {
-		await deps.ready();
-		await deps.db
-			.delete(externalAccounts)
-			.where(and(eq(externalAccounts.userId, userId), eq(externalAccounts.provider, 'steam')));
-		// The family and the saved read belong to the user's own Steam account.
-		await deleteSteamFamily(deps, userId);
-		await deleteSteamAccess(deps, userId);
-	}
-	deleteCookie(c, STEAM_PROOF_COOKIE, { path: '/' });
-	return c.json({ success: true });
-});
-
-steam.get('/library', async (c) => {
-	const deps = c.var.deps;
-	const steamId = c.req.query('steamId')?.trim();
-	if (!steamId) return c.json({ error: 'steamId is required' }, 400);
-	if (!(await canSeeSteamLibrary(c, steamId))) {
-		const signedIn = (await viewerSteamIds(c)).length > 0;
-		return c.json(
-			{
-				error: signedIn ? NOT_YOUR_FRIEND : CONNECT_STEAM_FIRST,
-				code: signedIn ? 'steam_not_friend' : 'steam_connect_first'
-			},
-			signedIn ? 403 : 401
-		);
-	}
-
-	const enrich = c.req.query('enrich') !== 'false';
-	const wantsStream = c.req.query('stream') === '1';
-
-	try {
-		const [ownerVisibility, ownedLive] = await Promise.all([
-			ownerOfStoreAccount(deps, 'steam', steamId).then((owner) => getGameVisibility(deps, owner)),
-			fetchSteamOwnedGames(deps, steamId)
-		]);
-		let owned = ownedLive;
-		let savedAt: number | null = null;
-		if (owned.isPrivate) {
-			const saved = await getSavedSteamGames(deps, steamId);
-			if (saved) {
-				owned = {
-					isPrivate: false,
-					games: saved.games.map((g) => ({
-						appid: g.appId,
-						name: g.name ?? undefined,
-						playtime_forever: g.playtimeMinutes
-					}))
-				};
-				savedAt = saved.syncedAt;
+	)
+	.post('/disconnect', async (c) => {
+		const deps = c.var.deps;
+		const userId = c.get('userId');
+		if (userId) {
+			await deleteExternalAccount(deps, userId, 'steam');
+			// The family and the saved read belong to the user's own Steam account.
+			await deleteSteamFamily(deps, userId);
+			await deleteSteamAccess(deps, userId);
+		}
+		deleteCookie(c, STEAM_PROOF_COOKIE, { path: '/' });
+		return c.json({ success: true });
+	})
+	.get(
+		'/library',
+		onFailure(502, 'steam_library_failed', 'Failed to load Steam library'),
+		zodQuery(steamIdQuerySchema, { error: 'steamId is required' }),
+		async (c) => {
+			const deps = c.var.deps;
+			const { steamId } = c.req.valid('query');
+			if (!(await canSeeSteamLibrary(c, steamId))) {
+				return steamAccessDenied(c, (await viewerSteamIds(c)).length > 0);
 			}
-		}
-		if (owned.isPrivate || owned.games.length === 0) {
-			return c.json({ steamId, isPrivate: owned.isPrivate, savedAt, games: [] as GameCard[] });
-		}
 
-		if (!enrich) {
-			return c.json({
-				steamId,
-				isPrivate: false,
-				savedAt,
-				games: await applyGameVisibility(deps, ownerVisibility, owned.games.map(toBasicSteamCard))
+			const enrich = c.req.query('enrich') !== 'false';
+			const wantsStream = c.req.query('stream') === '1';
+
+			const [ownerVisibility, ownedLive] = await Promise.all([
+				ownerOfStoreAccount(deps, 'steam', steamId).then((owner) => getGameVisibility(deps, owner)),
+				fetchSteamOwnedGames(deps, steamId)
+			]);
+			let ownedGames: SteamCardInput[] = ownedLive.games.map((g) => ({
+				appId: g.appid,
+				name: g.name,
+				playtimeMinutes: g.playtime_forever ?? 0
+			}));
+			let isPrivate = ownedLive.isPrivate;
+			let savedAt: number | null = null;
+			if (isPrivate) {
+				const saved = await getSavedSteamGames(deps, steamId);
+				if (saved) {
+					isPrivate = false;
+					ownedGames = saved.games.map((g) => ({
+						appId: g.appId,
+						name: g.name,
+						playtimeMinutes: g.playtimeMinutes
+					}));
+					savedAt = saved.syncedAt;
+				}
+			}
+			if (isPrivate || ownedGames.length === 0) {
+				return c.json({ steamId, isPrivate, savedAt, games: [] as GameCard[] });
+			}
+			if (!enrich) {
+				return c.json({
+					steamId,
+					isPrivate: false,
+					savedAt,
+					games: await applyGameVisibility(deps, ownerVisibility, ownedGames.map(toBasicSteamCard))
+				});
+			}
+
+			const cachedMap = await cachedSteamListings(deps, ownedGames);
+			const uncachedCount = steamAppIds(ownedGames).filter(
+				(id) => !cachedMap.has(String(id))
+			).length;
+			return respondLibrary(c, {
+				pendingCount: uncachedCount,
+				maxNew: STEAM_LIBRARY_MAX_NEW,
+				wantsStream,
+				errorMessage: 'Failed to load Steam library',
+				errorCode: 'steam_library_failed',
+				buildPayload: async () => ({
+					steamId,
+					isPrivate: false,
+					savedAt,
+					games: await steamLibraryCards(deps, ownedGames, ownerVisibility, cachedMap)
+				})
 			});
 		}
-
-		const ownedGames = owned.games;
-		const cachedMap = await cachedSteamListings(deps, ownedGames);
-		const uncachedCount = steamAppIds(ownedGames).filter((id) => !cachedMap.has(String(id))).length;
-
-		const buildPayload = async () => ({
-			steamId,
-			isPrivate: false,
-			savedAt,
-			games: await steamLibraryCards(deps, ownedGames, ownerVisibility, cachedMap)
-		});
-
-		if (wantsStream && uncachedCount > 0) {
-			return ndjsonLibraryStream(
-				{
-					newGames: uncachedCount,
-					batchSize: Math.min(uncachedCount, STEAM_LIBRARY_MAX_NEW)
-				},
-				buildPayload,
-				'Failed to load Steam library',
-				'steam_library_failed'
-			);
+	)
+	.get(
+		'/friends',
+		onFailure(502, 'steam_friends_failed', 'Failed to load Steam friends'),
+		zodQuery(steamIdQuerySchema, { error: 'steamId is required' }),
+		async (c) => {
+			const { steamId } = c.req.valid('query');
+			const viewer = await viewerSteamIds(c);
+			if (!viewer.includes(steamId)) {
+				return steamAccessDenied(c, viewer.length > 0);
+			}
+			const result = await fetchSteamFriends(c.var.deps, steamId);
+			return c.json({ ...result, friends: await withQcoopFriends(c.var.deps, result.friends) });
 		}
-
-		return c.json(await buildPayload());
-	} catch (err) {
-		console.error('[api/steam/library] failed:', err);
-		return c.json({ error: 'Failed to load Steam library', code: 'steam_library_failed' }, 502);
-	}
-});
-
-steam.get('/friends', async (c) => {
-	const deps = c.var.deps;
-	const steamId = c.req.query('steamId')?.trim();
-	if (!steamId) return c.json({ error: 'steamId is required' }, 400);
-
-	const viewer = await viewerSteamIds(c);
-	if (!viewer.includes(steamId)) {
-		return c.json(
-			{
-				error: viewer.length > 0 ? NOT_YOUR_FRIEND : CONNECT_STEAM_FIRST,
-				code: viewer.length > 0 ? 'steam_not_friend' : 'steam_connect_first'
-			},
-			viewer.length > 0 ? 403 : 401
-		);
-	}
-
-	try {
-		const result = await fetchSteamFriends(deps, steamId);
-		return c.json({ ...result, friends: await withQcoopFriends(deps, result.friends) });
-	} catch (err) {
-		console.error('[api/steam/friends] failed:', err);
-		return c.json({ error: 'Failed to load Steam friends', code: 'steam_friends_failed' }, 502);
-	}
-});
-
-steam.get('/requirements', async (c) => {
-	const deps = c.var.deps;
-	const appId = Number(c.req.query('appId') ?? 0);
-	const searchName = c.req.query('searchName')?.trim() || undefined;
-
-	if (!appId && !searchName) {
-		return c.json({ error: 'appId or searchName is required' }, 400);
-	}
-
-	try {
-		const requirements = await getSteamGameRequirements(deps, appId, searchName);
-		if (!requirements) {
-			return c.json(
-				{ error: 'No minimum PC requirements found for this game', code: 'steam_reqs_not_found' },
-				404
-			);
+	)
+	.get(
+		'/requirements',
+		onFailure(502, 'steam_reqs_failed', 'Failed to fetch game requirements'),
+		zodQuery(requirementsQuerySchema, { error: 'appId or searchName is required' }),
+		async (c) => {
+			const { appId, searchName } = c.req.valid('query');
+			const requirements = await getSteamGameRequirements(c.var.deps, appId, searchName);
+			if (!requirements) {
+				return c.json(
+					{ error: 'No minimum PC requirements found for this game', code: 'steam_reqs_not_found' },
+					404
+				);
+			}
+			return c.json({ appId, requirements });
 		}
-		return c.json({ appId, requirements });
-	} catch (err) {
-		console.error('[api/steam/requirements] failed:', err);
-		return c.json({ error: 'Failed to fetch game requirements', code: 'steam_reqs_failed' }, 502);
-	}
-});
-
-/** Steam prices in `currency` for the apps in `appids` (comma-separated). */
-steam.get('/prices', async (c) => {
-	const currency = parseSteamCurrency(c.req.query('currency'));
-	if (!currency) return c.json({ error: 'Steam does not price in that currency' }, 400);
-	const appIds = (c.req.query('appids') ?? '')
-		.split(',')
-		.map((raw) => Number(raw))
-		.filter((id) => Number.isSafeInteger(id) && id > 0);
-	if (appIds.length === 0 || appIds.length > STEAM_PRICE_BATCH) {
-		return c.json({ error: `Ask for 1 to ${STEAM_PRICE_BATCH} Steam apps` }, 400);
-	}
-
-	const prices = await fetchSteamRegionalPrices(c.var.deps, currency, appIds);
-	return c.json({
-		currency,
-		prices: Object.fromEntries(prices) as Record<string, GamePrice | null>
-	});
-});
-
-steam.get('/search', async (c) => {
-	const deps = c.var.deps;
-	const term = c.req.query('term')?.trim();
-	const limit = Math.min(10, Math.max(1, Number(c.req.query('limit') ?? 6)));
-	if (!term) return c.json({ results: [] });
-
-	try {
-		const results = await searchSteamGames(deps, term, limit);
-		return c.json({ results });
-	} catch (err) {
-		console.error('[api/steam/search] failed:', err);
-		return c.json({ error: 'Steam search failed', code: 'steam_search_failed', results: [] }, 502);
-	}
-});
+	)
+	.get(
+		'/prices',
+		zodQuery(pricesQuerySchema, (issues) => ({ error: issues[0]?.message ?? 'Invalid query' })),
+		async (c) => {
+			const { currency, appids } = c.req.valid('query');
+			const prices = await fetchSteamRegionalPrices(c.var.deps, currency, appids);
+			return c.json({
+				currency,
+				prices: Object.fromEntries(prices) as Record<string, GamePrice | null>
+			});
+		}
+	)
+	.get(
+		'/search',
+		onFailure(502, 'steam_search_failed', 'Steam search failed', { results: [] }),
+		zodQuery(searchQuerySchema, { error: 'Invalid search query' }),
+		async (c) => {
+			const { term, limit } = c.req.valid('query');
+			if (!term) return c.json({ results: [] });
+			return c.json({ results: await searchSteamGames(c.var.deps, term, limit) });
+		}
+	);
