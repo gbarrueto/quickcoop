@@ -1,6 +1,8 @@
 <script lang="ts">
 	import { AlertTriangle, EyeOff, Info, Loader2, RefreshCw, X } from '@lucide/svelte';
 	import SteamAccessDialog from '$lib/components/account/SteamAccessDialog.svelte';
+	import HelpLink from '$lib/components/help/HelpLink.svelte';
+	import { steamGuidePath } from '$lib/components/help/steam-guide-topics';
 	import TimedNotice from '$lib/components/TimedNotice.svelte';
 	import { friendsStore } from '$lib/stores/friends.svelte';
 	import { gameVisibilityStore } from '$lib/stores/game-visibility.svelte';
@@ -11,6 +13,24 @@
 	let privateFriends = $derived(
 		friendsStore.selectedFriendNotices.some((notice) => notice.privateSteam)
 	);
+
+	const LINK_COPIED_MS = 2500;
+	let linkCopied = $state(false);
+	let linkCopiedTimer: ReturnType<typeof setTimeout> | undefined;
+
+	async function copyPrivacyGuideLink() {
+		try {
+			await navigator.clipboard.writeText(new URL(steamGuidePath('privacy'), location.origin).href);
+		} catch {
+			// The browser refused the clipboard: the button keeps its label.
+			return;
+		}
+		linkCopied = true;
+		clearTimeout(linkCopiedTimer);
+		linkCopiedTimer = setTimeout(() => (linkCopied = false), LINK_COPIED_MS);
+	}
+
+	$effect(() => () => clearTimeout(linkCopiedTimer));
 </script>
 
 {#snippet readWithAccess()}
@@ -85,10 +105,9 @@
 			<div>
 				<p class="font-medium text-amber-100">Your Steam game library is set to Private</p>
 				<p class="mt-0.5 text-amber-200/85">
-					To match Steam games, open
-					<strong class="font-semibold">Steam Profile &rarr; Edit Profile &rarr; Privacy Settings</strong>
-					and set <strong class="font-semibold">Game details</strong> to
-					<strong class="font-semibold">Public</strong>, then refresh.
+					To match Steam games, set <strong class="font-semibold">Game details</strong> to
+					<strong class="font-semibold">Public</strong> in your Steam privacy settings, then refresh.
+					<HelpLink topic="privacy" />
 				</p>
 				{@render readWithAccess()}
 			</div>
@@ -106,7 +125,16 @@
 					</p>
 				{/each}
 				{#if privateFriends}
-					{@render readWithAccess()}
+					<p class="text-sky-100/85">
+						They can make their games visible in their Steam privacy settings.
+						<HelpLink topic="privacy" />
+					</p>
+					<div class="flex flex-wrap items-center gap-2">
+						<button type="button" onclick={copyPrivacyGuideLink} class="pill-btn is-sm mt-2">
+							{linkCopied ? 'Link copied' : 'Copy guide link'}
+						</button>
+						{@render readWithAccess()}
+					</div>
 				{/if}
 			</div>
 		</div>

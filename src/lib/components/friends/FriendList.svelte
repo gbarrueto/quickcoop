@@ -2,6 +2,7 @@
 	import TimedNotice from '$lib/components/TimedNotice.svelte';
 	import { Link2, Loader2, Lock, UserPlus, Users, X } from '@lucide/svelte';
 	import SearchField from '$lib/components/SearchField.svelte';
+	import HelpLink from '$lib/components/help/HelpLink.svelte';
 	import LinkAccountDialog from '$lib/components/friends/LinkAccountDialog.svelte';
 	import FriendIdentity from './FriendIdentity.svelte';
 	import { identityKey } from '$lib/domain/matching';
@@ -64,7 +65,7 @@
 	{:else if libraryStore.ownSteamFriendsPrivate}
 		<p class="px-1 text-xs text-amber-200">
 			Your Steam friends list is private. <strong class="font-semibold">Make it public in Steam</strong>
-			to see Steam friends here.
+			to see Steam friends here. <HelpLink topic="privacy" />
 		</p>
 	{:else if libraryStore.epicFriendsNeedResync}
 		<p class="px-1 text-xs text-amber-200">Update your Epic games to load your Epic friends.</p>

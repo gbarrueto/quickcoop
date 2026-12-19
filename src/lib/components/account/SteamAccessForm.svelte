@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { ChevronDown } from '@lucide/svelte';
+	import HelpLink from '$lib/components/help/HelpLink.svelte';
 	import { CONNECTOR_STORE_URL, detectConnector, type ConnectorInfo } from '$lib/qcoop-connector';
 	import { steamAccessStore } from '$lib/stores/steam-access.svelte';
 
@@ -90,6 +91,7 @@
 					Install the <strong class="hl">QCoop Connector</strong> browser extension, then come back
 					to this window.
 				{/if}
+				<HelpLink topic="qcoop-connector" />
 			</p>
 			<a
 				href={CONNECTOR_STORE_URL}
@@ -126,6 +128,7 @@
 				<li>
 					Press <strong class="hl">F12</strong>, then open
 					<strong class="hl">Application, Cookies, store.steampowered.com</strong>.
+					<HelpLink topic="session-key" />
 				</li>
 				<li>Copy the value of <strong class="hl">steamLoginSecure</strong>.</li>
 			</ol>
@@ -166,7 +169,8 @@
 						class="text-foreground underline underline-offset-2 hover:text-secondary"
 						>Steam's Web API key page</a
 					>, signed in to your Steam account. Steam gives keys only to accounts that have spent at
-					least USD 5.
+					least USD 5 and use Steam Guard Mobile Authenticator.
+					<HelpLink topic="web-api-key" />
 				</li>
 				<li>Enter any domain name, for instance <strong class="hl">quickcoop.me</strong>.</li>
 				<li>Copy the <strong class="hl">Key</strong>.</li>

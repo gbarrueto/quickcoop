@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { CircleCheckBig } from '@lucide/svelte';
+	import HelpLink from '$lib/components/help/HelpLink.svelte';
 	import Modal from '$lib/components/Modal.svelte';
 	import { sessionStore } from '$lib/stores/session.svelte';
 	import { steamAccessStore } from '$lib/stores/steam-access.svelte';
@@ -142,6 +143,7 @@
 					<p class="text-sm text-muted-foreground">
 						Or connect Steam without giving access. QuickCoop then sees only what your Steam
 						privacy settings make public.
+						<HelpLink topic="privacy" />
 					</p>
 					<button type="button" onclick={signInInstead} class="pill-btn is-sm self-start">
 						Sign in through Steam

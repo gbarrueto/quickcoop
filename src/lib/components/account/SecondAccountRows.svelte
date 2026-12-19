@@ -1,4 +1,5 @@
 <script lang="ts">
+	import HelpLink from '$lib/components/help/HelpLink.svelte';
 	import TimedNotice from '$lib/components/TimedNotice.svelte';
 	import type { SecondAccount } from '$lib/api-client';
 	import { MAX_SECONDARY_ACCOUNTS, STORES, type AccountStore } from '$lib/platforms';
@@ -103,7 +104,8 @@
 {:else if addedNotice}
 	<p class="pl-10.5 text-[13px] text-muted-foreground" role="status">
 		<strong class="hl">{addedNotice.name}</strong>
-		{#if addedNotice.caution}<strong class="hl-caution">{addedNotice.rest}</strong>{:else}{addedNotice.rest}{/if}
+		{#if addedNotice.caution}<strong class="hl-caution">{addedNotice.rest}</strong>
+			<HelpLink topic="privacy" />{:else}{addedNotice.rest}{/if}
 	</p>
 {/if}
 

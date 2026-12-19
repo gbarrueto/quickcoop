@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { Gamepad2 } from '@lucide/svelte';
+	import HelpLink from '$lib/components/help/HelpLink.svelte';
 	import { friendsStore } from '$lib/stores/friends.svelte';
 	import { libraryStore } from '$lib/stores/library.svelte';
 	import { matchingStore } from '$lib/stores/matching.svelte';
@@ -15,9 +16,12 @@
 		{#if libraryStore.allUserGames.length === 0}
 			<h3 class="text-base font-semibold text-foreground">No games loaded yet</h3>
 			<p class="text-xs text-muted-foreground">
-				{libraryStore.ownSteamPrivate
-					? 'Your Steam game details are private, so no Steam titles could be retrieved.'
-					: 'No games were returned from your connected accounts yet.'}
+				{#if libraryStore.ownSteamPrivate}
+					Your Steam game details are private, so no Steam titles could be retrieved.
+					<HelpLink topic="privacy" />
+				{:else}
+					No games were returned from your connected accounts yet.
+				{/if}
 			</p>
 		{:else if selectedFriendsCount > 0 && matchingStore.sharedGames.length === 0}
 			<h3 class="text-base font-semibold text-foreground">No shared games found</h3>
