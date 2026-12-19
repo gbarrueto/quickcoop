@@ -27,6 +27,7 @@ import {
 	type SteamFriend,
 	type SteamOwnedGame
 } from '../providers/steam';
+import { isSteamId64 } from '../providers/utils';
 import {
 	STEAM_PROOF_COOKIE,
 	STEAM_PROOF_LINK_MAX_AGE_SECONDS,
@@ -210,7 +211,7 @@ steam.post('/link', async (c) => {
 
 	const body = (await c.req.json().catch(() => null)) as { steamId?: unknown } | null;
 	const steamId = typeof body?.steamId === 'string' ? body.steamId.trim() : '';
-	if (!/^\d{17}$/.test(steamId)) {
+	if (!isSteamId64(steamId)) {
 		return c.json({ error: 'Invalid steamId' }, 400);
 	}
 

@@ -14,13 +14,13 @@ import { steamLibraryCards, upsertSteamExternalAccount, withQcoopFriends } from 
 import {
 	SteamTokenError,
 	apiKeyFromPaste,
+	fetchSteamFamilyWithToken,
 	readFriendLibraries,
 	readOwnSteamAccount,
 	steamIdFromWebToken,
 	webTokenFromPaste,
 	type SteamCredential
 } from '../providers/steam-access';
-import { fetchSteamFamilyWithToken } from '../providers/steam-family';
 import { STEAM_PROOF_COOKIE, verifySteamProof, type ApiEnv } from './shared';
 import { familyPayload } from './steam-family';
 

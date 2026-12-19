@@ -27,9 +27,6 @@ export class EpicAuthCodeError extends Error {
 
 export type EpicTokenResponse = {
 	access_token: string;
-	refresh_token?: string;
-	expires_in?: number;
-	expires_at?: string;
 	account_id: string;
 	displayName?: string;
 };

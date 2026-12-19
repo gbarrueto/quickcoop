@@ -10,6 +10,7 @@ import { deleteCache, getCache } from '../db/kv-cache';
 import { externalAccounts, user as userTable } from '../db/schema';
 import type { EpicFriend } from '../db/external-accounts';
 import { buildSteamOpenIdUrl, verifySteamOpenIdCallback } from '../providers/steam';
+import { isSteamId64 } from '../providers/utils';
 
 export const EPIC_SESSION_COOKIE = 'qcoop_epic_session';
 export const EPIC_GUEST_SNAPSHOT_TTL = 7 * 24 * 60 * 60; // 7 days
@@ -114,7 +115,7 @@ export function verifySteamProof(
 	const parts = token.split('.');
 	if (parts.length !== 3) return null;
 	const [steamId, expiresRaw, sig] = parts;
-	if (!/^\d{17}$/.test(steamId)) return null;
+	if (!isSteamId64(steamId)) return null;
 	const expiresAt = Number(expiresRaw);
 	if (!Number.isFinite(expiresAt) || Date.now() > expiresAt) return null;
 	if (options.maxAgeSeconds !== undefined) {
