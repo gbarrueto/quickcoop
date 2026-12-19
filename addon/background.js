@@ -38,8 +38,7 @@ function relayEpicCode(code) {
 
 /**
  * La cookie steamLoginSecure de la tienda de Steam, solo si es de `expectedSteamId`, o de la cuenta
- * que tenga sesión cuando es `null`. QuickCoop la usa en una sola petición para leer la cuenta
- * desde Steam.
+ * que tenga sesión cuando es `null`.
  */
 async function readSteamSession(expectedSteamId) {
 	if (
