@@ -11,9 +11,6 @@
 	import type { Platform } from '$lib/types';
 	import type { LibrarySource } from '$lib/domain/matching';
 	import { getInitials, getProfileAvatar, getProfileDisplayName } from '$lib/domain/friends';
-	import { familyStore } from '$lib/stores/family.svelte';
-	import { gameVisibilityStore } from '$lib/stores/game-visibility.svelte';
-	import { secondAccountsStore } from '$lib/stores/second-accounts.svelte';
 	import { friendsStore } from '$lib/stores/friends.svelte';
 	import { libraryStore } from '$lib/stores/library.svelte';
 	import { matchingStore } from '$lib/stores/matching.svelte';
@@ -21,11 +18,6 @@
 
 	let steamModalOpen = $state(false);
 	let epicModalOpen = $state(false);
-
-	$effect(() => libraryStore.followSession());
-	$effect(() => gameVisibilityStore.followSession());
-	$effect(() => familyStore.followSession());
-	$effect(() => secondAccountsStore.followSession());
 
 	$effect(() => {
 		if (sessionStore.hydrated && !sessionStore.canBeginMatching) {
@@ -174,7 +166,7 @@
 											{libraryStore.loadError}
 											<button
 												type="button"
-												onclick={() => void libraryStore.loadAll(true)}
+												onclick={() => void libraryStore.reloadAll()}
 												class="cursor-pointer font-semibold whitespace-nowrap text-foreground underline-offset-4 hover:underline"
 											>
 												{m.common_retry()}

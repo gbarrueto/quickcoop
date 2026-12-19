@@ -119,7 +119,7 @@
 			<span class="flex-1">{libraryStore.loadError}</span>
 			<button
 				type="button"
-				onclick={() => libraryStore.loadAll(true)}
+				onclick={() => libraryStore.reloadAll()}
 				class="inline-flex shrink-0 items-center gap-1 rounded-md border border-red-300/30 bg-red-500/20 px-2 py-1 text-[11px] font-medium hover:bg-red-500/30"
 			>
 				<RefreshCw class="h-3 w-3" />

@@ -83,7 +83,7 @@
 	<div class="flex flex-wrap items-center gap-2">
 		<button
 			type="button"
-			onclick={() => matchingStore.toggleCoopOnly()}
+			onclick={() => (matchingStore.coopOnly = !matchingStore.coopOnly)}
 			aria-pressed={matchingStore.coopOnly}
 			class="{BTN_BASE} {matchingStore.coopOnly
 				? 'border-secondary bg-secondary/20 text-secondary shadow-xs'

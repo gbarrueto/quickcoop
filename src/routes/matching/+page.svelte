@@ -13,11 +13,8 @@
 	import RequirementsDialog from '$lib/components/matching/RequirementsDialog.svelte';
 	import SpecsDialog from '$lib/components/matching/SpecsDialog.svelte';
 	import VirtualGameGrid from '$lib/components/matching/VirtualGameGrid.svelte';
-	import { familyStore } from '$lib/stores/family.svelte';
 	import { friendsStore } from '$lib/stores/friends.svelte';
 	import * as m from '$lib/paraglide/messages.js';
-	import { gameVisibilityStore } from '$lib/stores/game-visibility.svelte';
-	import { secondAccountsStore } from '$lib/stores/second-accounts.svelte';
 	import { libraryStore } from '$lib/stores/library.svelte';
 	import { matchingStore } from '$lib/stores/matching.svelte';
 	import { Rotation } from '$lib/rotation.svelte';
@@ -33,11 +30,6 @@
 	let anyModalOpen = $derived(specsOpen || recommendationsOpen || Boolean(selectedGame));
 	let carouselGames = $derived(matchingStore.recommendedGames.slice(0, 8));
 	const carousel = new Rotation(() => carouselGames.length, 8000);
-
-	$effect(() => libraryStore.followSession());
-	$effect(() => gameVisibilityStore.followSession());
-	$effect(() => familyStore.followSession());
-	$effect(() => secondAccountsStore.followSession());
 
 	function toggleDrawer(drawer: 'categories' | 'friends') {
 		activeDrawer = activeDrawer === drawer ? null : drawer;

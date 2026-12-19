@@ -41,10 +41,7 @@ export type SteamAccessSummary = SteamAccessReadResponse['access'];
 
 export type FriendLibraryRead = NonNullable<SteamAccessReadResponse['friendLibraries']>[number];
 
-export type BrowserSteamReadResponse = InferResponseType<
-	typeof rpc.api.steam.access.browser.$post,
-	200
->;
+type BrowserSteamReadResponse = InferResponseType<typeof rpc.api.steam.access.browser.$post, 200>;
 
 export type SteamFriendListEntry = NonNullable<BrowserSteamReadResponse['friends']>[number];
 
@@ -59,11 +56,6 @@ export type SecondAccount = InferResponseType<
 	(typeof rpc.api)['secondary-accounts']['$get'],
 	200
 >['accounts'][number];
-
-export type SecondAccountLibraries = InferResponseType<
-	(typeof rpc.api)['secondary-accounts']['of'][':userId']['$get'],
-	200
->;
 
 export class ApiError extends Error {
 	readonly status: number;

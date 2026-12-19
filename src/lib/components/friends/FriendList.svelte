@@ -67,7 +67,7 @@
 	{/if}
 
 	<div class="-mx-2 flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto px-2">
-		{#if libraryStore.loadingFriends}
+		{#if libraryStore.isAnyFriendsLoading && friendsStore.friends.length === 0}
 			<div class="flex items-center justify-center gap-2 py-10 text-sm text-muted-foreground">
 				<Loader2 class="h-4 w-4 animate-spin motion-reduce:animate-none" />{m.friends_loading()}
 			</div>

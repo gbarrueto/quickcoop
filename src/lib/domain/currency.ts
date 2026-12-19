@@ -44,6 +44,9 @@ export const STEAM_CURRENCY_COUNTRIES = {
 
 export type SteamCurrency = keyof typeof STEAM_CURRENCY_COUNTRIES;
 
+/** Maximum number of Steam app ids accepted by a single regional price request. */
+export const STEAM_PRICE_BATCH = 100;
+
 /** The currency code in `value`, in upper case, or null when Steam does not price in it. */
 export function parseSteamCurrency(value: unknown): SteamCurrency | null {
 	if (typeof value !== 'string') return null;

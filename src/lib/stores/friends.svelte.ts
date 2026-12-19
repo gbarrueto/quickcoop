@@ -1,10 +1,10 @@
+import { browser } from '$app/environment';
 import { apiClient, ApiError } from '$lib/api-client';
-import { translateErrorCode } from '$lib/api-errors';
+import { errorMessage, translateErrorCode } from '$lib/api-errors';
 import { savedFriendGames, savedFriendIds, steamReader } from '$lib/steam-read-cache';
 import {
 	buildFriendNotices,
 	getProfileDisplayName,
-	keepSelection,
 	linkFriendProfiles,
 	unlinkFriendAccount,
 	type FriendNotice
@@ -21,28 +21,31 @@ import {
 	type FriendStatus,
 	type SecondLibraries
 } from '$lib/domain/matching';
-import type { AccountStore } from '$lib/platforms';
 import * as m from '$lib/paraglide/messages.js';
-import { queryClient, queryKeys } from '$lib/query-client.svelte';
+import { queryClient, queryKeys, reactiveQueries, reactiveQuery } from '$lib/query-client.svelte';
+import { libraryStore } from '$lib/stores/library.svelte';
+import { secondAccountsStore } from '$lib/stores/second-accounts.svelte';
 import { sessionStore } from '$lib/stores/session.svelte';
 import type { FriendLibrarySnapshot, FriendProfile, IdentityRef } from '$lib/types';
 
+type LibraryResponse = { games: Array<{ appId: number; name: string }>; isPrivate?: boolean };
+
 type LibraryRequest = {
+	key: string;
 	queryKey: readonly unknown[];
-	fetch: () => Promise<{ games: Array<{ appId: number; name: string }>; isPrivate?: boolean }>;
+	fetch: () => Promise<LibraryResponse>;
 	fallbackError: string;
 	unauthorizedError?: string;
 };
 
-/** Who the saved reads of this browser belong to right now. */
 function currentSteamReader(): string | null {
 	return steamReader(sessionStore.user?.id ?? null, sessionStore.steamId);
 }
 
-/** How to load the library behind one of a friend's accounts, or null when it can't be read. */
 function libraryRequest(identity: IdentityRef): LibraryRequest | null {
 	if (identity.platform === 'steam') {
 		return {
+			key: identityKey(identity),
 			queryKey: queryKeys.steamFriendLibrary(identity.accountId),
 			fetch: async () => {
 				const reader = currentSteamReader();
@@ -67,6 +70,7 @@ function libraryRequest(identity: IdentityRef): LibraryRequest | null {
 	if (identity.platform === 'epic' && identity.qcoopUserId) {
 		const userId = identity.qcoopUserId;
 		return {
+			key: identityKey(identity),
 			queryKey: queryKeys.epicFriendLibrary(userId),
 			fetch: () => apiClient.epicFriendLibrary(userId),
 			fallbackError: m.store_err_epic_friend_library(),
@@ -76,47 +80,197 @@ function libraryRequest(identity: IdentityRef): LibraryRequest | null {
 	return null;
 }
 
-function without<T>(record: Record<string, T>, key: string): Record<string, T> {
-	const next = { ...record };
-	delete next[key];
-	return next;
+function withSavedGamesReadable(profile: FriendProfile, savedIds: Set<string>): FriendProfile {
+	const hasReadable = profile.identities.some(
+		(id) => id.platform === 'steam' && id.isPrivate && savedIds.has(id.accountId)
+	);
+	if (!hasReadable) return profile;
+	return {
+		...profile,
+		identities: profile.identities.map((id) =>
+			id.platform === 'steam' && id.isPrivate && savedIds.has(id.accountId)
+				? { ...id, isPrivate: false }
+				: id
+		)
+	};
 }
 
-/** The player's friends from every store, the party picked from them and their libraries. */
 class FriendsStore {
-	/** One list for Steam and Epic friends, with linked accounts shown as one friend. */
-	friends = $state<FriendProfile[]>([]);
-	identityLibraries = $state<Record<string, FriendLibrarySnapshot>>({});
-	/** Games of the second accounts of QuickCoop friends in the party, by their user id. */
-	secondLibraries = $state<SecondLibraries>({});
-	loadingSecondOwners = $state<Record<string, boolean>>({});
-	loadingFriendIds = $state<Record<string, boolean>>({});
-	friendNotices = $state<Record<string, string>>({});
+	private mergedGroups = $state<MergedFriendGroup[]>(
+		browser ? loadLocalState().mergedFriendGroups : []
+	);
+	private selectedProfileIds = $state<Set<string>>(new Set());
+	private selectedAccountKeys = $state<Set<string>>(new Set());
 	/** The outcome of the last link or unlink; `done` when it went through. */
 	mergeNotice = $state<{ text: string; done: boolean } | null>(null);
 
-	private incoming: Record<AccountStore, FriendProfile[]> = { steam: [], epic: [] };
-	/** The player's own second accounts, which their main account may list as friends. */
-	private ownAccounts = new Set<string>();
-	/** Steam friends whose games the player's own access read, saved in this browser. */
-	private savedSteamFriends = new Set<string>();
+	#savedFriendsQuery = reactiveQuery<string[]>(() => {
+		const reader = currentSteamReader();
+		return {
+			queryKey: ['steam', 'saved-friends', reader ?? ''],
+			queryFn: () => (reader ? savedFriendIds(reader) : Promise.resolve([])),
+			staleTime: Infinity,
+			enabled: browser && Boolean(reader)
+		};
+	});
 
-	constructor() {
-		sessionStore.registerLogoutCleanup(() => this.reset());
-	}
+	private savedSteamFriendIds = $derived(
+		new Set(currentSteamReader() ? (this.#savedFriendsQuery.current.data ?? []) : [])
+	);
 
-	reset(): void {
-		this.friends = [];
-		this.incoming = { steam: [], epic: [] };
-		this.identityLibraries = {};
-		this.secondLibraries = {};
-		this.loadingSecondOwners = {};
-		this.ownAccounts = new Set();
-		this.savedSteamFriends = new Set();
-		this.loadingFriendIds = {};
-		this.friendNotices = {};
-		this.mergeNotice = null;
-	}
+	private baseFriends = $derived.by<FriendProfile[]>(() => {
+		const ownKeys = new Set(
+			secondAccountsStore.accounts.map((a) =>
+				identityKey({ platform: a.store, accountId: a.accountId })
+			)
+		);
+		const savedIds = this.savedSteamFriendIds;
+		const incoming = [...libraryStore.steamFriends, ...libraryStore.epicFriends]
+			.filter((profile) => !profile.identities.some((id) => ownKeys.has(identityKey(id))))
+			.map((profile) => withSavedGamesReadable(profile, savedIds));
+		return combineFriendProfiles(this.mergedGroups, incoming).map((profile) => ({
+			...profile,
+			selected:
+				this.selectedProfileIds.has(profile.profileId) ||
+				profile.identities.some((id) => this.selectedAccountKeys.has(identityKey(id)))
+		}));
+	});
+
+	private selectedBaseProfiles = $derived(this.baseFriends.filter((friend) => friend.selected));
+
+	private selectedRequests = $derived.by<LibraryRequest[]>(() => {
+		const seen = new Set<string>();
+		const requests: LibraryRequest[] = [];
+		for (const profile of this.selectedBaseProfiles) {
+			for (const identity of profile.identities) {
+				const request = libraryRequest(identity);
+				if (!request || seen.has(request.key)) continue;
+				seen.add(request.key);
+				requests.push(request);
+			}
+		}
+		return requests;
+	});
+
+	#identityQueries = reactiveQueries<LibraryResponse>(() =>
+		this.selectedRequests.map((req) => ({
+			queryKey: req.queryKey,
+			queryFn: req.fetch,
+			staleTime: 10 * 60_000,
+			enabled: browser
+		}))
+	);
+
+	private selectedOwnerIds = $derived.by<string[]>(() => {
+		if (!sessionStore.user) return [];
+		const seen = new Set<string>();
+		for (const profile of this.selectedBaseProfiles) {
+			const owner = profileOwner(profile);
+			if (owner) seen.add(owner);
+		}
+		return [...seen];
+	});
+
+	#secondQueries = reactiveQueries<Record<'steam' | 'epic', FriendLibrarySnapshot | undefined>>(
+		() =>
+			this.selectedOwnerIds.map((userId) => ({
+				queryKey: queryKeys.friendSecondAccounts(userId),
+				queryFn: async () => {
+					const res = await apiClient.friendSecondAccounts(userId);
+					return {
+						steam: res.steam.length > 0 ? toLibrarySnapshot(res.steam) : undefined,
+						epic: res.epic.length > 0 ? toLibrarySnapshot(res.epic) : undefined
+					};
+				},
+				staleTime: 10 * 60_000,
+				enabled: browser
+			}))
+	);
+
+	identityLibraries = $derived.by<Record<string, FriendLibrarySnapshot>>(() => {
+		const requests = this.selectedRequests;
+		const results = this.#identityQueries.current;
+		const map: Record<string, FriendLibrarySnapshot> = {};
+		requests.forEach((req, i) => {
+			const data = results[i]?.data;
+			if (!data) return;
+			const snapshot = toLibrarySnapshot(data.games);
+			if (data.isPrivate) snapshot.isPrivate = true;
+			map[req.key] = snapshot;
+		});
+		return map;
+	});
+
+	private loadingFriendIds = $derived.by<Record<string, boolean>>(() => {
+		const requests = this.selectedRequests;
+		const results = this.#identityQueries.current;
+		const map: Record<string, boolean> = {};
+		requests.forEach((req, i) => {
+			if (results[i]?.isLoading) map[req.key] = true;
+		});
+		return map;
+	});
+
+	private friendNotices = $derived.by<Record<string, string>>(() => {
+		const requests = this.selectedRequests;
+		const results = this.#identityQueries.current;
+		const map: Record<string, string> = {};
+		requests.forEach((req, i) => {
+			const error = results[i]?.error;
+			if (!error) return;
+			map[req.key] =
+				req.unauthorizedError && error instanceof ApiError && error.status === 401
+					? req.unauthorizedError
+					: errorMessage(error, req.fallbackError);
+		});
+		return map;
+	});
+
+	secondLibraries = $derived.by<SecondLibraries>(() => {
+		const ids = this.selectedOwnerIds;
+		const results = this.#secondQueries.current;
+		const map: SecondLibraries = {};
+		ids.forEach((userId, i) => {
+			const res = results[i];
+			if (res?.data) {
+				map[userId] = {
+					...(res.data.steam ? { steam: res.data.steam } : {}),
+					...(res.data.epic ? { epic: res.data.epic } : {})
+				};
+			} else if (res?.isError) {
+				map[userId] = {};
+			}
+		});
+		return map;
+	});
+
+	private loadingSecondOwners = $derived.by<Record<string, boolean>>(() => {
+		const ids = this.selectedOwnerIds;
+		const results = this.#secondQueries.current;
+		const map: Record<string, boolean> = {};
+		ids.forEach((userId, i) => {
+			if (results[i]?.isLoading) map[userId] = true;
+		});
+		return map;
+	});
+
+	friends = $derived.by<FriendProfile[]>(() => {
+		const privateKeys = new Set<string>();
+		for (const [key, snapshot] of Object.entries(this.identityLibraries)) {
+			if (snapshot.isPrivate) privateKeys.add(key);
+		}
+		if (privateKeys.size === 0) return this.baseFriends;
+		return this.baseFriends.map((profile) =>
+			profile.identities.some((id) => privateKeys.has(identityKey(id)))
+				? {
+						...profile,
+						identities: profile.identities.map((id) =>
+							privateKeys.has(identityKey(id)) ? { ...id, isPrivate: true } : id
+						)
+					}
+				: profile
+		);
+	});
 
 	selectedProfiles = $derived(this.friends.filter((friend) => friend.selected));
 
@@ -124,7 +278,6 @@ class FriendsStore {
 		buildSelectedLibrarySets(this.selectedProfiles, this.identityLibraries, this.secondLibraries)
 	);
 
-	/** Status of every friend, keyed by profileId; private and unlinked friends don't narrow the shared games. */
 	friendStatuses = $derived(
 		new Map<string, FriendStatus>(
 			this.friends.map((profile) => [
@@ -151,189 +304,42 @@ class FriendsStore {
 		buildFriendNotices(this.selectedProfiles, this.friendStatuses, this.friendNotices)
 	);
 
-	/** Replaces the friends one store returned and rebuilds the combined list. */
-	setStoreFriends(store: AccountStore, profiles: FriendProfile[]): void {
-		this.incoming = { ...this.incoming, [store]: profiles };
-		this.rebuild();
-		if (store === 'steam') void this.refreshSavedSteamFriends();
+	constructor() {
+		sessionStore.registerLogoutCleanup(() => {
+			this.mergedGroups = [];
+			this.selectedProfileIds = new Set();
+			this.selectedAccountKeys = new Set();
+			this.mergeNotice = null;
+			queryClient.removeQueries({ queryKey: ['second-accounts', 'of'] });
+			queryClient.removeQueries({ queryKey: ['steam', 'friend-library'] });
+			queryClient.removeQueries({ queryKey: ['epic', 'friend-library'] });
+			queryClient.removeQueries({ queryKey: ['steam', 'saved-friends'] });
+		});
 	}
 
-	/** Reads which Steam friends have games saved in this browser, so they no longer show as private. */
-	async refreshSavedSteamFriends(): Promise<void> {
-		const reader = currentSteamReader();
-		const ids = reader ? await savedFriendIds(reader) : [];
-		if (reader !== currentSteamReader()) return;
-		const next = new Set(ids);
-		if (
-			next.size === this.savedSteamFriends.size &&
-			ids.every((id) => this.savedSteamFriends.has(id))
-		) {
-			return;
+	private syncSelection(friends: FriendProfile[]): void {
+		const profileIds = new Set<string>();
+		const accountKeys = new Set<string>();
+		for (const profile of friends) {
+			if (!profile.selected) continue;
+			profileIds.add(profile.profileId);
+			for (const id of profile.identities) accountKeys.add(identityKey(id));
 		}
-		this.savedSteamFriends = next;
-		this.rebuild();
-	}
-
-	/**
-	 * Leaves the player's own second accounts out of the friend list: their main account is often
-	 * friends with them, and they already count as the player's games.
-	 */
-	setOwnAccounts(identityKeys: string[]): void {
-		const next = new Set(identityKeys);
-		if (next.size === this.ownAccounts.size && [...next].every((key) => this.ownAccounts.has(key)))
-			return;
-		this.ownAccounts = next;
-		this.rebuild();
-	}
-
-	private rebuild(): void {
-		const incoming = [...this.incoming.steam, ...this.incoming.epic]
-			.filter((profile) => !profile.identities.some((id) => this.ownAccounts.has(identityKey(id))))
-			.map((profile) => this.withSavedGamesReadable(profile));
-		// Links made by hand; accounts that are no longer loaded are skipped when combining.
-		const restoredGroups = loadLocalState().mergedFriendGroups;
-		// Keep the party picked so far as providers arrive and reload.
-		this.friends = keepSelection(this.friends, combineFriendProfiles(restoredGroups, incoming));
-		for (const profile of this.friends) {
-			if (profile.selected) void this.ensureFriendLibrariesLoaded(profile);
-		}
-	}
-
-	private withSavedGamesReadable(profile: FriendProfile): FriendProfile {
-		if (!profile.identities.some((id) => id.isPrivate && this.isSavedSteamFriend(id)))
-			return profile;
-		return {
-			...profile,
-			identities: profile.identities.map((id) =>
-				id.isPrivate && this.isSavedSteamFriend(id) ? { ...id, isPrivate: false } : id
-			)
-		};
-	}
-
-	private isSavedSteamFriend(identity: IdentityRef): boolean {
-		return identity.platform === 'steam' && this.savedSteamFriends.has(identity.accountId);
-	}
-
-	hasStoreFriends(store: AccountStore): boolean {
-		return this.incoming[store].length > 0;
-	}
-
-	/** Drops the loaded friend libraries, of one store or of all, so they load again. */
-	forgetLibraries(store?: AccountStore): void {
-		if (!store) {
-			this.identityLibraries = {};
-			this.secondLibraries = {};
-			this.friendNotices = {};
-			return;
-		}
-		this.identityLibraries = Object.fromEntries(
-			Object.entries(this.identityLibraries).filter(([key]) => !key.startsWith(`${store}:`))
-		);
-	}
-
-	/** Loads the Steam libraries of the party again, after a read saved new friends' games. */
-	async reloadSteamLibraries(): Promise<void> {
-		await queryClient.invalidateQueries({ queryKey: ['steam', 'friend-library'] });
-		this.forgetLibraries('steam');
-		await this.refreshSavedSteamFriends();
-		for (const profile of this.selectedProfiles) void this.ensureFriendLibrariesLoaded(profile);
+		this.selectedProfileIds = profileIds;
+		this.selectedAccountKeys = accountKeys;
 	}
 
 	toggleFriend(profileId: string): void {
-		let selectedProfile: FriendProfile | null = null;
-		this.friends = this.friends.map((profile) => {
-			if (profile.profileId !== profileId) return profile;
-			const next = { ...profile, selected: !profile.selected };
-			if (next.selected) selectedProfile = next;
-			return next;
-		});
-
-		if (selectedProfile) {
-			void this.ensureFriendLibrariesLoaded(selectedProfile);
-		}
-	}
-
-	clearSelectedFriends(): void {
-		this.friends = this.friends.map((profile) =>
-			profile.selected ? { ...profile, selected: false } : profile
+		this.syncSelection(
+			this.baseFriends.map((profile) =>
+				profile.profileId === profileId ? { ...profile, selected: !profile.selected } : profile
+			)
 		);
 	}
 
-	async ensureFriendLibrariesLoaded(profile: FriendProfile): Promise<void> {
-		const owner = profileOwner(profile);
-		await Promise.all([
-			...profile.identities.map((identity) => this.loadIdentityLibrary(identity)),
-			owner && sessionStore.user ? this.loadSecondLibraries(owner) : Promise.resolve()
-		]);
-	}
-
-	/** The games of a QuickCoop friend's second accounts; without them their main games still count. */
-	private async loadSecondLibraries(userId: string): Promise<void> {
-		if (userId in this.secondLibraries || this.loadingSecondOwners[userId]) return;
-		this.loadingSecondOwners = { ...this.loadingSecondOwners, [userId]: true };
-		try {
-			const res = await queryClient.fetchQuery({
-				queryKey: queryKeys.friendSecondAccounts(userId),
-				queryFn: () => apiClient.friendSecondAccounts(userId),
-				staleTime: 10 * 60_000
-			});
-			this.secondLibraries = {
-				...this.secondLibraries,
-				[userId]: {
-					...(res.steam.length > 0 ? { steam: toLibrarySnapshot(res.steam) } : {}),
-					...(res.epic.length > 0 ? { epic: toLibrarySnapshot(res.epic) } : {})
-				}
-			};
-		} catch {
-			this.secondLibraries = { ...this.secondLibraries, [userId]: {} };
-		} finally {
-			this.loadingSecondOwners = without(this.loadingSecondOwners, userId);
-		}
-	}
-
-	private async loadIdentityLibrary(identity: IdentityRef): Promise<void> {
-		const key = identityKey(identity);
-		if (this.identityLibraries[key] || this.loadingFriendIds[key]) return;
-		const request = libraryRequest(identity);
-		if (!request) return;
-
-		this.loadingFriendIds = { ...this.loadingFriendIds, [key]: true };
-		try {
-			const res = await queryClient.fetchQuery({
-				queryKey: request.queryKey,
-				queryFn: request.fetch,
-				staleTime: 10 * 60_000
-			});
-			const snapshot = toLibrarySnapshot(res.games);
-			if (res.isPrivate) {
-				snapshot.isPrivate = true;
-				this.markIdentityPrivate(key);
-			}
-			if (this.friendNotices[key]) this.friendNotices = without(this.friendNotices, key);
-			this.identityLibraries = { ...this.identityLibraries, [key]: snapshot };
-		} catch (err: unknown) {
-			const message =
-				request.unauthorizedError && err instanceof ApiError && err.status === 401
-					? request.unauthorizedError
-					: err instanceof Error
-						? err.message
-						: request.fallbackError;
-			this.friendNotices = { ...this.friendNotices, [key]: message };
-		} finally {
-			this.loadingFriendIds = without(this.loadingFriendIds, key);
-		}
-	}
-
-	private markIdentityPrivate(targetKey: string): void {
-		this.friends = this.friends.map((profile) => {
-			if (!profile.identities.some((id) => identityKey(id) === targetKey)) return profile;
-			return {
-				...profile,
-				identities: profile.identities.map((id) =>
-					identityKey(id) === targetKey ? { ...id, isPrivate: true } : id
-				)
-			};
-		});
+	clearSelectedFriends(): void {
+		this.selectedProfileIds = new Set();
+		this.selectedAccountKeys = new Set();
 	}
 
 	/** Links the accounts of the source friends to the target friend, so they count as one player. */
@@ -344,8 +350,8 @@ class FriendsStore {
 			if (text) this.mergeNotice = { text, done: false };
 			return false;
 		}
-		this.friends = result.friends;
-		this.persistMergedGroups();
+		this.syncSelection(result.friends);
+		this.persistMergedGroups(result.friends);
 		const mergedName = getProfileDisplayName(result.merged);
 		this.mergeNotice = {
 			text:
@@ -354,7 +360,6 @@ class FriendsStore {
 					: m.store_linked_many({ count: result.linked, name: mergedName }),
 			done: true
 		};
-		if (result.merged.selected) void this.ensureFriendLibrariesLoaded(result.merged);
 		return true;
 	}
 
@@ -362,8 +367,8 @@ class FriendsStore {
 	unlinkAccount(profileId: string, accountKey: string): void {
 		const result = unlinkFriendAccount(this.friends, profileId, accountKey);
 		if (!result) return;
-		this.friends = result.friends;
-		this.persistMergedGroups();
+		this.syncSelection(result.friends);
+		this.persistMergedGroups(result.friends);
 		this.mergeNotice = {
 			text: m.store_unlinked({
 				account: result.account.displayName,
@@ -377,11 +382,12 @@ class FriendsStore {
 		this.mergeNotice = null;
 	}
 
-	private persistMergedGroups(): void {
+	private persistMergedGroups(friends: FriendProfile[]): void {
 		// Account links are rebuilt from QuickCoop accounts on every load; only manual links are kept.
-		const mergedFriendGroups: MergedFriendGroup[] = this.friends
+		const mergedFriendGroups: MergedFriendGroup[] = friends
 			.filter((profile) => hasLocalLinks(profile))
 			.map((profile) => ({ profileId: profile.profileId, identities: profile.identities }));
+		this.mergedGroups = mergedFriendGroups;
 		saveLocalState({ mergedFriendGroups });
 	}
 }

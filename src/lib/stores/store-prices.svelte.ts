@@ -1,12 +1,9 @@
 import { SvelteMap } from 'svelte/reactivity';
 import { apiClient } from '$lib/api-client';
-import type { SteamCurrency } from '$lib/domain/currency';
+import { STEAM_PRICE_BATCH, type SteamCurrency } from '$lib/domain/currency';
 import { formatGamePrice } from '$lib/domain/matching';
 import type { GamePrice } from '$lib/types';
 import { sessionStore } from './session.svelte';
-
-/** Most apps one request asks the server for, as `/api/steam/prices` accepts. */
-const PRICES_PER_REQUEST = 100;
 
 type RegionalPrice =
 	| { state: 'loading' }
@@ -76,8 +73,8 @@ class StorePricesStore {
 		this.#queued.clear();
 		for (const [currency, set] of queued) {
 			const ids = [...set];
-			for (let start = 0; start < ids.length; start += PRICES_PER_REQUEST) {
-				await this.#read(currency, ids.slice(start, start + PRICES_PER_REQUEST));
+			for (let start = 0; start < ids.length; start += STEAM_PRICE_BATCH) {
+				await this.#read(currency, ids.slice(start, start + STEAM_PRICE_BATCH));
 			}
 		}
 	}

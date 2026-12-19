@@ -96,11 +96,6 @@ export type PlayerSystemSpecs = {
 	storageGb: number;
 };
 
-export type RequirementsParticipant = {
-	id: string;
-	name: string;
-};
-
 export type AuthUser = {
 	id: string;
 	name: string;

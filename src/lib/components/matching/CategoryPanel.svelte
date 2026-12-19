@@ -14,7 +14,7 @@
 <div class="space-y-3 border-b border-border/50 px-4 py-3">
 	<button
 		type="button"
-		onclick={() => matchingStore.toggleCoopOnly()}
+		onclick={() => (matchingStore.coopOnly = !matchingStore.coopOnly)}
 		aria-pressed={matchingStore.coopOnly}
 		class="flex w-full items-center justify-between rounded-xl border px-3 py-2 text-xs font-medium transition-colors {matchingStore.coopOnly
 			? 'border-secondary bg-secondary/20 text-secondary'
@@ -42,7 +42,7 @@
 			{#each ['or', 'and'] as const as mode (mode)}
 				<button
 					type="button"
-					onclick={() => matchingStore.setCategoryFilterMode(mode)}
+					onclick={() => (matchingStore.categoryFilterMode = mode)}
 					class="rounded-md px-2.5 py-1 text-xs font-semibold transition-colors {matchingStore.categoryFilterMode ===
 					mode
 						? 'bg-primary text-foreground'
