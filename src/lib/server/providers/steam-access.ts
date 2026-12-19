@@ -1,27 +1,25 @@
 import type { ServerDeps } from '../deps';
 import type { SteamAccessGame, SteamAccessRead } from '../db/steam-access';
-import { STEAM_OWNED_GAMES_PARAMS } from './steam';
+import type { SharedFamilyApp, SteamFamilySync } from '../db/steam-family';
+import { callSteamApi, STEAM_OWNED_GAMES_PARAMS } from './steam';
+import { isSteamId64, mapWithConcurrency } from './utils';
 
-const STEAM_API_BASE = 'https://api.steampowered.com';
 const FETCH_TIMEOUT_MS = 15_000;
 /** `efriendrelationship` of an accepted friend. */
 const STEAM_RELATIONSHIP_FRIEND = 3;
-/** Friend libraries read at the same time, to stay under Steam's request rate. */
 const FRIEND_READ_CONCURRENCY = 8;
-/** Most friend libraries one read asks Steam for. */
-export const MAX_FRIEND_LIBRARIES = 300;
+const MAX_FRIEND_LIBRARIES = 300;
+
+type SteamTokenErrorCode =
+	| 'steam_token_rejected'
+	| 'steam_token_wrong_apikey'
+	| 'steam_token_no_games';
 
 /** Steam refused the credential, or it belongs to another account. Safe to show to the user. */
 export class SteamTokenError extends Error {
-	readonly code: 'steam_token_rejected' | 'steam_token_wrong_apikey' | 'steam_token_no_games';
+	readonly code: SteamTokenErrorCode;
 
-	constructor(
-		message: string,
-		code:
-			| 'steam_token_rejected'
-			| 'steam_token_wrong_apikey'
-			| 'steam_token_no_games' = 'steam_token_rejected'
-	) {
+	constructor(message: string, code: SteamTokenErrorCode = 'steam_token_rejected') {
 		super(message);
 		this.name = 'SteamTokenError';
 		this.code = code;
@@ -47,8 +45,7 @@ export function webTokenFromPaste(value: string): string | null {
 }
 
 /**
- * The SteamID64 a Steam web token was issued to, read from its payload. The signature is not
- * checked here: Steam checks it on every request, this only stops a token of another account.
+ * The SteamID64 a Steam web token was issued to, read from its payload without verifying its signature.
  */
 export function steamIdFromWebToken(token: string): string | null {
 	const parts = token.split('.');
@@ -56,7 +53,7 @@ export function steamIdFromWebToken(token: string): string | null {
 	try {
 		const payload: unknown = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8'));
 		const sub = (payload as { sub?: unknown }).sub;
-		return typeof sub === 'string' && /^\d{17}$/.test(sub) ? sub : null;
+		return typeof sub === 'string' && isSteamId64(sub) ? sub : null;
 	} catch {
 		return null;
 	}
@@ -66,31 +63,6 @@ export function steamIdFromWebToken(token: string): string | null {
 export function apiKeyFromPaste(value: string): string | null {
 	const key = value.trim().toUpperCase();
 	return /^[0-9A-F]{32}$/.test(key) ? key : null;
-}
-
-function authParams(credential: SteamCredential): Record<string, string> {
-	return credential.kind === 'token' ? { access_token: credential.token } : { key: credential.key };
-}
-
-/** Calls the Steam Web API; null when Steam refuses the credential for this request. */
-async function callSteam<T>(
-	deps: ServerDeps,
-	path: string,
-	credential: SteamCredential,
-	params: Record<string, string>
-): Promise<T | null> {
-	const query = new URLSearchParams({ ...authParams(credential), ...params });
-	let res: Response;
-	try {
-		res = await deps.fetch(`${STEAM_API_BASE}/${path}/?${query}`, {
-			signal: AbortSignal.timeout(FETCH_TIMEOUT_MS)
-		});
-	} catch {
-		throw new Error(`Steam ${path} could not be reached`);
-	}
-	if (res.status === 401 || res.status === 403) return null;
-	if (!res.ok) throw new Error(`Steam ${path} failed (${res.status})`);
-	return (await res.json()) as T;
 }
 
 type OwnedGamesResponse = {
@@ -116,37 +88,33 @@ async function readFriendIds(
 	steamId: string
 ): Promise<string[] | null> {
 	if (credential.kind === 'token') {
-		const data = await callSteam<FriendsListResponse>(
+		const data = await callSteamApi<FriendsListResponse>(
 			deps,
 			'IFriendsListService/GetFriendsList/v1',
-			credential,
-			{}
+			{},
+			{ auth: credential, onUnauthorized: 'null', timeoutMs: FETCH_TIMEOUT_MS }
 		);
 		const friends = data?.response?.friendslist?.friends;
 		if (!friends) return null;
 		return friends
 			.filter((f) => f.efriendrelationship === STEAM_RELATIONSHIP_FRIEND)
 			.map((f) => String(f.ulfriendid ?? ''))
-			.filter((id) => /^\d{17}$/.test(id));
+			.filter(isSteamId64);
 	}
-	const data = await callSteam<FriendListResponse>(
+	const data = await callSteamApi<FriendListResponse>(
 		deps,
 		'ISteamUser/GetFriendList/v1',
-		credential,
-		{
-			steamid: steamId,
-			relationship: 'friend'
-		}
+		{ steamid: steamId, relationship: 'friend' },
+		{ auth: credential, onUnauthorized: 'null', timeoutMs: FETCH_TIMEOUT_MS }
 	);
 	const friends = data?.friendslist?.friends;
 	if (!friends) return null;
-	return friends.map((f) => f.steamid ?? '').filter((id) => /^\d{17}$/.test(id));
+	return friends.map((f) => f.steamid ?? '').filter(isSteamId64);
 }
 
 /**
- * Reads the games and friend list of `steamId` with access its owner gave. Steam answers as it
- * would to that account, so a private library is still returned. The friend list is null when this
- * credential cannot read it.
+ * Reads the games and friend list of `steamId` using the owner's credential.
+ * Returns null for `friendSteamIds` when the credential cannot read friends.
  */
 export async function readOwnSteamAccount(
 	deps: ServerDeps,
@@ -154,10 +122,12 @@ export async function readOwnSteamAccount(
 	steamId: string
 ): Promise<SteamAccessRead> {
 	const [owned, friendSteamIds] = await Promise.all([
-		callSteam<OwnedGamesResponse>(deps, 'IPlayerService/GetOwnedGames/v1', credential, {
-			steamid: steamId,
-			...STEAM_OWNED_GAMES_PARAMS
-		}),
+		callSteamApi<OwnedGamesResponse>(
+			deps,
+			'IPlayerService/GetOwnedGames/v1',
+			{ steamid: steamId, ...STEAM_OWNED_GAMES_PARAMS },
+			{ auth: credential, onUnauthorized: 'null', timeoutMs: FETCH_TIMEOUT_MS }
+		),
 		readFriendIds(deps, credential, steamId).catch(() => null)
 	]);
 	if (!owned) {
@@ -176,8 +146,7 @@ export async function readOwnSteamAccount(
 			credential.kind === 'key' ? 'steam_token_wrong_apikey' : 'steam_token_no_games'
 		);
 	}
-	const games = toAccessGames(list);
-	return { games, friendSteamIds };
+	return { games: toAccessGames(list), friendSteamIds };
 }
 
 /** A friend's games as Steam shows them to the user who gave access. */
@@ -199,33 +168,114 @@ function toAccessGames(
 }
 
 /**
- * Reads the games of the first `MAX_FRIEND_LIBRARIES` friends with access the user gave, so a
- * friend whose games are visible to friends only is read as Steam shows them to that user. A
- * friend Steam does not show, or whose read fails, is left out.
+ * Reads friends' games using the owner's credential, skipping friends whose read fails or returns none.
  */
 export async function readFriendLibraries(
 	deps: ServerDeps,
 	credential: SteamCredential,
 	friendSteamIds: string[]
 ): Promise<FriendLibraryRead[]> {
-	const queue = friendSteamIds.slice(0, MAX_FRIEND_LIBRARIES);
-	const read: FriendLibraryRead[] = [];
-	const worker = async () => {
-		for (let steamId = queue.shift(); steamId; steamId = queue.shift()) {
+	const results = await mapWithConcurrency(
+		friendSteamIds.slice(0, MAX_FRIEND_LIBRARIES),
+		FRIEND_READ_CONCURRENCY,
+		async (steamId) => {
 			try {
-				const owned = await callSteam<OwnedGamesResponse>(
+				const owned = await callSteamApi<OwnedGamesResponse>(
 					deps,
 					'IPlayerService/GetOwnedGames/v1',
-					credential,
-					{ steamid: steamId, ...STEAM_OWNED_GAMES_PARAMS }
+					{ steamid: steamId, ...STEAM_OWNED_GAMES_PARAMS },
+					{ auth: credential, onUnauthorized: 'null', timeoutMs: FETCH_TIMEOUT_MS }
 				);
 				const games = toAccessGames(owned?.response?.games);
-				if (games.length > 0) read.push({ steamId, games });
+				return games.length > 0 ? { steamId, games } : null;
 			} catch {
-				// One friend's failed read leaves out only that friend.
+				return null;
 			}
 		}
+	);
+	return results.filter((entry): entry is FriendLibraryRead => entry !== null);
+}
+
+type FamilyGroupResponse = {
+	response?: {
+		family_groupid?: string | number;
+		is_not_member_of_any_group?: boolean;
+		family_group?: {
+			name?: string;
+			members?: Array<{ steamid?: string | number }>;
+		};
 	};
-	await Promise.all(Array.from({ length: FRIEND_READ_CONCURRENCY }, worker));
-	return read;
+};
+
+type SharedLibraryResponse = {
+	response?: {
+		apps?: Array<{
+			appid?: number;
+			name?: string;
+			owner_steamids?: Array<string | number>;
+			/** Zero when Family Sharing can lend the game; any other value is a reason it can't. */
+			exclude_reason?: number;
+		}>;
+	};
+};
+
+async function callFamilyApi<T>(
+	deps: ServerDeps,
+	method: string,
+	token: string,
+	params: Record<string, string>
+): Promise<T> {
+	const data = await callSteamApi<T>(deps, `IFamilyGroupsService/${method}/v1`, params, {
+		auth: { kind: 'token', token },
+		onUnauthorized: 'null',
+		timeoutMs: FETCH_TIMEOUT_MS
+	});
+	if (!data) {
+		throw new SteamTokenError(
+			'Steam did not accept that key. Copy it again and retry.',
+			'steam_token_rejected'
+		);
+	}
+	return data;
+}
+
+/** The token owner's Steam family with its shared library, or null when they are in none. */
+export async function fetchSteamFamilyWithToken(
+	deps: ServerDeps,
+	token: string
+): Promise<SteamFamilySync | null> {
+	const group = await callFamilyApi<FamilyGroupResponse>(deps, 'GetFamilyGroupForUser', token, {
+		include_family_group_response: 'true'
+	});
+	const info = group.response;
+	const groupId = info?.family_groupid == null ? '' : String(info.family_groupid);
+	if (!info || info.is_not_member_of_any_group || !groupId || groupId === '0') return null;
+
+	const library = await callFamilyApi<SharedLibraryResponse>(deps, 'GetSharedLibraryApps', token, {
+		family_groupid: groupId,
+		include_own: 'true',
+		include_excluded: 'true',
+		include_free: 'true',
+		include_non_games: 'false'
+	});
+
+	const apps: SharedFamilyApp[] = [];
+	for (const app of library.response?.apps ?? []) {
+		if (!app.appid || app.appid <= 0) continue;
+		apps.push({
+			appId: app.appid,
+			name: app.name?.trim() || null,
+			ownerSteamIds: (app.owner_steamids ?? []).map(String).filter(isSteamId64),
+			shareable: !app.exclude_reason
+		});
+	}
+
+	return {
+		steamFamilyGroupId: groupId,
+		name: info.family_group?.name?.trim() || null,
+		memberSteamIds: (info.family_group?.members ?? [])
+			.map((m) => String(m.steamid ?? ''))
+			.filter(isSteamId64),
+		apps
+	};
 }

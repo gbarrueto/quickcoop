@@ -1,5 +1,8 @@
+import pLimit from 'p-limit';
+import { isCoopOrMultiplayerLabel } from '$lib/domain/matching';
 import { hasRequirementDetails } from '$lib/domain/specs';
 import type { GameCard, GameDlc, GamePrice, ParsedRequirements } from '$lib/types';
+import type { ServerDeps } from '../deps';
 import { primaryImageUrl } from '../db/catalog';
 
 export type GameCardListingSource = {
@@ -9,12 +12,68 @@ export type GameCardListingSource = {
 	tags: string[];
 	coopModes?: string[];
 	rating?: number | null;
-	maxPlayers?: string | null;
 	description: string | null;
 	price: GamePrice | null;
 	requirements: ParsedRequirements | null;
 	providerMeta?: Record<string, unknown>;
 };
+
+export function isSteamId64(value: string): boolean {
+	return /^\d{17}$/.test(value);
+}
+
+export async function fetchJson<T>(
+	deps: ServerDeps,
+	url: string | URL,
+	options: {
+		method?: string;
+		headers?: Record<string, string>;
+		body?: string;
+		timeoutMs?: number;
+		errorLabel?: string;
+	} = {}
+): Promise<T | null> {
+	const { timeoutMs = 10_000, errorLabel, ...init } = options;
+	let res: Response;
+	try {
+		res = await deps.fetch(url, {
+			...init,
+			signal: AbortSignal.timeout(timeoutMs)
+		});
+	} catch (err) {
+		if (errorLabel) throw new Error(`${errorLabel} could not be reached`, { cause: err });
+		return null;
+	}
+	if (!res.ok) {
+		if (errorLabel) throw new Error(`${errorLabel} failed (${res.status})`);
+		return null;
+	}
+	try {
+		return (await res.json()) as T;
+	} catch (err) {
+		if (errorLabel) throw new Error(`${errorLabel} returned invalid JSON`, { cause: err });
+		return null;
+	}
+}
+
+function cleanLabels(items: Array<string | null | undefined>): string[] {
+	return items.map((v) => v?.trim()).filter((v): v is string => Boolean(v));
+}
+
+export function normalizeTagsAndCoop(
+	genres: Array<string | null | undefined>,
+	modeCandidates: Array<string | null | undefined>,
+	extraCoop: Array<string | false | null | undefined> = []
+): { tags: string[]; coopModes: string[] } {
+	const coopModes = [
+		...new Set([
+			...cleanLabels(modeCandidates).filter(isCoopOrMultiplayerLabel),
+			...extraCoop.filter((v): v is string => Boolean(v))
+		])
+	];
+	const tags = [...new Set([...cleanLabels(genres), ...coopModes])];
+	return { tags, coopModes };
+}
 
 export function listingToGameCard(
 	source: GameCardListingSource,
@@ -42,7 +101,7 @@ export function listingToGameCard(
 	};
 }
 
-export function parseCapacityGb(value: string): number | undefined {
+function parseCapacityGb(value: string): number | undefined {
 	const match = value.match(/(\d+(?:\.\d+)?)\s*(TB|GB|MB)/i);
 	if (!match) return undefined;
 	const amount = Number(match[1]);
@@ -53,30 +112,39 @@ export function parseCapacityGb(value: string): number | undefined {
 	return Math.round(amount * 10) / 10;
 }
 
-export function assignRequirementField(
-	target: ParsedRequirements,
-	rawLabel: string,
-	rawValue: string
-): void {
-	const label = rawLabel.replace(/\*/g, '').trim().toLowerCase();
-	const value = rawValue.trim();
-	if (!label || !value) return;
+export function buildParsedRequirements(
+	entries: Array<[string, string]>,
+	rawText?: string
+): ParsedRequirements | null {
+	const target: ParsedRequirements = {};
+	const rawLines: string[] = [];
 
-	if (/\b(os|macos)\b|operating/.test(label)) {
-		target.os = value;
-	} else if (/\bcpu\b|processor/.test(label)) {
-		target.processor = value;
-	} else if (/memory|\bram\b/.test(label)) {
-		const gb = parseCapacityGb(value);
-		if (gb !== undefined) target.memoryGb = gb;
-	} else if (/\bgpu\b|graphics|video/.test(label)) {
-		target.graphics = value;
-		const vram = parseCapacityGb(value);
-		if (vram !== undefined) target.vramGb = vram;
-	} else if (/storage|disk|drive/.test(label)) {
-		const gb = parseCapacityGb(value);
-		if (gb !== undefined) target.storageGb = gb;
+	for (const [rawLabel, rawValue] of entries) {
+		const label = rawLabel.replace(/\*/g, '').trim().toLowerCase();
+		const value = rawValue.trim();
+		if (!label || !value) continue;
+		rawLines.push(`${rawLabel.trim()}: ${value}`);
+
+		if (/\b(os|macos)\b|operating/.test(label)) {
+			target.os = value;
+		} else if (/\bcpu\b|processor/.test(label)) {
+			target.processor = value;
+		} else if (/memory|\bram\b/.test(label)) {
+			const gb = parseCapacityGb(value);
+			if (gb !== undefined) target.memoryGb = gb;
+		} else if (/\bgpu\b|graphics|video/.test(label)) {
+			target.graphics = value;
+			const vram = parseCapacityGb(value);
+			if (vram !== undefined) target.vramGb = vram;
+		} else if (/storage|disk|drive/.test(label)) {
+			const gb = parseCapacityGb(value);
+			if (gb !== undefined) target.storageGb = gb;
+		}
 	}
+
+	const finalRaw = rawText?.trim() || rawLines.join('\n');
+	if (finalRaw) target.rawText = finalRaw;
+	return Object.keys(target).length > 0 ? target : null;
 }
 
 export async function mapWithConcurrency<T, R>(
@@ -84,18 +152,6 @@ export async function mapWithConcurrency<T, R>(
 	concurrency: number,
 	mapper: (item: T, index: number) => Promise<R>
 ): Promise<R[]> {
-	const results = Array.from<R>({ length: items.length });
-	let nextIndex = 0;
-
-	async function worker(): Promise<void> {
-		while (nextIndex < items.length) {
-			const idx = nextIndex++;
-			results[idx] = await mapper(items[idx], idx);
-		}
-	}
-
-	const workerCount = Math.min(Math.max(1, concurrency), items.length);
-	const workers = Array.from({ length: workerCount }, () => worker());
-	await Promise.all(workers);
-	return results;
+	const limit = pLimit(Math.max(1, concurrency));
+	return limit.map(items, mapper);
 }

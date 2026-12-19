@@ -1,7 +1,10 @@
+import { z } from 'zod';
 import type { ServerDeps } from '../deps';
-import { formatGamePrice, isCoopOrMultiplayerLabel, normalizeGameName } from '$lib/domain/matching';
+import { formatGamePrice, normalizeGameName } from '$lib/domain/matching';
 import type { GamePrice } from '$lib/types';
+import type { UpsertListingInput } from '../db/catalog';
 import { getOrFetchCached } from '../db/kv-cache';
+import { fetchJson, mapWithConcurrency, normalizeTagsAndCoop } from './utils';
 
 const TWITCH_OAUTH_URL = 'https://id.twitch.tv/oauth2/token';
 const IGDB_GAMES_URL = 'https://api.igdb.com/v4/games';
@@ -14,15 +17,11 @@ const ITAD_SHOP_IDS: Record<'steam' | 'epic', number> = {
 	epic: 16
 };
 
-export function hasIgdbConfig(): boolean {
+function hasIgdbConfig(): boolean {
 	return Boolean(process.env.IGDB_CLIENT_ID?.trim() && process.env.IGDB_CLIENT_SECRET?.trim());
 }
 
-export function hasEnrichmentConfig(): boolean {
-	return hasIgdbConfig() || Boolean(process.env.ITAD_API_KEY?.trim());
-}
-
-export type EnrichedMetadata = {
+type EnrichedMetadata = {
 	tags: string[];
 	coopModes: string[];
 	rating: number | null;
@@ -30,13 +29,7 @@ export type EnrichedMetadata = {
 	price: GamePrice | null;
 };
 
-export type MergeableListingMetadata = {
-	tags: string[];
-	coopModes?: string[];
-	rating?: number | null;
-	maxPlayers?: string | null;
-	price?: GamePrice | null;
-};
+type MergeableListingMetadata = Partial<EnrichedMetadata> & { tags: string[] };
 
 /**
  * Merges external enrichment metadata into a listing in place: appends unique tags and co-op
@@ -46,53 +39,76 @@ export function mergeEnrichedMetadata(
 	target: MergeableListingMetadata,
 	enriched: Partial<EnrichedMetadata>
 ): void {
-	if (enriched.tags && enriched.tags.length > 0) {
+	if (enriched.tags?.length) {
 		target.tags = [...new Set([...target.tags, ...enriched.tags])];
 	}
-	if (enriched.coopModes && enriched.coopModes.length > 0) {
+	if (enriched.coopModes?.length) {
 		target.coopModes = [...new Set([...(target.coopModes ?? []), ...enriched.coopModes])];
 	}
-	if (enriched.rating != null) {
-		target.rating = target.rating ?? enriched.rating;
-	}
-	if (enriched.maxPlayers != null) {
-		target.maxPlayers = target.maxPlayers ?? enriched.maxPlayers;
-	}
-	if (enriched.price != null) {
-		target.price = target.price ?? enriched.price;
-	}
+	if (enriched.rating != null) target.rating ??= enriched.rating;
+	if (enriched.maxPlayers != null) target.maxPlayers ??= enriched.maxPlayers;
+	if (enriched.price != null) target.price ??= enriched.price;
 }
 
-type IgdbGameRecord = {
-	name?: string;
-	total_rating?: number;
-	genres?: Array<{ name?: string }>;
-	game_modes?: Array<{ name?: string }>;
-	multiplayer_modes?: Array<{
-		onlinecoop?: boolean;
-		offlinecoop?: boolean;
-		splitscreen?: boolean;
-		onlinecoopmax?: number;
-		offlinecoopmax?: number;
-		onlinemax?: number;
-		offlinemax?: number;
-	}>;
-};
+const optStr = z.string().optional().catch(undefined);
+const optNum = z.number().optional().catch(undefined);
+const optBool = z.boolean().optional().catch(undefined);
 
-type ItadLookupResponse = {
-	found?: boolean;
-	game?: { id?: string; title?: string };
-};
+const igdbResponseSchema = z.array(
+	z.object({
+		name: optStr,
+		total_rating: optNum,
+		genres: z
+			.array(z.object({ name: optStr }))
+			.optional()
+			.catch(undefined),
+		game_modes: z
+			.array(z.object({ name: optStr }))
+			.optional()
+			.catch(undefined),
+		multiplayer_modes: z
+			.array(
+				z.object({
+					onlinecoop: optBool,
+					offlinecoop: optBool,
+					splitscreen: optBool,
+					onlinecoopmax: optNum,
+					offlinecoopmax: optNum,
+					onlinemax: optNum,
+					offlinemax: optNum
+				})
+			)
+			.optional()
+			.catch(undefined)
+	})
+);
 
-type ItadPriceEntry = {
-	id?: string;
-	deals?: Array<{
-		shop?: { id?: number; name?: string };
-		price?: { amount?: number; amountInt?: number; currency?: string };
-		regular?: { amount?: number; amountInt?: number; currency?: string };
-		cut?: number;
-	}>;
-};
+const itadLookupSchema = z.object({
+	found: optBool,
+	game: z.object({ id: optStr }).optional().catch(undefined)
+});
+
+const itadAmountSchema = z
+	.object({ amount: optNum, amountInt: optNum, currency: optStr })
+	.optional()
+	.catch(undefined);
+
+const itadPricesSchema = z.array(
+	z.object({
+		id: optStr,
+		deals: z
+			.array(
+				z.object({
+					shop: z.object({ id: optNum }).optional().catch(undefined),
+					price: itadAmountSchema,
+					regular: itadAmountSchema,
+					cut: optNum
+				})
+			)
+			.optional()
+			.catch(undefined)
+	})
+);
 
 async function getIgdbAccessToken(
 	deps: ServerDeps,
@@ -109,14 +125,11 @@ async function getIgdbAccessToken(
 			url.searchParams.set('client_secret', clientSecret);
 			url.searchParams.set('grant_type', 'client_credentials');
 
-			const res = await deps.fetch(url, {
+			const data = await fetchJson<{ access_token?: string; expires_in?: number }>(deps, url, {
 				method: 'POST',
-				signal: AbortSignal.timeout(ENRICH_TIMEOUT_MS)
+				timeoutMs: ENRICH_TIMEOUT_MS
 			});
-			if (!res.ok) return null;
-
-			const data = (await res.json()) as { access_token?: string; expires_in?: number };
-			if (!data.access_token) return null;
+			if (!data?.access_token) return null;
 
 			ttlSeconds = Math.max(60, (data.expires_in ?? 3600) - 300);
 			return data.access_token;
@@ -131,7 +144,7 @@ async function getIgdbAccessToken(
 	return value;
 }
 
-export async function fetchIgdbMetadata(
+async function fetchIgdbMetadata(
 	deps: ServerDeps,
 	title: string
 ): Promise<Omit<EnrichedMetadata, 'price'> | null> {
@@ -140,86 +153,65 @@ export async function fetchIgdbMetadata(
 	const sanitized = title.replace(/["\\]/g, ' ').trim();
 	if (!clientId || !clientSecret || !sanitized) return null;
 
-	try {
-		const token = await getIgdbAccessToken(deps, clientId, clientSecret);
-		if (!token) return null;
+	const token = await getIgdbAccessToken(deps, clientId, clientSecret);
+	if (!token) return null;
 
-		const query = [
-			`search "${sanitized}";`,
-			'fields name,genres.name,game_modes.name,total_rating,multiplayer_modes.onlinecoop,multiplayer_modes.offlinecoop,multiplayer_modes.splitscreen,multiplayer_modes.onlinecoopmax,multiplayer_modes.offlinecoopmax,multiplayer_modes.onlinemax,multiplayer_modes.offlinemax;',
-			'limit 5;'
-		].join(' ');
+	const query = [
+		`search "${sanitized}";`,
+		'fields name,genres.name,game_modes.name,total_rating,multiplayer_modes.onlinecoop,multiplayer_modes.offlinecoop,multiplayer_modes.splitscreen,multiplayer_modes.onlinecoopmax,multiplayer_modes.offlinecoopmax,multiplayer_modes.onlinemax,multiplayer_modes.offlinemax;',
+		'limit 5;'
+	].join(' ');
 
-		const res = await deps.fetch(IGDB_GAMES_URL, {
-			method: 'POST',
-			headers: {
-				'Client-ID': clientId,
-				Authorization: `Bearer ${token}`,
-				Accept: 'application/json',
-				'Content-Type': 'text/plain'
-			},
-			body: query,
-			signal: AbortSignal.timeout(ENRICH_TIMEOUT_MS)
-		});
-		if (!res.ok) return null;
+	const raw = await fetchJson<unknown>(deps, IGDB_GAMES_URL, {
+		method: 'POST',
+		headers: {
+			'Client-ID': clientId,
+			Authorization: `Bearer ${token}`,
+			Accept: 'application/json',
+			'Content-Type': 'text/plain'
+		},
+		body: query,
+		timeoutMs: ENRICH_TIMEOUT_MS
+	});
+	const parsed = igdbResponseSchema.safeParse(raw);
+	if (!parsed.success || parsed.data.length === 0) return null;
 
-		const records = (await res.json()) as IgdbGameRecord[];
-		if (!Array.isArray(records) || records.length === 0) return null;
+	const targetNorm = normalizeGameName(title);
+	const match =
+		parsed.data.find((r) => r.name && normalizeGameName(r.name) === targetNorm) ?? parsed.data[0];
 
-		const targetNorm = normalizeGameName(title);
-		const match =
-			records.find((r) => r.name && normalizeGameName(r.name) === targetNorm) ?? records[0];
+	const mps = match.multiplayer_modes ?? [];
+	const { tags, coopModes } = normalizeTagsAndCoop(
+		(match.genres ?? []).map((g) => g.name),
+		(match.game_modes ?? []).map((m) => m.name),
+		[
+			mps.some((m) => m.onlinecoop) && 'Online Co-op',
+			mps.some((m) => m.offlinecoop) && 'Local Co-op',
+			mps.some((m) => m.splitscreen) && 'Split Screen'
+		]
+	);
 
-		const genreTags = (match.genres ?? [])
-			.map((g) => g.name?.trim())
-			.filter((n): n is string => Boolean(n));
-
-		const modeNames = (match.game_modes ?? [])
-			.map((m) => m.name?.trim())
-			.filter((n): n is string => Boolean(n));
-
-		const coopSet = new Set<string>();
-		let maxCoop = 0;
-		let maxOnline = 0;
-
-		for (const mode of modeNames) {
-			if (isCoopOrMultiplayerLabel(mode)) {
-				coopSet.add(mode);
-			}
-		}
-
-		for (const mp of match.multiplayer_modes ?? []) {
-			if (mp.onlinecoop) coopSet.add('Online Co-op');
-			if (mp.offlinecoop) coopSet.add('Local Co-op');
-			if (mp.splitscreen) coopSet.add('Split Screen');
-			if (typeof mp.onlinecoopmax === 'number' && mp.onlinecoopmax > maxCoop) {
-				maxCoop = mp.onlinecoopmax;
-			}
-			if (typeof mp.offlinecoopmax === 'number' && mp.offlinecoopmax > maxCoop) {
-				maxCoop = mp.offlinecoopmax;
-			}
-			if (typeof mp.onlinemax === 'number' && mp.onlinemax > maxOnline) {
-				maxOnline = mp.onlinemax;
-			}
-			if (typeof mp.offlinemax === 'number' && mp.offlinemax > maxOnline) {
-				maxOnline = mp.offlinemax;
-			}
-		}
-
-		const bestMax = maxCoop > 1 ? maxCoop : maxOnline > 1 ? maxOnline : 0;
-		const maxPlayers = bestMax > 0 ? `Up to ${bestMax} players` : null;
-		const rating =
-			typeof match.total_rating === 'number' && Number.isFinite(match.total_rating)
-				? Math.max(0, Math.min(100, Math.round(match.total_rating)))
-				: null;
-
-		const coopModes = [...coopSet];
-		const tags = [...new Set([...genreTags, ...coopModes])];
-
-		return { tags, coopModes, rating, maxPlayers };
-	} catch {
-		return null;
+	let maxCoop = 0;
+	let maxOnline = 0;
+	for (const mp of mps) {
+		maxCoop = Math.max(maxCoop, mp.onlinecoopmax ?? 0, mp.offlinecoopmax ?? 0);
+		maxOnline = Math.max(maxOnline, mp.onlinemax ?? 0, mp.offlinemax ?? 0);
 	}
+
+	const bestMax = maxCoop > 1 ? maxCoop : maxOnline > 1 ? maxOnline : 0;
+	const maxPlayers = bestMax > 0 ? `Up to ${bestMax} players` : null;
+	const rating =
+		match.total_rating != null && Number.isFinite(match.total_rating)
+			? Math.max(0, Math.min(100, Math.round(match.total_rating)))
+			: null;
+
+	return { tags, coopModes, rating, maxPlayers };
+}
+
+function toCents(amount?: { amount?: number; amountInt?: number }): number | undefined {
+	return (
+		amount?.amountInt ?? (amount?.amount != null ? Math.round(amount.amount * 100) : undefined)
+	);
 }
 
 async function fetchItadPrice(
@@ -231,73 +223,52 @@ async function fetchItadPrice(
 	const trimmed = title.trim();
 	if (!apiKey || !trimmed) return null;
 
-	try {
-		const lookupUrl = new URL(`${ITAD_BASE_URL}/games/lookup/v1`);
-		lookupUrl.searchParams.set('key', apiKey);
-		lookupUrl.searchParams.set('title', trimmed);
+	const lookupUrl = new URL(`${ITAD_BASE_URL}/games/lookup/v1`);
+	lookupUrl.searchParams.set('key', apiKey);
+	lookupUrl.searchParams.set('title', trimmed);
 
-		const lookupRes = await deps.fetch(lookupUrl, {
-			signal: AbortSignal.timeout(ENRICH_TIMEOUT_MS)
-		});
-		if (!lookupRes.ok) return null;
+	const lookupRaw = await fetchJson<unknown>(deps, lookupUrl, { timeoutMs: ENRICH_TIMEOUT_MS });
+	const lookup = itadLookupSchema.safeParse(lookupRaw);
+	const gameId = lookup.success && lookup.data.found ? lookup.data.game?.id : undefined;
+	if (!gameId) return null;
 
-		const lookup = (await lookupRes.json()) as ItadLookupResponse;
-		const gameId = lookup.found ? lookup.game?.id : undefined;
-		if (!gameId) return null;
+	const shopId = ITAD_SHOP_IDS[provider];
+	const pricesUrl = new URL(`${ITAD_BASE_URL}/games/prices/v3`);
+	pricesUrl.searchParams.set('key', apiKey);
+	pricesUrl.searchParams.set('country', 'US');
+	pricesUrl.searchParams.set('shops', String(shopId));
 
-		const shopId = ITAD_SHOP_IDS[provider];
-		const pricesUrl = new URL(`${ITAD_BASE_URL}/games/prices/v3`);
-		pricesUrl.searchParams.set('key', apiKey);
-		pricesUrl.searchParams.set('country', 'US');
-		pricesUrl.searchParams.set('shops', String(shopId));
+	const pricesRaw = await fetchJson<unknown>(deps, pricesUrl, {
+		method: 'POST',
+		headers: { 'Content-Type': 'application/json' },
+		body: JSON.stringify([gameId]),
+		timeoutMs: ENRICH_TIMEOUT_MS
+	});
+	const entries = itadPricesSchema.safeParse(pricesRaw);
+	if (!entries.success) return null;
 
-		const pricesRes = await deps.fetch(pricesUrl, {
-			method: 'POST',
-			headers: { 'Content-Type': 'application/json' },
-			body: JSON.stringify([gameId]),
-			signal: AbortSignal.timeout(ENRICH_TIMEOUT_MS)
-		});
-		if (!pricesRes.ok) return null;
+	const entry = entries.data.find((e) => e.id === gameId) ?? entries.data[0];
+	const deal = entry?.deals?.find((d) => d.shop?.id === shopId) ?? entry?.deals?.[0];
+	if (!deal?.price) return null;
 
-		const entries = (await pricesRes.json()) as ItadPriceEntry[];
-		const entry = Array.isArray(entries)
-			? (entries.find((e) => e.id === gameId) ?? entries[0])
-			: null;
-		const deal = entry?.deals?.find((d) => d.shop?.id === shopId) ?? entry?.deals?.[0];
-		if (!deal?.price) return null;
+	const currency = deal.price.currency || deal.regular?.currency || 'USD';
+	const finalCents = toCents(deal.price) ?? 0;
+	const initialCents = toCents(deal.regular) ?? finalCents;
+	const discountPercent =
+		deal.cut != null
+			? Math.max(0, Math.round(deal.cut))
+			: initialCents > 0
+				? Math.max(0, Math.round(((initialCents - finalCents) / initialCents) * 100))
+				: 0;
 
-		const currency = deal.price.currency || deal.regular?.currency || 'USD';
-		const finalCents =
-			typeof deal.price.amountInt === 'number'
-				? deal.price.amountInt
-				: Math.round((deal.price.amount ?? 0) * 100);
-		const initialCents =
-			typeof deal.regular?.amountInt === 'number'
-				? deal.regular.amountInt
-				: typeof deal.regular?.amount === 'number'
-					? Math.round(deal.regular.amount * 100)
-					: finalCents;
-		const discountPercent =
-			typeof deal.cut === 'number'
-				? Math.max(0, Math.round(deal.cut))
-				: initialCents > 0
-					? Math.max(0, Math.round(((initialCents - finalCents) / initialCents) * 100))
-					: 0;
-
-		const basePrice: GamePrice = {
-			currency,
-			initial: initialCents,
-			final: finalCents,
-			discountPercent,
-			formatted: ''
-		};
-		return {
-			...basePrice,
-			formatted: formatGamePrice(basePrice) ?? ''
-		};
-	} catch {
-		return null;
-	}
+	const basePrice: GamePrice = {
+		currency,
+		initial: initialCents,
+		final: finalCents,
+		discountPercent,
+		formatted: ''
+	};
+	return { ...basePrice, formatted: formatGamePrice(basePrice) ?? '' };
 }
 
 export async function enrichGameMetadata(
@@ -323,4 +294,25 @@ export async function enrichGameMetadata(
 		maxPlayers: igdb?.maxPlayers ?? null,
 		price
 	};
+}
+
+export async function enrichListingsBatch(
+	deps: ServerDeps,
+	inputs: UpsertListingInput[],
+	options: { provider: 'steam' | 'epic'; includePrice?: boolean }
+): Promise<void> {
+	const hasIgdb = hasIgdbConfig();
+	const hasItad = Boolean(options.includePrice && process.env.ITAD_API_KEY?.trim());
+	if (!hasIgdb && !hasItad) return;
+
+	const candidates = (
+		options.includePrice ? inputs : inputs.filter((i) => i.kind === 'game' && i.rating == null)
+	).slice(0, 15);
+
+	await mapWithConcurrency(candidates, 4, async (input) => {
+		const enriched = options.includePrice
+			? await enrichGameMetadata(deps, input.title, options.provider)
+			: await fetchIgdbMetadata(deps, input.title);
+		if (enriched) mergeEnrichedMetadata(input, enriched);
+	});
 }

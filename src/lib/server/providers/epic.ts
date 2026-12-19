@@ -1,21 +1,49 @@
 import type { ServerDeps } from '../deps';
-import { hashIdFromString, isCoopOrMultiplayerLabel } from '$lib/domain/matching';
-import type { GameCard, GameDlc } from '$lib/types';
+import { hashIdFromString } from '$lib/domain/matching';
+import type { GameCard, GameDlc, ParsedRequirements } from '$lib/types';
 import {
 	getCachedListings,
 	upsertListings,
 	type CachedListing,
 	type UpsertListingInput
 } from '../db/catalog';
-import { enrichGameMetadata, hasEnrichmentConfig, mergeEnrichedMetadata } from './enrichment';
-import { listingToGameCard, mapWithConcurrency, type GameCardListingSource } from './utils';
-import type { EpicLibraryRecord, EpicCatalogBulkItem } from './epic-account';
+import { getCache, setCache } from '../db/kv-cache';
+import { enrichListingsBatch } from './enrichment';
+import type { EpicCatalogBulkItem, EpicLibraryRecord } from './epic-account';
+import { EPIC_USER_AGENT, FETCH_TIMEOUT_MS } from './epic-auth';
 import {
-	getProductMapping,
-	fetchStoreContentProduct,
-	parseEpicRequirements,
-	mergeProductImages
-} from './epic-store-content';
+	buildParsedRequirements,
+	fetchJson,
+	listingToGameCard,
+	mapWithConcurrency,
+	normalizeTagsAndCoop
+} from './utils';
+
+const EPIC_PRODUCT_MAPPING_URL =
+	'https://store-content.ak.epicgames.com/api/content/productmapping';
+const EPIC_STORE_PRODUCT_BASE = 'https://store-content.ak.epicgames.com/api/en-US/content/products';
+const PRODUCT_MAPPING_CACHE_KEY = 'epic:product_mapping';
+const PRODUCT_MAPPING_TTL_SECONDS = 24 * 60 * 60;
+const PRODUCT_MAPPING_REFRESH_GUARD_MS = 6 * 60 * 60 * 1000;
+
+type EpicStoreContentProduct = {
+	productName?: string;
+	pages?: Array<{
+		type?: string;
+		offer?: { id?: string };
+		data?: {
+			about?: { description?: string; shortDescription?: string; image?: { src?: string } };
+			hero?: { backgroundImageUrl?: string; portraitBackgroundImageUrl?: string };
+			meta?: { tags?: string[] };
+			requirements?: {
+				systems?: Array<{
+					systemType?: string;
+					details?: Array<{ title?: string; minimum?: string; recommended?: string }>;
+				}>;
+			};
+		};
+	}>;
+};
 
 function toTitleCaseTag(raw: string): string {
 	return raw
@@ -25,25 +53,87 @@ function toTitleCaseTag(raw: string): string {
 		.replace(/\b\w/g, (ch) => ch.toUpperCase());
 }
 
-function extractBasicImages(
-	catalogItem: EpicCatalogBulkItem | undefined,
-	record: EpicLibraryRecord
+function dedupeImages(
+	entries: Array<{ type?: string; url?: string }>
 ): { type: string; url: string }[] {
 	const images: { type: string; url: string }[] = [];
 	const seen = new Set<string>();
-	const add = (type: string, url: string | undefined) => {
-		if (!url || seen.has(url)) return;
+	for (const { type, url } of entries) {
+		if (!url || seen.has(url)) continue;
 		seen.add(url);
-		images.push({ type, url });
-	};
-
-	for (const img of catalogItem?.keyImages ?? []) {
-		add(img.type || 'keyImage', img.url);
-	}
-	for (const img of record.metadata?.keyImages ?? []) {
-		add(img.type || 'keyImage', img.url);
+		images.push({ type: type || 'keyImage', url });
 	}
 	return images;
+}
+
+function pickMainPage(product: EpicStoreContentProduct | null, withReqs = false) {
+	const pages = product?.pages;
+	return (
+		pages?.find((p) => p.type === 'productHome') ??
+		(withReqs ? pages?.find((p) => Boolean(p.data?.requirements?.systems?.length)) : pages?.[0])
+	);
+}
+
+async function getProductMapping(
+	deps: ServerDeps,
+	missingNamespaces: string[]
+): Promise<{ mapping: Record<string, string>; ok: boolean }> {
+	const cached = await getCache<{ mapping: Record<string, string>; fetchedAt: number }>(
+		deps,
+		PRODUCT_MAPPING_CACHE_KEY
+	);
+
+	const hasUnknownNs = cached && missingNamespaces.some((ns) => Boolean(ns) && !cached.mapping[ns]);
+	const refreshAllowed =
+		!cached || Date.now() - cached.fetchedAt > PRODUCT_MAPPING_REFRESH_GUARD_MS;
+
+	if (cached && (!hasUnknownNs || !refreshAllowed)) {
+		return { mapping: cached.mapping, ok: Object.keys(cached.mapping).length > 0 };
+	}
+
+	const mapping = await fetchJson<Record<string, string>>(deps, EPIC_PRODUCT_MAPPING_URL, {
+		headers: { 'User-Agent': EPIC_USER_AGENT },
+		timeoutMs: FETCH_TIMEOUT_MS
+	});
+	if (!mapping) {
+		const fallback = cached?.mapping ?? {};
+		return { mapping: fallback, ok: Object.keys(fallback).length > 0 };
+	}
+
+	const ok = Object.keys(mapping).length > 0;
+	if (ok) {
+		await setCache(
+			deps,
+			PRODUCT_MAPPING_CACHE_KEY,
+			{ mapping, fetchedAt: Date.now() },
+			PRODUCT_MAPPING_TTL_SECONDS
+		);
+	}
+	return { mapping, ok };
+}
+
+function parseEpicRequirements(product: EpicStoreContentProduct | null): ParsedRequirements | null {
+	const mainPage = pickMainPage(product, true);
+	const systems = mainPage?.data?.requirements?.systems ?? [];
+	const winSystem = systems.find((s) => /win|pc/i.test(s.systemType ?? '')) ?? systems[0];
+	const entries: Array<[string, string]> = (winSystem?.details ?? []).map((d) => [
+		d.title ?? '',
+		d.minimum || d.recommended || ''
+	]);
+	return buildParsedRequirements(entries);
+}
+
+function mergeProductImages(
+	product: EpicStoreContentProduct | null,
+	existingImages: { type: string; url: string }[]
+): { type: string; url: string }[] {
+	const mainPage = pickMainPage(product);
+	return dedupeImages([
+		{ type: 'portrait', url: mainPage?.data?.hero?.portraitBackgroundImageUrl },
+		{ type: 'header', url: mainPage?.data?.about?.image?.src },
+		{ type: 'hero', url: mainPage?.data?.hero?.backgroundImageUrl },
+		...existingImages
+	]);
 }
 
 /**
@@ -93,12 +183,14 @@ export async function persistEpicBasicListings(
 				rec.metadata?.description?.trim() ||
 				cached?.description ||
 				null;
-			const images = extractBasicImages(catalogItem, rec);
+			const images = dedupeImages([
+				...(catalogItem?.keyImages ?? []),
+				...(rec.metadata?.keyImages ?? [])
+			]);
 			const rawTags = (rec.metadata?.tags ?? []).map((t) =>
-				typeof t === 'string' ? t : (t.name ?? '')
+				toTitleCaseTag(typeof t === 'string' ? t : (t.name ?? ''))
 			);
-			const tags = [...new Set(rawTags.map(toTitleCaseTag).filter(Boolean))];
-			const coopModes = tags.filter(isCoopOrMultiplayerLabel);
+			const { tags, coopModes } = normalizeTagsAndCoop(rawTags, rawTags);
 
 			return {
 				storeGameId: rec.catalogItemId,
@@ -143,10 +235,6 @@ export async function persistEpicBasicListings(
 	return { storeGameIds: allStoreIds, listingIds, gamesCount };
 }
 
-// ---------------------------------------------------------------------------
-// Public enrichment: store-content and IGDB/ITAD
-// ---------------------------------------------------------------------------
-
 export function isEpicDlc(listing: {
 	kind?: string | null;
 	parentListingId: string | null;
@@ -181,18 +269,9 @@ export function countPendingEpicPublicEnrichment(
 	return count;
 }
 
-function toEpicGameCard(source: GameCardListingSource, dlcs: GameDlc[]): GameCard {
-	return listingToGameCard(source, {
-		platform: 'epic',
-		appId: hashIdFromString(source.storeGameId),
-		dlcs
-	});
-}
-
 /**
- * Loads Epic GameCards from the synced storeGameIds,
- * enriching up to `maxEnrich` unenriched base games using public Epic
- * `store-content` + optional IGDB/ITAD adapters.
+ * Loads Epic GameCards from the synced storeGameIds, enriching up to `maxEnrich` unenriched base
+ * games using public Epic `store-content` and optional IGDB/ITAD enrichment.
  */
 export async function loadEpicGamesFromSnapshot(
 	deps: ServerDeps,
@@ -227,7 +306,11 @@ export async function loadEpicGamesFromSnapshot(
 		];
 		const productResults = await mapWithConcurrency(slugEntries, 6, async (slug) => ({
 			slug,
-			product: await fetchStoreContentProduct(deps, slug)
+			product: await fetchJson<EpicStoreContentProduct>(
+				deps,
+				`${EPIC_STORE_PRODUCT_BASE}/${encodeURIComponent(slug)}`,
+				{ headers: { 'User-Agent': EPIC_USER_AGENT }, timeoutMs: FETCH_TIMEOUT_MS }
+			)
 		}));
 		const productBySlug = new Map(productResults.map((r) => [r.slug, r.product]));
 
@@ -235,7 +318,7 @@ export async function loadEpicGamesFromSnapshot(
 			const ns = readEpicNamespace(cached.providerMeta);
 			const slug = ns ? productMapping[ns] : undefined;
 			const product = slug ? (productBySlug.get(slug) ?? null) : null;
-			const mainPage = product?.pages?.find((p) => p.type === 'productHome') ?? product?.pages?.[0];
+			const mainPage = pickMainPage(product);
 			const prevAttempts =
 				typeof cached.providerMeta?.publicEnrichAttempts === 'number'
 					? cached.providerMeta.publicEnrichAttempts
@@ -259,11 +342,12 @@ export async function loadEpicGamesFromSnapshot(
 				cached.description;
 			const images = mergeProductImages(product, cached.images);
 			const requirements = parseEpicRequirements(product) ?? cached.requirements;
-			const storeTags = (mainPage?.data?.meta?.tags ?? []).map(toTitleCaseTag).filter(Boolean);
-			const tags = [...new Set([...cached.tags, ...storeTags])];
-			const coopModes = [
-				...new Set([...cached.coopModes, ...tags.filter(isCoopOrMultiplayerLabel)])
-			];
+			const storeTags = (mainPage?.data?.meta?.tags ?? []).map(toTitleCaseTag);
+			const { tags, coopModes } = normalizeTagsAndCoop(
+				[...cached.tags, ...storeTags],
+				[...cached.tags, ...storeTags],
+				cached.coopModes
+			);
 
 			const input: UpsertListingInput = {
 				storeGameId: cached.storeGameId,
@@ -291,19 +375,10 @@ export async function loadEpicGamesFromSnapshot(
 			return input;
 		});
 
-		if (hasEnrichmentConfig()) {
-			const adapterBatch = inputs.slice(0, 15);
-			await mapWithConcurrency(adapterBatch, 4, async (input) => {
-				const enriched = await enrichGameMetadata(deps, input.title, 'epic');
-				if (!enriched) return;
-				mergeEnrichedMetadata(input, enriched);
-			});
-		}
-
+		await enrichListingsBatch(deps, inputs, { provider: 'epic', includePrice: true });
 		await upsertListings(deps, 'epic', inputs, cachedMap);
 	}
 
-	// Group owned DLCs under their parent base game
 	const dlcsByParent = new Map<string, GameDlc[]>();
 	for (const id of storeGameIds) {
 		const cached = cachedMap.get(id);
@@ -324,10 +399,14 @@ export async function loadEpicGamesFromSnapshot(
 		const cached = cachedMap.get(id);
 		if (!cached || isEpicDlc(cached)) continue;
 
-		const updated = enrichedOverrides.get(id);
 		const dlcs = dlcsByParent.get(id) ?? [];
-
-		games.push(toEpicGameCard(updated ?? cached, dlcs));
+		games.push(
+			listingToGameCard(enrichedOverrides.get(id) ?? cached, {
+				platform: 'epic',
+				appId: hashIdFromString(id),
+				dlcs
+			})
+		);
 	}
 
 	return games;

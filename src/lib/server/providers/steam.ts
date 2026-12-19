@@ -1,7 +1,9 @@
+import { decodeHTML } from 'entities';
+import { z } from 'zod';
 import type { ServerDeps } from '../deps';
 import { getSavedSteamFriendIds } from '../db/steam-access';
 import { hasRequirementDetails } from '$lib/domain/specs';
-import { isCoopOrMultiplayerLabel, normalizeGameName } from '$lib/domain/matching';
+import { normalizeGameName } from '$lib/domain/matching';
 import type { GameCard, GamePrice, ParsedRequirements, TrendingGame } from '$lib/types';
 import {
 	getCachedListings,
@@ -11,11 +13,14 @@ import {
 } from '../db/catalog';
 import { getCacheMany, getOrFetchCached, setCacheMany } from '../db/kv-cache';
 import { STEAM_CURRENCY_COUNTRIES, type SteamCurrency } from '$lib/domain/currency';
-import { fetchIgdbMetadata, hasIgdbConfig, mergeEnrichedMetadata } from './enrichment';
+import { enrichListingsBatch } from './enrichment';
 import {
-	assignRequirementField,
+	buildParsedRequirements,
+	fetchJson,
+	isSteamId64,
 	listingToGameCard,
 	mapWithConcurrency,
+	normalizeTagsAndCoop,
 	type GameCardListingSource
 } from './utils';
 
@@ -27,6 +32,10 @@ const TRENDING_TTL_SECONDS = 24 * 60 * 60;
 const FETCH_TIMEOUT_MS = 10_000;
 /** Steam content descriptors for sexual content: adult only (3), frequent nudity or sexual (4). */
 const STEAM_ADULT_DESCRIPTORS = new Set([3, 4]);
+/** Steam store category id for games that Steam Families can lend. */
+const STEAM_FAMILY_SHARING_CATEGORY = 62;
+const STEAM_REGIONAL_PRICE_TTL_SECONDS = 6 * 60 * 60;
+export const STEAM_PRICE_BATCH = 100;
 
 export type SteamOwnedGame = {
 	appid: number;
@@ -34,34 +43,14 @@ export type SteamOwnedGame = {
 	playtime_forever?: number;
 };
 
-export type SteamFriend = {
+export type SteamProfile = {
 	steamId: string;
 	name: string;
 	avatar: string | null;
 	isPrivate: boolean;
 };
 
-export type SteamAppDetails = {
-	appId: number;
-	name: string;
-	imageUrl: string;
-	description: string | null;
-	tags: string[];
-	coopModes: string[];
-	rating: number | null;
-	price: GamePrice | null;
-	requirements: ParsedRequirements | null;
-	/** Steam describes it with sexual content; an 18+ age rating alone does not count. */
-	isNsfw: boolean;
-	contentDescriptorIds: number[];
-	/** Steam lists the game under Family Sharing (store category 62), so a family can lend it. */
-	familySharing: boolean;
-	kind: 'game' | 'dlc';
-	parentStoreGameId: string | null;
-};
-
-/** Steam store category id for games that Steam Families can lend. */
-const STEAM_FAMILY_SHARING_CATEGORY = 62;
+export type SteamFriend = SteamProfile;
 
 type SteamPlayerSummary = {
 	steamid: string;
@@ -84,35 +73,61 @@ function getSteamApiKey(): string {
 	return key;
 }
 
-function decodeHtmlEntities(input: string): string {
-	return input
-		.replace(/&amp;/gi, '&')
-		.replace(/&lt;/gi, '<')
-		.replace(/&gt;/gi, '>')
-		.replace(/&quot;/gi, '"')
-		.replace(/&#39;|&apos;/gi, "'")
-		.replace(/&nbsp;/gi, ' ')
-		.replace(/&#(\d+);/g, (_, code) => String.fromCharCode(Number(code)))
-		.replace(/&#x([0-9a-f]+);/gi, (_, hex) => String.fromCharCode(parseInt(hex, 16)));
+export async function callSteamApi<T>(
+	deps: ServerDeps,
+	path: string,
+	params: Record<string, string> = {},
+	options: {
+		auth?: 'server' | { kind: 'token'; token: string } | { kind: 'key'; key: string };
+		onUnauthorized?: 'null' | 'throw';
+		optional?: boolean;
+		timeoutMs?: number;
+	} = {}
+): Promise<T | null> {
+	const authParams: Record<string, string> =
+		options.auth === 'server'
+			? { key: getSteamApiKey() }
+			: options.auth?.kind === 'token'
+				? { access_token: options.auth.token }
+				: options.auth?.kind === 'key'
+					? { key: options.auth.key }
+					: {};
+	const query = new URLSearchParams({ ...authParams, ...params });
+	const label = `Steam ${path.split('/')[1] ?? path}`;
+
+	let res: Response;
+	try {
+		res = await deps.fetch(`${STEAM_API_BASE}/${path}/?${query}`, {
+			signal: AbortSignal.timeout(options.timeoutMs ?? FETCH_TIMEOUT_MS)
+		});
+	} catch {
+		if (options.optional) return null;
+		// No `cause`: the fetch error can carry the request URL, which holds the player's credential.
+		throw new Error(`${label} could not be reached`);
+	}
+	if ((res.status === 401 || res.status === 403) && options.onUnauthorized === 'null') {
+		return null;
+	}
+	if (!res.ok) {
+		if (options.optional) return null;
+		throw new Error(`${label} failed (${res.status})`);
+	}
+	return (await res.json()) as T;
 }
 
 function toPlainText(html: string | null | undefined): string | null {
 	if (!html) return null;
-	const cleaned = decodeHtmlEntities(
+	const cleaned = decodeHTML(
 		html
 			.replace(/<br\s*\/?>/gi, '\n')
 			.replace(/<\/(li|p|div)>/gi, '\n')
 			.replace(/<[^>]+>/g, ' ')
 	)
-		.replace(/[ \t]+/g, ' ')
+		.replace(/[ \t\u00a0]+/g, ' ')
 		.replace(/\n{2,}/g, '\n')
 		.trim();
 	return cleaned || null;
 }
-
-// ---------------------------------------------------------------------------
-// Native Steam OpenID 2.0
-// ---------------------------------------------------------------------------
 
 /** Steam's sign-in page, sending the player back to `returnPath` on this origin. */
 export function buildSteamOpenIdUrl(origin: string, returnPath = '/api/steam/callback'): string {
@@ -136,12 +151,9 @@ const STEAM_SIGNED_FIELDS = [
 	'return_to',
 	'response_nonce'
 ];
-/** How old Steam's answer may be when it reaches QuickCoop. */
 const STEAM_NONCE_MAX_AGE_MS = 5 * 60_000;
-/** Clock difference with Steam tolerated for answers that look slightly from the future. */
 const STEAM_NONCE_MAX_SKEW_MS = 60_000;
 
-/** True when Steam's nonce, which starts with the time Steam answered, is recent. */
 function isFreshSteamNonce(nonce: string | null, now: number): boolean {
 	const issued = nonce?.match(/^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z)/)?.[1];
 	if (!issued) return false;
@@ -150,9 +162,7 @@ function isFreshSteamNonce(nonce: string | null, now: number): boolean {
 }
 
 /**
- * Checks Steam's sign-in answer and returns the SteamID64 it proves, or null. The answer must
- * come back to `expectedReturnTo`, be recent, have Steam's signature over the account fields,
- * and Steam must confirm the signature is its own.
+ * Checks Steam's sign-in answer and returns the SteamID64 it proves, or null.
  */
 export async function verifySteamOpenIdCallback(
 	deps: ServerDeps,
@@ -192,16 +202,11 @@ export async function verifySteamOpenIdCallback(
 	return /is_valid\s*:\s*true/i.test(body) ? idMatch[1] : null;
 }
 
-// ---------------------------------------------------------------------------
-// Player Summaries, Owned Games & Friends
-// ---------------------------------------------------------------------------
-
 async function fetchPlayerSummaries(
 	deps: ServerDeps,
 	steamIds: string[]
 ): Promise<SteamPlayerSummary[]> {
 	if (steamIds.length === 0) return [];
-	const key = getSteamApiKey();
 	const chunks: string[][] = [];
 
 	for (let i = 0; i < steamIds.length; i += 100) {
@@ -209,27 +214,17 @@ async function fetchPlayerSummaries(
 	}
 
 	const chunkResults = await mapWithConcurrency(chunks, 3, async (chunk) => {
-		try {
-			const url = `${STEAM_API_BASE}/ISteamUser/GetPlayerSummaries/v2/?key=${encodeURIComponent(key)}&steamids=${encodeURIComponent(chunk.join(','))}`;
-			const res = await deps.fetch(url, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
-			if (!res.ok) return [] as SteamPlayerSummary[];
-			const data = (await res.json()) as { response?: { players?: SteamPlayerSummary[] } };
-			return Array.isArray(data.response?.players) ? data.response.players : [];
-		} catch {
-			return [] as SteamPlayerSummary[];
-		}
+		const data = await callSteamApi<{ response?: { players?: SteamPlayerSummary[] } }>(
+			deps,
+			'ISteamUser/GetPlayerSummaries/v2',
+			{ steamids: chunk.join(',') },
+			{ auth: 'server', optional: true }
+		);
+		return Array.isArray(data?.response?.players) ? data.response.players : [];
 	});
 
 	return chunkResults.flat();
 }
-
-export type SteamProfile = {
-	steamId: string;
-	name: string;
-	avatar: string | null;
-	/** The profile, and so its game library, is hidden from QuickCoop. */
-	isPrivate: boolean;
-};
 
 /** Public name, avatar and visibility of Steam accounts; unknown ids are left out. */
 export async function fetchSteamProfiles(
@@ -255,25 +250,25 @@ export async function resolveSteamAccount(deps: ServerDeps, input: string): Prom
 
 	const profileId = text.match(/steamcommunity\.com\/profiles\/(\d{17})/i)?.[1];
 	if (profileId) return profileId;
-	if (/^\d{17}$/.test(text)) return text;
+	if (isSteamId64(text)) return text;
 
 	const vanity =
 		text.match(/steamcommunity\.com\/id\/([^/?#\s]+)/i)?.[1] ??
 		(/^[\w-]{2,32}$/.test(text) ? text : null);
 	if (!vanity) return null;
 
-	const key = getSteamApiKey();
-	const url = `${STEAM_API_BASE}/ISteamUser/ResolveVanityURL/v1/?key=${encodeURIComponent(key)}&vanityurl=${encodeURIComponent(vanity)}`;
-	const res = await deps.fetch(url, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
-	if (!res.ok) throw new Error(`Steam ResolveVanityURL failed (${res.status})`);
-	const data = (await res.json()) as { response?: { success?: number; steamid?: string } };
-	return data.response?.success === 1 && data.response.steamid ? data.response.steamid : null;
+	const data = await callSteamApi<{ response?: { success?: number; steamid?: string } }>(
+		deps,
+		'ISteamUser/ResolveVanityURL/v1',
+		{ vanityurl: vanity },
+		{ auth: 'server' }
+	);
+	return data?.response?.success === 1 && data.response.steamid ? data.response.steamid : null;
 }
 
 /**
- * `include_all_free_games` brings the free games in the library that were never played or that
- * Steam grants no license for; `include_played_free_games` alone misses them. Family-shared games
- * stay out: the Steam family counts those.
+ * `include_all_free_games` brings free library games that were never played or lack a license,
+ * which `include_played_free_games` alone misses.
  */
 export const STEAM_OWNED_GAMES_PARAMS = {
 	include_appinfo: '1',
@@ -285,51 +280,40 @@ export async function fetchSteamOwnedGames(
 	deps: ServerDeps,
 	steamId: string
 ): Promise<{ games: SteamOwnedGame[]; isPrivate: boolean }> {
-	const key = getSteamApiKey();
-	const query = new URLSearchParams({ key, steamid: steamId, ...STEAM_OWNED_GAMES_PARAMS });
-	const url = `${STEAM_API_BASE}/IPlayerService/GetOwnedGames/v1/?${query}`;
-	const res = await deps.fetch(url, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
-	if (!res.ok) {
-		throw new Error(`Steam GetOwnedGames failed (${res.status})`);
-	}
-
-	const data = (await res.json()) as {
+	const data = await callSteamApi<{
 		response?: { game_count?: number; games?: SteamOwnedGame[] };
-	};
-	const games = Array.isArray(data.response?.games) ? data.response.games : [];
+	}>(
+		deps,
+		'IPlayerService/GetOwnedGames/v1',
+		{ steamid: steamId, ...STEAM_OWNED_GAMES_PARAMS },
+		{ auth: 'server' }
+	);
+	const games = Array.isArray(data?.response?.games) ? data.response.games : [];
 
 	if (games.length > 0) {
 		return { games, isPrivate: false };
 	}
 
-	// Empty games list: inspect profile visibility and missing game_count signal
-	const summaries = await fetchPlayerSummaries(deps, [steamId]);
-	const profile = summaries[0];
+	const [profile] = await fetchPlayerSummaries(deps, [steamId]);
 	const profilePrivate = profile ? profile.communityvisibilitystate !== 3 : false;
-	const gamesHidden = data.response?.games === undefined && data.response?.game_count === undefined;
+	const gamesHidden =
+		data?.response?.games === undefined && data?.response?.game_count === undefined;
 
 	return { games: [], isPrivate: profilePrivate || gamesHidden };
 }
 
 const FRIEND_IDS_TTL_MS = 5 * 60_000;
 
-/** The SteamID64s on a friend list, or null when Steam keeps the list private. */
 async function requestSteamFriendIds(deps: ServerDeps, steamId: string): Promise<string[] | null> {
-	const key = getSteamApiKey();
-	const url = `${STEAM_API_BASE}/ISteamUser/GetFriendList/v1/?key=${encodeURIComponent(key)}&steamid=${encodeURIComponent(steamId)}&relationship=friend`;
-	const res = await deps.fetch(url, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
-	if (res.status === 401 || res.status === 403) return null;
-	if (!res.ok) throw new Error(`Steam GetFriendList failed (${res.status})`);
-	const data = (await res.json()) as {
-		friendslist?: { friends?: Array<{ steamid: string }> };
-	};
-	return (data.friendslist?.friends ?? []).map((f) => f.steamid).filter(Boolean);
+	const data = await callSteamApi<{ friendslist?: { friends?: Array<{ steamid: string }> } }>(
+		deps,
+		'ISteamUser/GetFriendList/v1',
+		{ steamid: steamId, relationship: 'friend' },
+		{ auth: 'server', onUnauthorized: 'null' }
+	);
+	return data ? (data.friendslist?.friends ?? []).map((f) => f.steamid).filter(Boolean) : null;
 }
 
-/**
- * An account's friend list: from Steam when it is public, otherwise the one its owner saved in
- * QuickCoop. Null when neither is available.
- */
 async function readSteamFriendIds(deps: ServerDeps, steamId: string): Promise<string[] | null> {
 	return (
 		(await requestSteamFriendIds(deps, steamId)) ?? (await getSavedSteamFriendIds(deps, steamId))
@@ -340,14 +324,12 @@ function friendIdsCacheKey(steamId: string): string {
 	return `steam:friend-ids:${steamId}`;
 }
 
-/** Drops the cached friend list of `steamId`, after its owner saved a new one. */
 export function forgetSteamFriendIds(deps: ServerDeps, steamId: string): void {
 	deps.memoryCache.delete(friendIdsCacheKey(steamId));
 }
 
 /**
  * The SteamID64s of an account's Steam friends; empty when the list is private and was not saved.
- * Cached in this process's memory only.
  */
 export async function fetchSteamFriendIds(deps: ServerDeps, steamId: string): Promise<Set<string>> {
 	const cacheKey = friendIdsCacheKey(steamId);
@@ -385,158 +367,144 @@ export async function describeSteamFriends(
 	deps: ServerDeps,
 	steamIds: string[]
 ): Promise<SteamFriend[]> {
-	if (steamIds.length === 0) return [];
-	const summaries = await fetchPlayerSummaries(deps, steamIds);
-	const friends: SteamFriend[] = summaries.map((p) => ({
-		steamId: p.steamid,
-		name: p.personaname?.trim() || p.steamid,
-		avatar: p.avatarfull || p.avatarmedium || p.avatar || null,
-		isPrivate: p.communityvisibilitystate !== 3
-	}));
-	friends.sort((a, b) => a.name.localeCompare(b.name));
-	return friends;
+	const profiles = await fetchSteamProfiles(deps, steamIds);
+	return profiles.toSorted((a, b) => a.name.localeCompare(b.name));
 }
 
-// ---------------------------------------------------------------------------
-// App Details, Requirements Parsing & Catalog Caching
-// ---------------------------------------------------------------------------
-
-function parseSteamRequirements(html: string): ParsedRequirements {
+function parseSteamRequirements(html: string): ParsedRequirements | null {
 	const text = toPlainText(html) ?? '';
-	const result: ParsedRequirements = {};
-	if (!text) return result;
-
-	result.rawText = text;
-	const lines = text
+	if (!text) return null;
+	const entries = text
 		.split('\n')
 		.map((l) => l.trim())
-		.filter(Boolean);
+		.filter(Boolean)
+		.flatMap((line) => {
+			const i = line.indexOf(':');
+			return i === -1 ? [] : ([[line.slice(0, i), line.slice(i + 1)]] as Array<[string, string]>);
+		});
+	return buildParsedRequirements(entries, text);
+}
 
-	for (const line of lines) {
-		const colonIdx = line.indexOf(':');
-		if (colonIdx === -1) continue;
-		assignRequirementField(result, line.slice(0, colonIdx), line.slice(colonIdx + 1));
-	}
+const optStr = z.string().optional().catch(undefined);
+const optNum = z.number().optional().catch(undefined);
 
-	return result;
+const steamPriceOverviewSchema = z.object({
+	currency: z.string(),
+	initial: z.number(),
+	final: z.number(),
+	discount_percent: z.number(),
+	final_formatted: z.string()
+});
+
+const steamAppDetailsSchema = z.object({
+	name: z.string().min(1),
+	type: optStr,
+	header_image: optStr,
+	short_description: optStr,
+	is_free: z.boolean().optional().catch(undefined),
+	content_descriptors: z
+		.object({ ids: z.array(z.number().int()).optional().catch(undefined) })
+		.optional()
+		.catch(undefined),
+	genres: z
+		.array(z.object({ description: optStr }))
+		.optional()
+		.catch(undefined),
+	categories: z
+		.array(z.object({ id: optNum, description: optStr }))
+		.optional()
+		.catch(undefined),
+	metacritic: z.object({ score: optNum }).optional().catch(undefined),
+	price_overview: steamPriceOverviewSchema.optional().catch(undefined),
+	pc_requirements: z.object({ minimum: optStr, recommended: optStr }).optional().catch(undefined),
+	fullgame: z
+		.object({ appid: z.union([z.string(), z.number()]).optional().catch(undefined) })
+		.optional()
+		.catch(undefined)
+});
+
+const steamPriceBatchSchema = z.record(
+	z.string(),
+	z
+		.object({
+			success: z.boolean().optional(),
+			data: z
+				.object({ price_overview: steamPriceOverviewSchema.optional().catch(undefined) })
+				.optional()
+				.catch(undefined)
+		})
+		.catch({})
+);
+
+function mapSteamPrice(overview: z.infer<typeof steamPriceOverviewSchema>): GamePrice {
+	return {
+		currency: overview.currency,
+		initial: overview.initial,
+		final: overview.final,
+		discountPercent: overview.discount_percent,
+		formatted: overview.final_formatted
+	};
 }
 
 async function fetchSteamAppDetails(
 	deps: ServerDeps,
 	appId: number
-): Promise<SteamAppDetails | null> {
+): Promise<UpsertListingInput | null> {
 	const url = `${STEAM_STORE_BASE}/appdetails?appids=${appId}&l=english&cc=us`;
-	const res = await deps.fetch(url, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
-	if (!res.ok) return null;
+	const json = await fetchJson<Record<string, { success?: boolean; data?: unknown }>>(deps, url, {
+		timeoutMs: FETCH_TIMEOUT_MS
+	});
+	const entry = json?.[String(appId)];
+	const parsed = entry?.success ? steamAppDetailsSchema.safeParse(entry.data) : null;
+	if (!parsed?.success) return null;
 
-	const json = (await res.json()) as Record<
-		string,
-		{
-			success?: boolean;
-			data?: {
-				name?: string;
-				type?: string;
-				header_image?: string;
-				short_description?: string;
-				is_free?: boolean;
-				content_descriptors?: { ids?: number[] };
-				genres?: Array<{ description?: string }>;
-				categories?: Array<{ id?: number; description?: string }>;
-				metacritic?: { score?: number };
-				price_overview?: {
-					currency: string;
-					initial: number;
-					final: number;
-					discount_percent: number;
-					final_formatted: string;
-				};
-				pc_requirements?: { minimum?: string; recommended?: string } | unknown[];
-				fullgame?: { appid?: string };
-			};
-		}
-	>;
-
-	const entry = json[String(appId)];
-	const d = entry?.success ? entry.data : undefined;
-	const rawName = d?.name;
-	if (!d || !rawName) return null;
-
-	const genres = (d.genres ?? [])
-		.map((g) => g.description?.trim())
-		.filter((v): v is string => Boolean(v));
-	const categories = (d.categories ?? [])
-		.map((c) => c.description?.trim())
-		.filter((v): v is string => Boolean(v));
-
-	const coopModes = categories.filter(isCoopOrMultiplayerLabel);
-	const tags = [...new Set([...genres, ...coopModes])];
-
-	const descriptorIds = Array.isArray(d.content_descriptors?.ids)
-		? d.content_descriptors.ids.filter((id) => Number.isInteger(id))
-		: [];
+	const d = parsed.data;
+	const { tags, coopModes } = normalizeTagsAndCoop(
+		(d.genres ?? []).map((g) => g.description),
+		(d.categories ?? []).map((c) => c.description)
+	);
+	const descriptorIds = d.content_descriptors?.ids ?? [];
 	const isNsfw = descriptorIds.some((id) => STEAM_ADULT_DESCRIPTORS.has(id));
+	const price: GamePrice | null = d.is_free
+		? { currency: 'USD', initial: 0, final: 0, discountPercent: 0, formatted: 'Free' }
+		: d.price_overview
+			? mapSteamPrice(d.price_overview)
+			: null;
 
-	let price: GamePrice | null = null;
-	if (d.is_free) {
-		price = { currency: 'USD', initial: 0, final: 0, discountPercent: 0, formatted: 'Free' };
-	} else if (d.price_overview) {
-		price = {
-			currency: d.price_overview.currency,
-			initial: d.price_overview.initial,
-			final: d.price_overview.final,
-			discountPercent: d.price_overview.discount_percent,
-			formatted: d.price_overview.final_formatted
-		};
-	}
-
-	const pcReq =
-		d.pc_requirements && !Array.isArray(d.pc_requirements)
-			? d.pc_requirements.minimum || d.pc_requirements.recommended || ''
-			: '';
-	const parsedReqs = pcReq ? parseSteamRequirements(pcReq) : null;
-	const requirements = parsedReqs && Object.keys(parsedReqs).length > 0 ? parsedReqs : null;
-
+	const pcReq = d.pc_requirements?.minimum || d.pc_requirements?.recommended || '';
 	const imageUrl = d.header_image || steamHeaderImageUrl(appId);
+	const familySharing = (d.categories ?? []).some((c) => c.id === STEAM_FAMILY_SHARING_CATEGORY);
 
 	return {
-		appId,
-		name: decodeHtmlEntities(rawName).trim(),
-		imageUrl,
+		storeGameId: String(appId),
+		title: decodeHTML(d.name).trim(),
 		description: toPlainText(d.short_description),
+		images: [{ type: 'header', url: imageUrl }],
+		// Persist `{}` when Steam confirmed no PC requirements so future lookups avoid re-fetching.
+		requirements: (pcReq ? parseSteamRequirements(pcReq) : null) ?? {},
 		tags,
 		coopModes,
-		rating: typeof d.metacritic?.score === 'number' ? d.metacritic.score : null,
+		rating: d.metacritic?.score ?? null,
+		maxPlayers: null,
 		price,
-		requirements,
-		isNsfw,
-		contentDescriptorIds: descriptorIds,
-		familySharing: (d.categories ?? []).some((c) => c.id === STEAM_FAMILY_SHARING_CATEGORY),
+		providerMeta: {
+			appId,
+			isNsfw,
+			contentDescriptorIds: descriptorIds,
+			familySharing
+		},
 		kind: d.type === 'dlc' ? 'dlc' : 'game',
+		isNsfw,
 		parentStoreGameId: d.fullgame?.appid ? String(d.fullgame.appid) : null
 	};
 }
 
-/** Sales change store prices, so a price is read again after this long. */
-const STEAM_REGIONAL_PRICE_TTL_SECONDS = 6 * 60 * 60;
-/** Most apps one price request asks Steam for. */
-export const STEAM_PRICE_BATCH = 100;
-
-type SteamPriceOverview = {
-	currency: string;
-	initial: number;
-	final: number;
-	discount_percent: number;
-	final_formatted: string;
-};
-
-/** A cached answer: `price` is null when the store sells no edition of the app at a price. */
 type RegionalPriceEntry = { price: GamePrice | null };
 
 function regionalPriceKey(currency: SteamCurrency, appId: number): string {
 	return `steam:price:${currency}:${appId}`;
 }
 
-/** One request for up to `STEAM_PRICE_BATCH` apps; null when Steam did not answer. */
 async function fetchRegionalPriceBatch(
 	deps: ServerDeps,
 	currency: SteamCurrency,
@@ -545,36 +513,16 @@ async function fetchRegionalPriceBatch(
 	const country = STEAM_CURRENCY_COUNTRIES[currency].toLowerCase();
 	// `appdetails` takes several apps at once only with `filters=price_overview`.
 	const url = `${STEAM_STORE_BASE}/appdetails?appids=${appIds.join(',')}&filters=price_overview&cc=${country}`;
-	let json: Record<
-		string,
-		{ success?: boolean; data?: { price_overview?: SteamPriceOverview } | [] }
-	>;
-	try {
-		const res = await deps.fetch(url, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
-		if (!res.ok) return null;
-		json = await res.json();
-	} catch {
-		return null;
-	}
+	const raw = await fetchJson<unknown>(deps, url, { timeoutMs: FETCH_TIMEOUT_MS });
+	const parsed = steamPriceBatchSchema.safeParse(raw);
+	if (!parsed.success) return null;
 
 	const prices = new Map<number, GamePrice | null>();
 	for (const appId of appIds) {
-		const entry = json[String(appId)];
+		const entry = parsed.data[String(appId)];
 		if (!entry) continue;
-		const overview =
-			entry.success && !Array.isArray(entry.data) ? entry.data?.price_overview : undefined;
-		prices.set(
-			appId,
-			overview
-				? {
-						currency: overview.currency,
-						initial: overview.initial,
-						final: overview.final,
-						discountPercent: overview.discount_percent,
-						formatted: overview.final_formatted
-					}
-				: null
-		);
+		const overview = entry.success ? entry.data?.price_overview : undefined;
+		prices.set(appId, overview ? mapSteamPrice(overview) : null);
 	}
 	return prices;
 }
@@ -618,35 +566,6 @@ export async function fetchSteamRegionalPrices(
 	return prices;
 }
 
-function toUpsertInput(details: SteamAppDetails): UpsertListingInput {
-	return {
-		storeGameId: String(details.appId),
-		title: details.name,
-		description: details.description,
-		images: details.imageUrl ? [{ type: 'header', url: details.imageUrl }] : [],
-		// Persist `{}` when Steam confirmed no PC requirements so future lookups avoid re-fetching
-		requirements: details.requirements ?? {},
-		tags: details.tags,
-		coopModes: details.coopModes,
-		rating: details.rating,
-		maxPlayers: null,
-		price: details.price,
-		providerMeta: {
-			appId: details.appId,
-			isNsfw: details.isNsfw,
-			contentDescriptorIds: details.contentDescriptorIds,
-			familySharing: details.familySharing
-		},
-		kind: details.kind,
-		isNsfw: details.isNsfw,
-		parentStoreGameId: details.parentStoreGameId
-	};
-}
-
-/**
- * Listings saved before the flag followed sexual-content descriptors only, flagged for their age
- * rating alone, are read again from Steam.
- */
 function flaggedByOldAdultRule(listing: CachedListing): boolean {
 	return (
 		listing.providerMeta?.isNsfw === true &&
@@ -661,7 +580,6 @@ function toSteamGameCard(source: GameCardListingSource): GameCard {
 		appId,
 		fallbackImageUrl: steamHeaderImageUrl(appId)
 	});
-	// Listings saved before the flag existed leave it unknown.
 	const familySharing = source.providerMeta?.familySharing;
 	return typeof familySharing === 'boolean' ? { ...card, familySharing } : card;
 }
@@ -692,27 +610,12 @@ export async function buildSteamGameDetails(
 		})
 		.slice(0, Math.max(0, maxNew));
 
-	const fetchedDetails = await mapWithConcurrency(missingIds, 5, async (id) => {
-		try {
-			return await fetchSteamAppDetails(deps, id);
-		} catch {
-			return null;
-		}
-	});
+	const fetchedInputs = await mapWithConcurrency(missingIds, 5, (id) =>
+		fetchSteamAppDetails(deps, id)
+	);
+	const upsertInputs = fetchedInputs.filter((d): d is UpsertListingInput => d !== null);
 
-	const validDetails = fetchedDetails.filter((d): d is SteamAppDetails => d !== null);
-	const upsertInputs = validDetails.map(toUpsertInput);
-
-	if (hasIgdbConfig()) {
-		const unratedGames = upsertInputs
-			.filter((input) => input.kind === 'game' && input.rating == null)
-			.slice(0, 15);
-		await mapWithConcurrency(unratedGames, 4, async (input) => {
-			const igdb = await fetchIgdbMetadata(deps, input.title);
-			if (!igdb) return;
-			mergeEnrichedMetadata(input, igdb);
-		});
-	}
+	await enrichListingsBatch(deps, upsertInputs, { provider: 'steam' });
 
 	const newlyUpsertedIds = await upsertListings(deps, 'steam', upsertInputs, cachedMap);
 	const inputByStoreId = new Map(upsertInputs.map((i) => [i.storeGameId, i]));
@@ -722,21 +625,15 @@ export async function buildSteamGameDetails(
 
 	for (const appId of uniqueIds) {
 		const storeId = String(appId);
-		const freshInput = newlyUpsertedIds.has(storeId) ? inputByStoreId.get(storeId) : undefined;
-		const cached = cachedMap.get(storeId);
-		if (freshInput) {
-			if (!includeNsfw && freshInput.isNsfw) {
-				excludedAppIds.add(appId);
-				continue;
-			}
-			games.push(toSteamGameCard(freshInput));
-		} else if (cached) {
-			if (!includeNsfw && cached.providerMeta?.isNsfw === true) {
-				excludedAppIds.add(appId);
-				continue;
-			}
-			games.push(toSteamGameCard(cached));
+		const source =
+			(newlyUpsertedIds.has(storeId) ? inputByStoreId.get(storeId) : undefined) ??
+			cachedMap.get(storeId);
+		if (!source) continue;
+		if (!includeNsfw && source.providerMeta?.isNsfw === true) {
+			excludedAppIds.add(appId);
+			continue;
 		}
+		games.push(toSteamGameCard(source));
 	}
 
 	return { games, excludedAppIds };
@@ -750,25 +647,6 @@ async function findExactSteamMatchId(deps: ServerDeps, searchName: string): Prom
 	return exact?.appId ?? 0;
 }
 
-async function readCachedSteamRequirements(
-	deps: ServerDeps,
-	appId: number
-): Promise<
-	| { hit: true; requirements: ParsedRequirements | null }
-	| { hit: false; cache: Map<string, CachedListing> }
-> {
-	const storeId = String(appId);
-	const cache = await getCachedListings(deps, 'steam', [storeId]);
-	const existing = cache.get(storeId);
-	if (existing && existing.requirements !== null) {
-		return {
-			hit: true,
-			requirements: hasRequirementDetails(existing.requirements) ? existing.requirements : null
-		};
-	}
-	return { hit: false, cache };
-}
-
 export async function getSteamGameRequirements(
 	deps: ServerDeps,
 	appId: number,
@@ -780,25 +658,26 @@ export async function getSteamGameRequirements(
 	}
 	if (targetId <= 0) return null;
 
-	const first = await readCachedSteamRequirements(deps, targetId);
-	if (first.hit) return first.requirements;
-
-	let existingCache = first.cache;
-	let details = await fetchSteamAppDetails(deps, targetId);
-
-	if (!details && searchName?.trim()) {
-		const fallbackId = await findExactSteamMatchId(deps, searchName);
-		if (fallbackId && fallbackId !== targetId) {
-			const fallback = await readCachedSteamRequirements(deps, fallbackId);
-			if (fallback.hit) return fallback.requirements;
-			existingCache = fallback.cache;
-			details = await fetchSteamAppDetails(deps, fallbackId);
+	const tryRequirements = async (id: number): Promise<ParsedRequirements | null | undefined> => {
+		const storeId = String(id);
+		const cache = await getCachedListings(deps, 'steam', [storeId]);
+		const existing = cache.get(storeId);
+		if (existing && existing.requirements !== null) {
+			return hasRequirementDetails(existing.requirements) ? existing.requirements : null;
 		}
-	}
+		const details = await fetchSteamAppDetails(deps, id);
+		if (!details) return undefined;
+		await upsertListings(deps, 'steam', [details], cache);
+		return hasRequirementDetails(details.requirements) ? details.requirements : null;
+	};
 
-	if (!details) return null;
-	await upsertListings(deps, 'steam', [toUpsertInput(details)], existingCache);
-	return details.requirements;
+	const first = await tryRequirements(targetId);
+	if (first !== undefined) return first;
+
+	if (!searchName?.trim()) return null;
+	const fallbackId = await findExactSteamMatchId(deps, searchName);
+	if (!fallbackId || fallbackId === targetId) return null;
+	return (await tryRequirements(fallbackId)) ?? null;
 }
 
 export async function searchSteamGames(
@@ -810,13 +689,10 @@ export async function searchSteamGames(
 	if (!cleaned) return [];
 
 	const url = `${STEAM_STORE_BASE}/storesearch/?term=${encodeURIComponent(cleaned)}&l=english&cc=US`;
-	const res = await deps.fetch(url, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
-	if (!res.ok) return [];
-
-	const data = (await res.json()) as {
+	const data = await fetchJson<{
 		items?: Array<{ id?: number; name?: string; tiny_image?: string }>;
-	};
-	const items = (data.items ?? [])
+	}>(deps, url, { timeoutMs: FETCH_TIMEOUT_MS });
+	const items = (data?.items ?? [])
 		.filter((item): item is { id: number; name: string; tiny_image?: string } =>
 			Boolean(item.id && item.name)
 		)
@@ -832,7 +708,7 @@ export async function searchSteamGames(
 
 	return items.map((item) => ({
 		appId: item.id,
-		name: decodeHtmlEntities(item.name).trim(),
+		name: decodeHTML(item.name).trim(),
 		imageUrl: item.tiny_image || steamHeaderImageUrl(item.id),
 		tags: cached.get(String(item.id))?.tags ?? []
 	}));
@@ -852,37 +728,25 @@ export async function fetchTrendingMultiplayer(deps: ServerDeps): Promise<{
 		deps,
 		TRENDING_CACHE_KEY,
 		async () => {
-			const chartsUrl = `${STEAM_API_BASE}/ISteamChartsService/GetMostPlayedGames/v1/`;
-			const res = await deps.fetch(chartsUrl, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
-			if (!res.ok) {
-				throw new Error(`Steam GetMostPlayedGames failed (${res.status})`);
-			}
-
-			const data = (await res.json()) as {
+			const data = await callSteamApi<{
 				response?: { ranks?: Array<{ rank: number; appid: number; peak_in_game?: number }> };
-			};
-			const ranks = (data.response?.ranks ?? []).slice(0, 25);
+			}>(deps, 'ISteamChartsService/GetMostPlayedGames/v1');
+			const ranks = (data?.response?.ranks ?? []).slice(0, 25);
 
-			const detailed = await mapWithConcurrency(ranks, 5, async (entry) => {
-				try {
-					const info = await fetchSteamAppDetails(deps, entry.appid);
-					return info ? { entry, info } : null;
-				} catch {
-					return null;
-				}
-			});
+			const detailed = await mapWithConcurrency(ranks, 5, (entry) =>
+				fetchSteamAppDetails(deps, entry.appid)
+			);
 
-			const multiplayer = detailed
-				.filter((item): item is { entry: (typeof ranks)[number]; info: SteamAppDetails } =>
-					Boolean(item && !item.info.isNsfw && item.info.coopModes.length > 0)
+			const games: TrendingGame[] = detailed
+				.filter((info): info is UpsertListingInput =>
+					Boolean(info && !info.isNsfw && (info.coopModes?.length ?? 0) > 0)
 				)
-				.slice(0, 12);
-
-			const games: TrendingGame[] = multiplayer.map(({ info }) => ({
-				name: info.name,
-				stores: ['Steam'],
-				imageUrl: info.imageUrl
-			}));
+				.slice(0, 12)
+				.map((info) => ({
+					name: info.title,
+					stores: ['Steam'],
+					imageUrl: info.images[0]?.url ?? ''
+				}));
 
 			return {
 				source: 'Steam Charts',

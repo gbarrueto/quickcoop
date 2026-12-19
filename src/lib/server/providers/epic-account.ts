@@ -1,7 +1,7 @@
 import type { ServerDeps } from '../deps';
 import { getCachedListings, type CachedListing } from '../db/catalog';
-import { mapWithConcurrency } from './utils';
 import { EPIC_USER_AGENT, FETCH_TIMEOUT_MS } from './epic-auth';
+import { fetchJson, mapWithConcurrency } from './utils';
 import type { EpicFriend } from '../db/epic-accounts';
 
 const EPIC_ACCOUNT_URL =
@@ -34,30 +34,39 @@ export type EpicCatalogBulkItem = {
 	title?: string;
 	description?: string;
 	keyImages?: Array<{ type: string; url: string }>;
-	mainGameItem?: { id?: string; namespace?: string; title?: string };
+	mainGameItem?: { id?: string };
 };
+
+function epicGet<T>(
+	deps: ServerDeps,
+	accessToken: string,
+	url: string | URL,
+	errorLabel?: string
+): Promise<T | null> {
+	return fetchJson<T>(deps, url, {
+		headers: {
+			Authorization: `Bearer ${accessToken}`,
+			'User-Agent': EPIC_USER_AGENT
+		},
+		timeoutMs: FETCH_TIMEOUT_MS,
+		errorLabel
+	});
+}
 
 export async function fetchEpicFriends(
 	deps: ServerDeps,
 	accessToken: string,
 	accountId: string
 ): Promise<EpicFriend[]> {
-	const url = `${EPIC_FRIENDS_BASE}/${encodeURIComponent(accountId)}`;
-	const res = await deps.fetch(url, {
-		headers: {
-			Authorization: `Bearer ${accessToken}`,
-			'User-Agent': EPIC_USER_AGENT
-		},
-		signal: AbortSignal.timeout(FETCH_TIMEOUT_MS)
-	});
-	if (!res.ok) {
-		throw new Error(`Epic friends request failed (${res.status})`);
-	}
-
-	const payload = (await res.json()) as
-		| Array<{ accountId?: string }>
-		| { friends?: Array<{ accountId?: string }> };
-	const rawFriends = Array.isArray(payload) ? payload : (payload.friends ?? []);
+	const payload = await epicGet<
+		Array<{ accountId?: string }> | { friends?: Array<{ accountId?: string }> }
+	>(
+		deps,
+		accessToken,
+		`${EPIC_FRIENDS_BASE}/${encodeURIComponent(accountId)}`,
+		'Epic friends request'
+	);
+	const rawFriends = Array.isArray(payload) ? payload : (payload?.friends ?? []);
 	const ids = rawFriends.map((f) => f.accountId).filter((id): id is string => Boolean(id));
 	if (ids.length === 0) return [];
 
@@ -70,16 +79,13 @@ export async function fetchEpicFriends(
 	const accountChunks = await mapWithConcurrency(chunks, 3, async (chunk) => {
 		const params = new URLSearchParams();
 		for (const id of chunk) params.append('accountId', id);
-
-		const accRes = await deps.fetch(`${EPIC_ACCOUNT_URL}?${params.toString()}`, {
-			headers: {
-				Authorization: `Bearer ${accessToken}`,
-				'User-Agent': EPIC_USER_AGENT
-			},
-			signal: AbortSignal.timeout(FETCH_TIMEOUT_MS)
-		});
-		if (!accRes.ok) return [] as Array<{ id?: string; displayName?: string }>;
-		return (await accRes.json()) as Array<{ id?: string; displayName?: string }>;
+		return (
+			(await epicGet<Array<{ id?: string; displayName?: string }>>(
+				deps,
+				accessToken,
+				`${EPIC_ACCOUNT_URL}?${params}`
+			)) ?? []
+		);
 	});
 
 	for (const acc of accountChunks.flat()) {
@@ -109,30 +115,19 @@ export async function fetchEpicLibraryRecords(
 		url.searchParams.set('platform', 'Windows');
 		if (cursor) url.searchParams.set('cursor', cursor);
 
-		const res = await deps.fetch(url, {
-			headers: {
-				Authorization: `Bearer ${accessToken}`,
-				'User-Agent': EPIC_USER_AGENT
-			},
-			signal: AbortSignal.timeout(FETCH_TIMEOUT_MS)
-		});
-		if (!res.ok) {
-			throw new Error(`Epic library fetch failed (${res.status})`);
-		}
-
-		const data = (await res.json()) as {
+		const data = await epicGet<{
 			records?: EpicLibraryRecord[];
 			responseMetadata?: { nextCursor?: string };
-		};
+		}>(deps, accessToken, url, 'Epic library fetch');
 
-		for (const rec of data.records ?? []) {
+		for (const rec of data?.records ?? []) {
 			if (!rec.catalogItemId || rec.namespace === 'ue') continue;
 			if (seenIds.has(rec.catalogItemId)) continue;
 			seenIds.add(rec.catalogItemId);
 			records.push(rec);
 		}
 
-		const next = data.responseMetadata?.nextCursor;
+		const next = data?.responseMetadata?.nextCursor;
 		if (!next || next === cursor) break;
 		if (page === maxPages - 1) {
 			truncated = true;
@@ -173,53 +168,30 @@ export async function fetchEpicCatalogBulkForSync(
 		chunks.push(idsToResolve.slice(i, i + 50));
 	}
 
-	const chunkResults = await mapWithConcurrency(chunks, 3, async (chunk) => {
+	await mapWithConcurrency(chunks, 3, async (chunk) => {
 		const params = new URLSearchParams({
 			includeDLCDetails: 'true',
 			includeMainGameDetails: 'true'
 		});
 		for (const id of chunk) params.append('id', id);
 
-		try {
-			const res = await deps.fetch(`${EPIC_CATALOG_BULK_URL}?${params.toString()}`, {
-				headers: {
-					Authorization: `Bearer ${accessToken}`,
-					'User-Agent': EPIC_USER_AGENT
-				},
-				signal: AbortSignal.timeout(FETCH_TIMEOUT_MS)
-			});
-			if (!res.ok) {
-				return { ok: false as const, chunk, entries: [] as Array<[string, EpicCatalogBulkItem]> };
-			}
+		const data = await epicGet<Record<string, EpicCatalogBulkItem> | EpicCatalogBulkItem[]>(
+			deps,
+			accessToken,
+			`${EPIC_CATALOG_BULK_URL}?${params}`
+		);
+		if (!data) {
+			for (const id of chunk) failedBulkIds.add(id);
+			return;
+		}
 
-			const data = (await res.json()) as
-				| Record<string, EpicCatalogBulkItem>
-				| EpicCatalogBulkItem[];
-			const entries: Array<[string, EpicCatalogBulkItem]> = [];
-			if (Array.isArray(data)) {
-				for (const item of data) {
-					if (item?.id) entries.push([item.id, item]);
-				}
-			} else if (data && typeof data === 'object') {
-				for (const [key, item] of Object.entries(data)) {
-					if (item) entries.push([item.id ?? key, item]);
-				}
-			}
-			return { ok: true as const, chunk, entries };
-		} catch {
-			return { ok: false as const, chunk, entries: [] as Array<[string, EpicCatalogBulkItem]> };
+		const pairs = Array.isArray(data)
+			? data.map((item) => [item?.id, item] as const)
+			: Object.entries(data).map(([key, item]) => [item?.id ?? key, item] as const);
+		for (const [id, item] of pairs) {
+			if (id && item) bulkItems.set(id, item);
 		}
 	});
-
-	for (const result of chunkResults) {
-		if (!result.ok) {
-			for (const id of result.chunk) failedBulkIds.add(id);
-			continue;
-		}
-		for (const [id, item] of result.entries) {
-			bulkItems.set(id, item);
-		}
-	}
 
 	return { cachedMap, bulkItems, failedBulkIds };
 }
