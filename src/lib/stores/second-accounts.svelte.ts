@@ -5,7 +5,7 @@ import { listenForPopupAnswers, openAuthPopup, type AuthPopup } from '$lib/auth-
 import { identityKey } from '$lib/domain/matching';
 import { MAX_SECONDARY_ACCOUNTS, type AccountStore } from '$lib/platforms';
 import * as m from '$lib/paraglide/messages.js';
-import { queryClient, queryKeys } from '$lib/query-client';
+import { queryClient, queryKeys } from '$lib/query-client.svelte';
 import { friendsStore } from '$lib/stores/friends.svelte';
 import { gameVisibilityStore } from '$lib/stores/game-visibility.svelte';
 import { sessionStore } from '$lib/stores/session.svelte';

@@ -12,7 +12,7 @@ import {
 	steamFamilyFromApps,
 	type SteamFamily
 } from '$lib/domain/steam-family';
-import { queryClient, queryKeys } from '$lib/query-client';
+import { queryClient, queryKeys } from '$lib/query-client.svelte';
 import * as m from '$lib/paraglide/messages.js';
 import { friendsStore } from '$lib/stores/friends.svelte';
 import { libraryStore } from '$lib/stores/library.svelte';

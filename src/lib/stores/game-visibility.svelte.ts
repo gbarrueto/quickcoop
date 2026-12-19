@@ -2,7 +2,7 @@ import { untrack } from 'svelte';
 import { apiClient, type GameVisibilityResponse, type HiddenGame } from '$lib/api-client';
 import { gameMatchKey } from '$lib/domain/matching';
 import * as m from '$lib/paraglide/messages.js';
-import { queryClient } from '$lib/query-client';
+import { queryClient } from '$lib/query-client.svelte';
 import { sessionStore } from '$lib/stores/session.svelte';
 
 /**

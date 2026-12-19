@@ -4,7 +4,7 @@ import {
 	hasRequirementDetails,
 	sanitizePlayerSpecs
 } from '$lib/domain/specs';
-import { queryClient, queryKeys } from '$lib/query-client';
+import { queryClient, queryKeys } from '$lib/query-client.svelte';
 import * as m from '$lib/paraglide/messages.js';
 import { sessionStore } from '$lib/stores/session.svelte';
 import type { GameCard, ParsedRequirements, PlayerSystemSpecs } from '$lib/types';

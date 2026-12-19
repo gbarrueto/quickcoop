@@ -5,7 +5,7 @@ import { dedupeGameCards, toImportedGameCard } from '$lib/domain/matching';
 import { getTopPlayedTags } from '$lib/domain/recommendations';
 import { STORE_IDS, type AccountStore, type StoreId } from '$lib/platforms';
 import * as m from '$lib/paraglide/messages.js';
-import { queryClient, queryKeys } from '$lib/query-client';
+import { queryClient, queryKeys } from '$lib/query-client.svelte';
 import { friendsStore } from '$lib/stores/friends.svelte';
 import { gameVisibilityStore } from '$lib/stores/game-visibility.svelte';
 import { secondAccountsStore } from '$lib/stores/second-accounts.svelte';

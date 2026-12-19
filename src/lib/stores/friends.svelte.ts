@@ -23,7 +23,7 @@ import {
 } from '$lib/domain/matching';
 import type { AccountStore } from '$lib/platforms';
 import * as m from '$lib/paraglide/messages.js';
-import { queryClient, queryKeys } from '$lib/query-client';
+import { queryClient, queryKeys } from '$lib/query-client.svelte';
 import { sessionStore } from '$lib/stores/session.svelte';
 import type { FriendLibrarySnapshot, FriendProfile, IdentityRef } from '$lib/types';
 

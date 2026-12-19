@@ -8,7 +8,7 @@ import { getAuthClient } from '$lib/auth-client';
 import { clearLocalState, loadLocalState, saveLocalState } from '$lib/domain/local-state';
 import * as m from '$lib/paraglide/messages.js';
 import { getLocale } from '$lib/paraglide/runtime.js';
-import { queryClient } from '$lib/query-client';
+import { queryClient } from '$lib/query-client.svelte';
 import type { AuthUser, ImportedGame, PlayerSystemSpecs } from '$lib/types';
 
 class SessionStore {
