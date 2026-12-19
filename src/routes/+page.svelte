@@ -78,6 +78,10 @@
 	]);
 </script>
 
+<svelte:head>
+	<title>{m.app_title()}</title>
+</svelte:head>
+
 <div class="min-h-screen overflow-hidden bg-background">
 	<BackgroundEffects />
 

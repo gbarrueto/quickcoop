@@ -39,7 +39,8 @@
 		}
 	});
 
-	$effect(() => {
+	// Before the content renders, so a parent's own focus effect runs after `showModal()` moved focus.
+	$effect.pre(() => {
 		const el = dialogEl;
 		if (!el) return;
 		if (open) {
@@ -87,6 +88,10 @@
 <dialog
 	bind:this={dialogEl}
 	oncancel={handleCancel}
+	onclose={() => {
+		// The browser can close the dialog without `cancel`, as on a second Escape in a row.
+		if (open) close();
+	}}
 	onpointerdown={(e) => {
 		pressedOutside = e.target === dialogEl;
 	}}
