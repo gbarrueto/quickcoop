@@ -16,10 +16,12 @@
 		"test": "vitest run",
 		"db:generate": "drizzle-kit generate",
 		"db:migrate": "node --env-file-if-exists=.env --env-file-if-exists=.env.local src/lib/server/db/migrate-cli.mjs",
-		"db:renormalize": "node --env-file-if-exists=.env --env-file-if-exists=.env.local src/lib/server/db/renormalize-cli.mjs",
-		"db:studio": "drizzle-kit studio"
+		"db:studio": "drizzle-kit studio",
+		"addon:build": "node addon/build.mjs prod",
+		"addon:dev": "node addon/build.mjs dev"
 	},
 	"dependencies": {
+		"@hono/zod-validator": "^0.9.1",
 		"@libsql/client": "^0.15.15",
 		"@lucide/svelte": "^0.546.0",
 		"@sveltejs/adapter-vercel": "^5.9.0",
@@ -27,7 +29,10 @@
 		"@tanstack/svelte-virtual": "^3.13.60",
 		"better-auth": "^1.3.27",
 		"drizzle-orm": "^0.44.7",
+		"entities": "^9.0.0",
 		"hono": "^4.10.3",
+		"idb": "^8.0.4",
+		"p-limit": "^7.3.3",
 		"zod": "^4.3.6"
 	},
 	"devDependencies": {

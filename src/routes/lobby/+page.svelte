@@ -2,8 +2,6 @@
 	import { goto } from '$app/navigation';
 	import { ArrowRight, Loader2 } from '@lucide/svelte';
 	import AppHeader from '$lib/components/AppHeader.svelte';
-	import EpicConnectDialog from '$lib/components/landing/EpicConnectDialog.svelte';
-	import SteamConnectDialog from '$lib/components/landing/SteamConnectDialog.svelte';
 	import LobbyPanel from '$lib/components/lobby/LobbyPanel.svelte';
 	import PartyCarousel, { type PartyMember } from '$lib/components/lobby/PartyCarousel.svelte';
 	import { SOURCE_META } from '$lib/platforms';
@@ -11,23 +9,11 @@
 	import type { Platform } from '$lib/types';
 	import type { LibrarySource } from '$lib/domain/matching';
 	import { getInitials, getProfileAvatar, getProfileDisplayName } from '$lib/domain/friends';
-	import { familyStore } from '$lib/stores/family.svelte';
-	import { gameVisibilityStore } from '$lib/stores/game-visibility.svelte';
-	import { secondAccountsStore } from '$lib/stores/second-accounts.svelte';
 	import { friendsStore } from '$lib/stores/friends.svelte';
 	import { libraryStore } from '$lib/stores/library.svelte';
 	import { matchingStore } from '$lib/stores/matching.svelte';
 	import { sessionStore } from '$lib/stores/session.svelte';
 
-	let steamModalOpen = $state(false);
-	let epicModalOpen = $state(false);
-
-	$effect(() => libraryStore.followSession());
-	$effect(() => gameVisibilityStore.followSession());
-	$effect(() => familyStore.followSession());
-	$effect(() => secondAccountsStore.followSession());
-
-	// Nothing to compare yet: the onboarding page is where accounts get connected.
 	$effect(() => {
 		if (sessionStore.hydrated && !sessionStore.canBeginMatching) {
 			void goto('/', { replaceState: true });
@@ -69,10 +55,7 @@
 	]);
 
 	let comparing = $derived(
-		friendsStore.selectedProfiles.some((profile) => {
-			const status = friendsStore.friendStatuses.get(profile.profileId);
-			return status !== 'private' && status !== 'unlinked';
-		})
+		members.some((member) => member.id !== 'self' && member.status !== 'private' && member.status !== 'unlinked')
 	);
 	let checking = $derived(
 		libraryStore.isAnyLibraryLoading || friendsStore.isLoadingAnySelectedFriend
@@ -90,10 +73,6 @@
 		if (source === 'import') return m.source_import();
 		return SOURCE_META[source].label;
 	}
-
-	function removeMember(id: string) {
-		friendsStore.toggleFriend(id);
-	}
 </script>
 
 <svelte:head>
@@ -108,7 +87,10 @@
 
 		{#if !sessionStore.localReady || !sessionStore.canBeginMatching}
 			<div class="flex flex-1 items-center justify-center">
-				<Loader2 class="h-6 w-6 animate-spin text-primary motion-reduce:animate-none" aria-label={m.common_loading()} />
+				<Loader2
+					class="h-6 w-6 animate-spin text-primary motion-reduce:animate-none"
+					aria-label={m.common_loading()}
+				/>
 			</div>
 		{:else}
 			<div class="flex min-h-0 flex-1 flex-wrap items-stretch gap-12 xl:flex-nowrap">
@@ -125,7 +107,11 @@
 					</div>
 
 					<div class="flex w-full flex-1 flex-col items-center justify-center gap-5">
-						<PartyCarousel {members} sharedTotal={sharedCount} onRemove={removeMember} />
+						<PartyCarousel
+							{members}
+							sharedTotal={sharedCount}
+							onRemove={(id) => friendsStore.toggleFriend(id)}
+						/>
 
 						{#if legend.length > 0}
 							<ul class="flex flex-wrap justify-center gap-x-5 gap-y-2 text-xs text-foreground/75">
@@ -145,7 +131,10 @@
 					<div class="flex flex-wrap items-center justify-center gap-x-12 gap-y-5">
 						<div class="flex items-center gap-4 text-left">
 							{#if checking && comparing}
-								<Loader2 class="h-8 w-8 animate-spin text-foreground/60 motion-reduce:animate-none" aria-hidden="true" />
+								<Loader2
+									class="h-8 w-8 animate-spin text-foreground/60 motion-reduce:animate-none"
+									aria-hidden="true"
+								/>
 								<span class="text-lg font-medium">{m.lobby_checking_libraries()}</span>
 							{:else}
 								{#if comparing}
@@ -172,13 +161,13 @@
 											{libraryStore.loadError}
 											<button
 												type="button"
-												onclick={() => void libraryStore.loadAll(true)}
+												onclick={() => void libraryStore.reloadAll()}
 												class="cursor-pointer font-semibold whitespace-nowrap text-foreground underline-offset-4 hover:underline"
 											>
 												{m.common_retry()}
 											</button>
 										</span>
-									{:else if friendsStore.selectedProfiles.some((profile) => friendsStore.friendStatuses.get(profile.profileId) === 'private')}
+									{:else if members.some((member) => member.status === 'private')}
 										<span class="text-[13px] text-muted-foreground">
 											{m.lobby_private_excluded()}
 										</span>
@@ -192,7 +181,7 @@
 								<button
 									type="button"
 									onclick={() => friendsStore.clearSelectedFriends()}
-									class="h-11 cursor-pointer rounded-full px-5 text-[15px] whitespace-nowrap text-foreground/75 transition-colors hover:bg-foreground/10 hover:text-foreground active:bg-foreground/15"
+									class="pill-btn is-ghost h-11 px-5 text-[15px] text-foreground/75 hover:text-foreground"
 								>
 									{m.common_remove_all()}
 								</button>
@@ -200,7 +189,7 @@
 							<button
 								type="button"
 								onclick={() => void goto('/matching')}
-								class="cta inline-flex cursor-pointer items-center gap-3 rounded-full bg-quaternary px-11 py-4.5 text-[19px] font-semibold whitespace-nowrap text-white"
+								class="inline-flex cursor-pointer items-center gap-3 rounded-full bg-quaternary px-11 py-4.5 text-[19px] font-semibold whitespace-nowrap text-white shadow-[inset_0_1px_0_oklch(97%_0.01_268/0.2),0_4px_14px_oklch(58.8%_0.118_56/0.14)] transition-[background,box-shadow] duration-200 hover:bg-[oklch(64%_0.12_56)] hover:shadow-[inset_0_1px_0_oklch(97%_0.01_268/0.2),0_6px_18px_oklch(58.8%_0.118_56/0.22)] active:bg-quaternary active:shadow-[inset_0_1px_0_oklch(97%_0.01_268/0.2),0_4px_14px_oklch(58.8%_0.118_56/0.14)]"
 							>
 								{m.lobby_start_matching()}
 								<ArrowRight class="h-5 w-5" />
@@ -210,34 +199,9 @@
 				</main>
 
 				<div class="flex max-h-[80dvh] max-w-100 flex-[1_1_340px] flex-col xl:max-h-none">
-					<LobbyPanel
-						onConnectSteam={() => (steamModalOpen = true)}
-						onOpenEpic={() => (epicModalOpen = true)}
-					/>
+					<LobbyPanel />
 				</div>
 			</div>
 		{/if}
 	</div>
 </div>
-
-<SteamConnectDialog bind:open={steamModalOpen} />
-<EpicConnectDialog bind:open={epicModalOpen} />
-
-<style>
-	.cta {
-		box-shadow: var(--cta-shadow);
-		transition:
-			background 0.2s,
-			box-shadow 0.2s;
-	}
-
-	.cta:hover {
-		background: var(--cta-hover);
-		box-shadow: var(--cta-shadow-hover);
-	}
-
-	.cta:active {
-		background: var(--quaternary);
-		box-shadow: var(--cta-shadow);
-	}
-</style>

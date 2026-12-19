@@ -94,31 +94,18 @@ export function translateErrorCode(code: string | undefined, params?: ErrorParam
 	const staticMessage = STATIC_ERROR_MESSAGES[code];
 	if (staticMessage) return staticMessage();
 
-	const store = params?.store;
-	const max = params?.max;
-
-	switch (code) {
-		case 'account_duplicate_other':
-			return typeof store === 'string' && store
-				? m.api_err_account_duplicate_other({ store })
-				: null;
-		case 'account_duplicate_own_second':
-			return typeof store === 'string' && store
-				? m.api_err_account_duplicate_own_second({ store })
-				: null;
-		case 'second_main_account':
-			return typeof store === 'string' && store ? m.api_err_second_main_account({ store }) : null;
-		case 'second_taken':
-			return typeof store === 'string' && store ? m.api_err_second_taken({ store }) : null;
-		case 'second_limit':
-			return typeof store === 'string' && store && typeof max === 'number'
-				? m.api_err_second_limit({ store, max })
-				: null;
-		case 'family_max_members':
-			return typeof max === 'number' ? m.api_err_family_max_members({ max }) : null;
-		default:
-			return null;
-	}
+	const store = typeof params?.store === 'string' && params.store ? params.store : null;
+	const max = typeof params?.max === 'number' ? params.max : null;
+	const paramMessages: Record<string, () => string | null> = {
+		account_duplicate_other: () => (store ? m.api_err_account_duplicate_other({ store }) : null),
+		account_duplicate_own_second: () =>
+			store ? m.api_err_account_duplicate_own_second({ store }) : null,
+		second_main_account: () => (store ? m.api_err_second_main_account({ store }) : null),
+		second_taken: () => (store ? m.api_err_second_taken({ store }) : null),
+		second_limit: () => (store && max !== null ? m.api_err_second_limit({ store, max }) : null),
+		family_max_members: () => (max !== null ? m.api_err_family_max_members({ max }) : null)
+	};
+	return paramMessages[code]?.() ?? null;
 }
 
 /** Returns the localized message for `code`, or `fallback` when the code is missing or unknown. */
@@ -128,4 +115,9 @@ export function translateApiError(
 	params?: ErrorParams
 ): string {
 	return translateErrorCode(code, params) ?? fallback;
+}
+
+/** Returns `err.message` when non-empty, or `fallback`. */
+export function errorMessage(err: unknown, fallback: string): string {
+	return err instanceof Error && err.message ? err.message : fallback;
 }

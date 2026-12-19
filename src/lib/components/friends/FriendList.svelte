@@ -34,11 +34,16 @@
 <div class="flex min-h-0 flex-1 flex-col gap-3">
 	<SearchField bind:value={searchQuery} label={m.friends_search_label()} />
 
-	{#if friendsStore.mergeNotice?.done}
+	{#if friendsStore.mergeNotice}
 		{#key friendsStore.mergeNotice}
 			<TimedNotice
+				timed={friendsStore.mergeNotice.done}
+				role={friendsStore.mergeNotice.done ? 'status' : 'alert'}
 				onexpire={() => friendsStore.clearMergeNotice()}
-				class="flex items-start justify-between gap-2 px-1 pb-1.5 text-xs text-foreground/80"
+				class="flex items-start justify-between gap-2 px-1 text-xs text-foreground/80 {friendsStore
+					.mergeNotice.done
+					? 'pb-1.5'
+					: ''}"
 			>
 				{friendsStore.mergeNotice.text}
 				<button
@@ -51,18 +56,6 @@
 				</button>
 			</TimedNotice>
 		{/key}
-	{:else if friendsStore.mergeNotice}
-		<p role="alert" class="flex items-start justify-between gap-2 px-1 text-xs text-foreground/80">
-			{friendsStore.mergeNotice.text}
-			<button
-				type="button"
-				onclick={() => friendsStore.clearMergeNotice()}
-				aria-label={m.friends_dismiss()}
-				class="cursor-pointer text-muted-foreground hover:text-foreground"
-			>
-				<X class="h-3.5 w-3.5" />
-			</button>
-		</p>
 	{:else if libraryStore.ownSteamFriendsPrivate}
 		<p class="px-1 text-xs text-amber-200">
 			{m.friends_steam_private_prefix()}
@@ -74,7 +67,7 @@
 	{/if}
 
 	<div class="-mx-2 flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto px-2">
-		{#if libraryStore.loadingFriends}
+		{#if libraryStore.isAnyFriendsLoading && friendsStore.friends.length === 0}
 			<div class="flex items-center justify-center gap-2 py-10 text-sm text-muted-foreground">
 				<Loader2 class="h-4 w-4 animate-spin motion-reduce:animate-none" />{m.friends_loading()}
 			</div>

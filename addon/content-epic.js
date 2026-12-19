@@ -14,8 +14,5 @@
 	}
 
 	const code = extractAuthCode();
-	if (code) {
-		chrome.runtime.sendMessage({ type: 'epic-auth-code', code });
-		console.log('[QuickCoop ext] authorizationCode capturado y enviado.');
-	}
+	if (code) chrome.runtime.sendMessage({ type: 'epic-auth-code', code });
 })();

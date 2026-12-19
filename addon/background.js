@@ -1,6 +1,9 @@
 // Service worker de QCoop Connector.
 
-const APP_ORIGIN_PATTERNS = ['https://quickcoop.me/*'];
+// Del manifest, para que cada build (publicada o de desarrollo) use su propio origen de la app.
+const APP_ORIGIN_PATTERNS = chrome.runtime
+	.getManifest()
+	.content_scripts.find((script) => script.js.includes('content-app.js')).matches;
 const FAMILY_PAGE = 'https://store.steampowered.com/account/familymanagement';
 const STEAM_STORE = 'https://store.steampowered.com';
 const PAGE_LOAD_TIMEOUT_MS = 30000;
@@ -38,8 +41,7 @@ function relayEpicCode(code) {
 
 /**
  * La cookie steamLoginSecure de la tienda de Steam, solo si es de `expectedSteamId`, o de la cuenta
- * que tenga sesión cuando es `null`. QuickCoop la usa en una sola petición para leer la cuenta
- * desde Steam.
+ * que tenga sesión cuando es `null`.
  */
 async function readSteamSession(expectedSteamId) {
 	if (

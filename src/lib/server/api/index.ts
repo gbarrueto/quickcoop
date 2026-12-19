@@ -1,13 +1,20 @@
 import { Hono } from 'hono';
 import { deleteCookie } from 'hono/cookie';
+import { HTTPException } from 'hono/http-exception';
 import { getAuth } from '../auth';
 import type { ServerDeps } from '../deps';
+import { DomainError } from '../errors';
 import { admin } from './admin';
 import { catalog } from './catalog';
 import { epic } from './epic';
 import { me } from './me';
 import { secondaryAccounts } from './secondary-accounts';
-import { STEAM_PROOF_COOKIE, clearGuestEpicSnapshot, type ApiEnv } from './shared';
+import {
+	STEAM_PROOF_COOKIE,
+	clearGuestEpicSnapshot,
+	safeErrorMessage,
+	type ApiEnv
+} from './shared';
 import { steam } from './steam';
 import { steamFamily } from './steam-family';
 import { steamSync } from './steam-sync';
@@ -25,63 +32,67 @@ const PUBLIC_API_PREFIXES = [
 
 /** Builds the app's HTTP API on the given dependencies. */
 export function createApi(deps: ServerDeps) {
-	const api = new Hono<ApiEnv>().basePath('/api');
-
-	api.use('*', async (c, next) => {
-		c.set('deps', deps);
-		await next();
-	});
-
-	// Resolve Better Auth session only on session-aware routes that actually carry a cookie
-	api.use('*', async (c, next) => {
-		c.set('userId', null);
-		c.set('user', null);
-
-		const cookieHeader = c.req.header('cookie') ?? '';
-		const isPublic = PUBLIC_API_PREFIXES.some((prefix) => c.req.path.startsWith(prefix));
-
-		if (!isPublic && cookieHeader.includes('better-auth.session_token')) {
-			try {
-				await deps.ready();
-				const session = await getAuth(deps).api.getSession({ headers: c.req.raw.headers });
-				if (session?.user) {
-					c.set('userId', session.user.id);
-					c.set('user', {
-						id: session.user.id,
-						email: session.user.email,
-						name: session.user.name
-					});
-				}
-			} catch {
-				// Anonymous visitor without valid session cookie
+	return new Hono<ApiEnv>()
+		.basePath('/api')
+		.onError((err, c) => {
+			if (err instanceof DomainError) {
+				return c.json({ error: err.message, code: err.code, params: err.params }, err.status);
 			}
-		}
+			if (err instanceof HTTPException) {
+				return c.json({ error: err.message }, err.status);
+			}
+			console.error(`[${c.req.path}] failed:`, safeErrorMessage(err));
+			const failure = c.get('failure');
+			if (failure) {
+				return c.json(
+					{ error: failure.error, code: failure.code, ...failure.extra },
+					failure.status
+				);
+			}
+			return c.json({ error: 'Internal Server Error' }, 500);
+		})
+		.use('*', async (c, next) => {
+			c.set('deps', deps);
+			c.set('userId', null);
+			c.set('user', null);
 
-		await next();
-	});
-
-	// ---------------------------------------------------------------------------
-	// Guest discard & Better Auth pass-through
-	// ---------------------------------------------------------------------------
-	api.post('/auth/discard-guest', async (c) => {
-		deleteCookie(c, STEAM_PROOF_COOKIE, { path: '/' });
-		await clearGuestEpicSnapshot(c);
-		return c.json({ discarded: true });
-	});
-
-	api.all('/auth/*', async (c) => {
-		await deps.ready();
-		return getAuth(deps).handler(c.req.raw);
-	});
-
-	api.route('/me', me);
-	api.route('/secondary-accounts', secondaryAccounts);
-	api.route('/steam/family', steamFamily);
-	api.route('/steam/access', steamSync);
-	api.route('/steam', steam);
-	api.route('/epic', epic);
-	api.route('/', catalog);
-	api.route('/admin', admin);
-
-	return api;
+			const cookieHeader = c.req.header('cookie') ?? '';
+			const isPublic = PUBLIC_API_PREFIXES.some((prefix) => c.req.path.startsWith(prefix));
+			if (!isPublic && cookieHeader.includes('better-auth.session_token')) {
+				try {
+					await deps.ready();
+					const session = await getAuth(deps).api.getSession({ headers: c.req.raw.headers });
+					if (session?.user) {
+						c.set('userId', session.user.id);
+						c.set('user', {
+							id: session.user.id,
+							email: session.user.email,
+							name: session.user.name
+						});
+					}
+				} catch {
+					// Invalid or expired session cookie leaves the request anonymous.
+				}
+			}
+			await next();
+		})
+		.post('/auth/discard-guest', async (c) => {
+			deleteCookie(c, STEAM_PROOF_COOKIE, { path: '/' });
+			await clearGuestEpicSnapshot(c);
+			return c.json({ discarded: true });
+		})
+		.all('/auth/*', async (c) => {
+			await deps.ready();
+			return getAuth(deps).handler(c.req.raw);
+		})
+		.route('/me', me)
+		.route('/secondary-accounts', secondaryAccounts)
+		.route('/steam/family', steamFamily)
+		.route('/steam/access', steamSync)
+		.route('/steam', steam)
+		.route('/epic', epic)
+		.route('/', catalog)
+		.route('/admin', admin);
 }
+
+export type AppType = ReturnType<typeof createApi>;

@@ -16,22 +16,6 @@
 
 	type PresetId = 'low' | 'mid' | 'high';
 
-	const CPU_TIER_LABELS: Record<number, () => string> = {
-		1: m.specs_cpu_1,
-		2: m.specs_cpu_2,
-		3: m.specs_cpu_3,
-		4: m.specs_cpu_4,
-		5: m.specs_cpu_5
-	};
-
-	const GPU_TIER_LABELS: Record<number, () => string> = {
-		1: m.specs_gpu_1,
-		2: m.specs_gpu_2,
-		3: m.specs_gpu_3,
-		4: m.specs_gpu_4,
-		5: m.specs_gpu_5
-	};
-
 	const PRESETS: Array<{ id: PresetId; label: () => string; summary: () => string }> = [
 		{ id: 'low', label: m.specs_preset_low, summary: m.specs_preset_low_summary },
 		{ id: 'mid', label: m.specs_preset_mid, summary: m.specs_preset_mid_summary },
@@ -39,6 +23,21 @@
 	];
 
 	const TIERS = [1, 2, 3, 4, 5];
+
+	const TIER_FIELDS = [
+		{
+			key: 'cpuTier',
+			label: m.specs_cpu_tier,
+			icon: Cpu,
+			names: [m.specs_cpu_1, m.specs_cpu_2, m.specs_cpu_3, m.specs_cpu_4, m.specs_cpu_5]
+		},
+		{
+			key: 'gpuTier',
+			label: m.specs_gpu_tier,
+			icon: Gauge,
+			names: [m.specs_gpu_1, m.specs_gpu_2, m.specs_gpu_3, m.specs_gpu_4, m.specs_gpu_5]
+		}
+	] as const;
 
 	const NUMBER_FIELDS = [
 		{ key: 'ramGb', label: m.specs_ram_label, icon: MemoryStick, step: 2 },
@@ -113,14 +112,14 @@
 			</select>
 		</label>
 
-		{#each [{ key: 'cpuTier', label: m.specs_cpu_tier, icon: Cpu, names: CPU_TIER_LABELS }, { key: 'gpuTier', label: m.specs_gpu_tier, icon: Gauge, names: GPU_TIER_LABELS }] as const as field (field.key)}
+		{#each TIER_FIELDS as field (field.key)}
 			<div class="space-y-1.5">
 				<div class="flex items-center justify-between gap-2 text-xs">
 					<span class="flex items-center gap-1.5 font-medium text-foreground">
 						<field.icon class="h-3.5 w-3.5 text-muted-foreground" />
 						{field.label()}
 					</span>
-					<span class="truncate text-secondary">{field.names[specs[field.key]]()}</span>
+					<span class="truncate text-secondary">{field.names[specs[field.key] - 1]?.() ?? ''}</span>
 				</div>
 				<div class="grid grid-cols-5 gap-1.5">
 					{#each TIERS as tier (tier)}

@@ -3,15 +3,7 @@ import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { translateApiError } from '../src/lib/api-errors';
 
-type MessageEntry =
-	| string
-	| Array<{
-			declarations?: string[];
-			selectors?: string[];
-			match: Record<string, string>;
-	  }>;
-
-type MessageFile = Record<string, MessageEntry>;
+type MessageFile = Record<string, string>;
 
 const ROOT = resolve(import.meta.dirname, '..');
 const SETTINGS = JSON.parse(
@@ -33,27 +25,8 @@ function loadLocale(locale: string): MessageFile {
 	return entries;
 }
 
-function extractPatterns(entry: MessageEntry): string[] {
-	if (typeof entry === 'string') return [entry];
-	return entry.flatMap((variant) => Object.values(variant.match));
-}
-
-function extractPlaceholders(entry: MessageEntry): string[] {
-	const names = new Set<string>();
-	for (const pattern of extractPatterns(entry)) {
-		for (const match of pattern.matchAll(/\{([a-zA-Z0-9_]+)\}/g)) {
-			names.add(match[1]);
-		}
-	}
-	if (Array.isArray(entry)) {
-		for (const variant of entry) {
-			for (const decl of variant.declarations ?? []) {
-				const inputMatch = decl.match(/^input\s+([a-zA-Z0-9_]+)$/);
-				if (inputMatch) names.add(inputMatch[1]);
-			}
-		}
-	}
-	return [...names].toSorted();
+function extractPlaceholders(text: string): string[] {
+	return [...new Set([...text.matchAll(/\{([a-zA-Z0-9_]+)\}/g)].map((m) => m[1]))].toSorted();
 }
 
 describe('i18n message catalogs', () => {
@@ -74,15 +47,10 @@ describe('i18n message catalogs', () => {
 		for (const key of baseKeys) {
 			const basePlaceholders = extractPlaceholders(catalogs[SETTINGS.baseLocale][key]);
 			for (const locale of SETTINGS.locales) {
-				const entry = catalogs[locale][key];
-				const patterns = extractPatterns(entry);
-				expect(patterns.length, `${locale}.${key} must have at least one pattern`).toBeGreaterThan(
-					0
-				);
-				for (const pattern of patterns) {
-					expect(pattern.trim(), `${locale}.${key} must not be empty`).not.toBe('');
-				}
-				expect(extractPlaceholders(entry), `placeholder mismatch in ${locale}.${key}`).toEqual(
+				const text = catalogs[locale][key];
+				expect(typeof text, `${locale}.${key} must be a string`).toBe('string');
+				expect(text.trim(), `${locale}.${key} must not be empty`).not.toBe('');
+				expect(extractPlaceholders(text), `placeholder mismatch in ${locale}.${key}`).toEqual(
 					basePlaceholders
 				);
 			}

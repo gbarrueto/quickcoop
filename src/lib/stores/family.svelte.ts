@@ -1,18 +1,25 @@
-import { untrack } from 'svelte';
+import { browser } from '$app/environment';
 import {
-	apiClient,
+	api,
+	steamLibrary,
+	unwrap,
 	type SharedFamilyApp,
-	type SteamFamilyResponse,
-	type SteamProfile
+	type SteamFamilyResponse
 } from '$lib/api-client';
-import { toLibrarySnapshot } from '$lib/domain/matching';
+import { errorMessage } from '$lib/api-errors';
 import {
 	buildSteamFamily,
 	familyLendableGames,
 	steamFamilyFromApps,
 	type SteamFamily
 } from '$lib/domain/steam-family';
-import { queryClient, queryKeys } from '$lib/query-client';
+import {
+	mapQueryResults,
+	queryClient,
+	queryKeys,
+	reactiveQueries,
+	reactiveQuery
+} from '$lib/query-client.svelte';
 import * as m from '$lib/paraglide/messages.js';
 import { friendsStore } from '$lib/stores/friends.svelte';
 import { libraryStore } from '$lib/stores/library.svelte';
@@ -20,64 +27,100 @@ import { gameVisibilityStore } from '$lib/stores/game-visibility.svelte';
 import { sessionStore } from '$lib/stores/session.svelte';
 import type { GameCard } from '$lib/types';
 
-/** The Steam family id QuickCoop gives the player's own family. */
 const OWN_FAMILY_ID = 'self';
 
-/** A member's Steam library: the games, or null when Steam keeps it private. */
-type MemberLibrary = GameCard[] | null;
-
-/** A friend's family: its members and its shared library, both as the server sends them. */
 type FriendFamily = { memberSteamIds: string[]; apps: SharedFamilyApp[] };
 
-/** What to tell the player when QCoop Connector cannot read their family. */
-/**
- * The player's Steam family and the families of the friends in the party.
- */
+const ownFamilyKey = (userId: string, steamId: string) =>
+	['steam', 'family-own', userId, steamId] as const;
+
 class FamilyStore {
-	/** The player's own family as saved, or null when there is none. */
-	own = $state<SteamFamilyResponse | null>(null);
-	loadingOwn = $state(false);
-	saving = $state(false);
-	error = $state<string | null>(null);
+	private hasAccount = $derived(Boolean(sessionStore.user && sessionStore.steamId));
 
-	/** Steam libraries of family members, by SteamID64. */
-	memberLibraries = $state<Record<string, MemberLibrary>>({});
-	loadingMembers = $state<Record<string, boolean>>({});
-	/** Families of the friends in the party, by QuickCoop user id; null when they have none. */
-	friendFamilies = $state<Record<string, FriendFamily | null>>({});
+	#ownQuery = reactiveQuery<SteamFamilyResponse | null>(() => {
+		const userId = sessionStore.user?.id ?? null;
+		const steamId = sessionStore.steamId;
+		return {
+			queryKey: ownFamilyKey(userId ?? '', steamId ?? ''),
+			queryFn: async () => (await unwrap(api.steam.family.$get())).family,
+			enabled: browser && Boolean(userId && steamId)
+		};
+	});
 
-	/** Who the own family was last loaded for. */
-	private loadedFor: string | null = null;
-	/** Bumped to drop answers that a sign-out or a newer load replaced. */
-	private seq = 0;
+	own = $derived(this.hasAccount ? (this.#ownQuery.current.data ?? null) : null);
+	loadingOwn = $derived(this.hasAccount && this.#ownQuery.current.isLoading);
 
-	constructor() {
-		sessionStore.registerLogoutCleanup(() => this.reset());
-		gameVisibilityStore.onServerChange(() => void this.loadOwn(this.loadedFor));
-	}
-
-	reset(): void {
-		this.seq += 1;
-		this.own = null;
-		this.loadingOwn = false;
-		this.saving = false;
-		this.error = null;
-		this.memberLibraries = {};
-		this.loadingMembers = {};
-		this.friendFamilies = {};
-		this.loadedFor = null;
-	}
-
-	/** The account the family is built around; only signed-in players with Steam have one. */
-	private ownerKey = $derived(
-		sessionStore.user && sessionStore.steamId
-			? `${sessionStore.user.id}:${sessionStore.steamId}`
-			: null
+	private manualMemberIds = $derived(
+		this.own?.enabled && this.own.source === 'manual'
+			? this.own.members.map((member) => member.steamId)
+			: []
 	);
 
-	canUseFamily = $derived(this.ownerKey !== null);
+	#memberQueries = reactiveQueries(() =>
+		this.manualMemberIds.map((steamId) => ({
+			queryKey: queryKeys.steamLibrary(steamId),
+			queryFn: () => steamLibrary(steamId),
+			staleTime: 10 * 60_000,
+			enabled: browser
+		}))
+	);
 
-	/** The own family as the matching sees it, or null when it is off or not set up. */
+	private partyUserIds = $derived(this.hasAccount ? friendsStore.selectedOwnerIds : []);
+
+	#friendFamilyQueries = reactiveQueries<FriendFamily | null>(() =>
+		this.partyUserIds.map((userId) => ({
+			queryKey: ['steam', 'family', userId],
+			queryFn: async () => {
+				const res = await unwrap(
+					api.steam.family.of[':userId'].$get({ param: { userId: encodeURIComponent(userId) } })
+				);
+				return res.memberSteamIds
+					? { memberSteamIds: res.memberSteamIds, apps: res.apps ?? [] }
+					: null;
+			},
+			staleTime: 10 * 60_000,
+			enabled: browser
+		}))
+	);
+
+	saving = $state(false);
+	private mutationError = $state<string | null>(null);
+	/** When the load error the player dismissed happened; a later one shows again. */
+	private dismissedLoadErrorAt = $state(0);
+
+	get error(): string | null {
+		const load = this.#ownQuery.current;
+		return (
+			this.mutationError ??
+			(this.hasAccount && load.error && load.errorUpdatedAt > this.dismissedLoadErrorAt
+				? errorMessage(load.error, m.store_err_family_load())
+				: null)
+		);
+	}
+
+	/** Setting null also dismisses the current load error. */
+	set error(value: string | null) {
+		this.mutationError = value;
+		if (value === null) this.dismissedLoadErrorAt = this.#ownQuery.current.errorUpdatedAt;
+	}
+
+	private memberLibraries = $derived<Record<string, GameCard[] | null>>(
+		mapQueryResults(
+			this.manualMemberIds,
+			this.#memberQueries.current,
+			(steamId) => steamId,
+			(res) =>
+				res.data ? (res.data.isPrivate ? null : res.data.games) : res.isError ? null : undefined
+		)
+	);
+
+	constructor() {
+		sessionStore.registerLogoutCleanup(() => {
+			this.saving = false;
+			this.mutationError = null;
+		});
+	}
+
 	ownFamily = $derived.by<SteamFamily | null>(() => {
 		if (!this.own?.enabled) return null;
 		if (this.own.apps) {
@@ -96,26 +139,22 @@ class FamilyStore {
 		);
 	});
 
-	/** Families of the friends in the party who set one up, in party order. */
 	partyFamilies = $derived.by<SteamFamily[]>(() => {
+		const ids = this.partyUserIds;
+		const results = this.#friendFamilyQueries.current;
 		const families: SteamFamily[] = [];
-		const seen = new Set<string>();
-		for (const profile of friendsStore.selectedProfiles) {
-			for (const identity of profile.identities) {
-				const userId = identity.qcoopUserId;
-				const family = userId ? this.friendFamilies[userId] : null;
-				if (!userId || !family || seen.has(userId)) continue;
-				seen.add(userId);
+		ids.forEach((userId, i) => {
+			const family = results[i]?.data;
+			if (family) {
 				families.push(steamFamilyFromApps(`user:${userId}`, family.memberSteamIds, family.apps));
 			}
-		}
+		});
 		return families;
 	});
 
-	/** Games the player can borrow from their own family without owning them. */
 	lendableGames = $derived.by<GameCard[]>(() => {
 		if (!this.own?.enabled || !sessionStore.steamId) return [];
-		const ownLibrary = toLibrarySnapshot(libraryStore.allUserGames);
+		const ownLibrary = libraryStore.ownLibrarySnapshot;
 		if (this.own.games) {
 			return familyLendableGames([this.own.games], ownLibrary).filter((game) =>
 				gameVisibilityStore.isVisible(game)
@@ -130,10 +169,7 @@ class FamilyStore {
 		);
 	});
 
-	/**
-	 * Members of a family set up by hand whose Steam library is private, so they lend nothing.
-	 * A family read from Steam includes their games.
-	 */
+	/** Members of a manual family whose Steam library is private, so they lend nothing. */
 	privateMembers = $derived(
 		this.own?.source === 'manual'
 			? this.own.members.filter(
@@ -143,127 +179,39 @@ class FamilyStore {
 			: []
 	);
 
-	loadingAnyMember = $derived(Object.values(this.loadingMembers).some(Boolean));
-
-	/**
-	 * Loads the own family when the signed-in account changes, and the families of the friends in
-	 * the party. Call it inside a page's `$effect`; it reads what should make it run again.
-	 */
-	followSession(): void {
-		const ownerKey = this.ownerKey;
-		const partyUserIds = friendsStore.selectedProfiles.flatMap((profile) =>
-			profile.identities.flatMap((identity) => (identity.qcoopUserId ? [identity.qcoopUserId] : []))
-		);
-		untrack(() => {
-			if (ownerKey !== this.loadedFor) void this.loadOwn(ownerKey);
-			if (ownerKey) for (const userId of partyUserIds) void this.loadFriendFamily(userId);
-		});
-	}
-
-	private async loadOwn(ownerKey: string | null): Promise<void> {
-		this.reset();
-		this.loadedFor = ownerKey;
-		if (!ownerKey) return;
-		const seq = this.seq;
-		this.loadingOwn = true;
-		try {
-			const { family } = await apiClient.steamFamily();
-			if (seq !== this.seq) return;
-			this.applyOwn(family);
-		} catch (err: unknown) {
-			if (seq === this.seq) this.error = messageOf(err, m.store_err_family_load());
-		} finally {
-			if (seq === this.seq) this.loadingOwn = false;
-		}
-	}
-
 	/** Shows `family` as the own family, as the server last sent it. */
 	applyOwn(family: SteamFamilyResponse | null): void {
-		this.own = family;
-		// A family read from Steam brings its shared library; one set up by hand reads it from members.
-		if (family?.enabled && family.source === 'manual') {
-			for (const member of family.members) void this.loadMemberLibrary(member.steamId);
-		}
-	}
-
-	private async loadFriendFamily(userId: string): Promise<void> {
-		if (userId in this.friendFamilies) return;
-		const seq = this.seq;
-		this.friendFamilies = { ...this.friendFamilies, [userId]: null };
-		try {
-			const res = await queryClient.fetchQuery({
-				queryKey: queryKeys.friendSteamFamily(userId),
-				queryFn: () => apiClient.friendSteamFamily(userId),
-				staleTime: 10 * 60_000
-			});
-			if (seq !== this.seq) return;
-			const family = res.memberSteamIds
-				? { memberSteamIds: res.memberSteamIds, apps: res.apps ?? [] }
-				: null;
-			this.friendFamilies = { ...this.friendFamilies, [userId]: family };
-		} catch {
-			// A friend's family is a bonus: without it their own games still count.
-		}
-	}
-
-	/** Loads one member's Steam library with store details, so their games can be shown and lent. */
-	private async loadMemberLibrary(steamId: string): Promise<void> {
-		if (steamId in this.memberLibraries || this.loadingMembers[steamId]) return;
-		const seq = this.seq;
-		this.loadingMembers = { ...this.loadingMembers, [steamId]: true };
-		try {
-			const res = await queryClient.fetchQuery({
-				queryKey: queryKeys.steamLibrary(steamId),
-				queryFn: () => apiClient.steamLibrary(steamId),
-				staleTime: 10 * 60_000
-			});
-			if (seq !== this.seq) return;
-			this.memberLibraries = {
-				...this.memberLibraries,
-				[steamId]: res.isPrivate ? null : res.games
-			};
-		} catch {
-			if (seq === this.seq) this.memberLibraries = { ...this.memberLibraries, [steamId]: null };
-		} finally {
-			if (seq === this.seq) {
-				const next = { ...this.loadingMembers };
-				delete next[steamId];
-				this.loadingMembers = next;
-			}
+		const userId = sessionStore.user?.id;
+		const steamId = sessionStore.steamId;
+		if (userId && steamId) {
+			queryClient.setQueryData(ownFamilyKey(userId, steamId), family);
 		}
 	}
 
 	/** Saves who is in the family. The player's own Steam account is always a member. */
 	async save(memberSteamIds: string[]): Promise<boolean> {
 		return this.mutate(async () => {
-			const { family } = await apiClient.saveSteamFamily(memberSteamIds);
+			const { family } = await unwrap(api.steam.family.$put({ json: { memberSteamIds } }));
 			this.applyOwn(family);
 		}, m.store_err_family_save());
 	}
 
 	async setEnabled(enabled: boolean): Promise<boolean> {
-		if (!this.own) return false;
 		const previous = this.own;
-		this.own = { ...previous, enabled };
+		if (!previous) return false;
+		this.applyOwn({ ...previous, enabled });
 		const ok = await this.mutate(async () => {
-			await apiClient.setSteamFamilyEnabled(enabled);
-			if (enabled) this.applyOwn(this.own);
+			await unwrap(api.steam.family.$patch({ json: { enabled } }));
 		}, m.store_err_family_change());
-		if (!ok) this.own = previous;
+		if (!ok) this.applyOwn(previous);
 		return ok;
 	}
 
 	async remove(): Promise<boolean> {
 		return this.mutate(async () => {
-			await apiClient.deleteSteamFamily();
-			this.own = null;
+			await unwrap(api.steam.family.$delete());
+			this.applyOwn(null);
 		}, m.store_err_family_remove());
-	}
-
-	/** Finds a Steam account from a SteamID64, profile link or custom URL name. */
-	async findAccount(query: string): Promise<SteamProfile | null> {
-		const { profile } = await apiClient.resolveSteamAccount(query);
-		return profile;
 	}
 
 	private async mutate(run: () => Promise<void>, fallback: string): Promise<boolean> {
@@ -273,16 +221,12 @@ class FamilyStore {
 			await run();
 			return true;
 		} catch (err: unknown) {
-			this.error = messageOf(err, fallback);
+			this.mutationError = errorMessage(err, fallback);
 			return false;
 		} finally {
 			this.saving = false;
 		}
 	}
-}
-
-function messageOf(err: unknown, fallback: string): string {
-	return err instanceof Error && err.message ? err.message : fallback;
 }
 
 export const familyStore = new FamilyStore();

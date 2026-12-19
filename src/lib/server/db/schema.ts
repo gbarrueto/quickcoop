@@ -7,9 +7,6 @@ import {
 	index
 } from 'drizzle-orm/sqlite-core';
 
-// ---------------------------------------------------------------------------
-// Better Auth core tables
-// ---------------------------------------------------------------------------
 export const user = sqliteTable('user', {
 	id: text('id').primaryKey(),
 	name: text('name').notNull(),
@@ -17,13 +14,17 @@ export const user = sqliteTable('user', {
 	emailVerified: integer('email_verified', { mode: 'boolean' }).notNull().default(false),
 	image: text('image'),
 	playerSpecsJson: text('player_specs_json'),
-	/** Games with sexual content count in this player's libraries, for them and their friends. */
 	showAdultGames: integer('show_adult_games', { mode: 'boolean' }).notNull().default(false),
 	/** Currency code (`SteamCurrency`) this player sees Steam prices in, or null when not chosen. */
 	preferredCurrency: text('preferred_currency'),
 	createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
 	updatedAt: integer('updated_at', { mode: 'timestamp_ms' }).notNull()
 });
+
+const userFk = (col = 'user_id') =>
+	text(col)
+		.notNull()
+		.references(() => user.id, { onDelete: 'cascade' });
 
 export const session = sqliteTable('session', {
 	id: text('id').primaryKey(),
@@ -33,18 +34,14 @@ export const session = sqliteTable('session', {
 	updatedAt: integer('updated_at', { mode: 'timestamp_ms' }).notNull(),
 	ipAddress: text('ip_address'),
 	userAgent: text('user_agent'),
-	userId: text('user_id')
-		.notNull()
-		.references(() => user.id, { onDelete: 'cascade' })
+	userId: userFk()
 });
 
 export const account = sqliteTable('account', {
 	id: text('id').primaryKey(),
 	accountId: text('account_id').notNull(),
 	providerId: text('provider_id').notNull(),
-	userId: text('user_id')
-		.notNull()
-		.references(() => user.id, { onDelete: 'cascade' }),
+	userId: userFk(),
 	accessToken: text('access_token'),
 	refreshToken: text('refresh_token'),
 	idToken: text('id_token'),
@@ -65,16 +62,11 @@ export const verification = sqliteTable('verification', {
 	updatedAt: integer('updated_at', { mode: 'timestamp_ms' })
 });
 
-// ---------------------------------------------------------------------------
-// QuickCoop domain tables
-// ---------------------------------------------------------------------------
 export const externalAccounts = sqliteTable(
 	'external_accounts',
 	{
 		id: text('id').primaryKey(),
-		userId: text('user_id')
-			.notNull()
-			.references(() => user.id, { onDelete: 'cascade' }),
+		userId: userFk(),
 		provider: text('provider').notNull(), // 'steam' | 'epic'
 		providerAccountId: text('provider_account_id').notNull(),
 		displayName: text('display_name'),
@@ -136,9 +128,7 @@ export const gameListings = sqliteTable(
 export const userGames = sqliteTable(
 	'user_games',
 	{
-		userId: text('user_id')
-			.notNull()
-			.references(() => user.id, { onDelete: 'cascade' }),
+		userId: userFk(),
 		listingId: text('listing_id')
 			.notNull()
 			.references(() => gameListings.id, { onDelete: 'cascade' }),
@@ -154,10 +144,7 @@ export const userGames = sqliteTable(
  */
 export const steamFamilyGroups = sqliteTable('steam_family_groups', {
 	id: text('id').primaryKey(),
-	ownerUserId: text('owner_user_id')
-		.notNull()
-		.unique()
-		.references(() => user.id, { onDelete: 'cascade' }),
+	ownerUserId: userFk('owner_user_id').unique(),
 	source: text('source').notNull(), // 'manual' | 'steam_sync'
 	/** Off keeps the members but leaves the family library out of matching. */
 	enabled: integer('enabled', { mode: 'boolean' }).notNull().default(true),
@@ -208,9 +195,7 @@ export const secondaryAccounts = sqliteTable(
 	'secondary_accounts',
 	{
 		id: text('id').primaryKey(),
-		userId: text('user_id')
-			.notNull()
-			.references(() => user.id, { onDelete: 'cascade' }),
+		userId: userFk(),
 		provider: text('provider').notNull(), // 'steam' | 'epic'
 		providerAccountId: text('provider_account_id').notNull(),
 		displayName: text('display_name'),
@@ -243,9 +228,7 @@ export const secondaryAccountGames = sqliteTable(
  * their next read. `steamId` is their linked main account at the time of the read.
  */
 export const steamAccess = sqliteTable('steam_access', {
-	userId: text('user_id')
-		.primaryKey()
-		.references(() => user.id, { onDelete: 'cascade' }),
+	userId: userFk().primaryKey(),
 	steamId: text('steam_id').notNull().unique(),
 	/** When the friend list was read; null when that read did not include it. */
 	friendsReadAt: integer('friends_read_at'),
@@ -282,9 +265,7 @@ export const steamAccessFriends = sqliteTable(
 export const hiddenGames = sqliteTable(
 	'hidden_games',
 	{
-		userId: text('user_id')
-			.notNull()
-			.references(() => user.id, { onDelete: 'cascade' }),
+		userId: userFk(),
 		matchKey: text('match_key').notNull(),
 		/** The name shown in the list of hidden games. */
 		name: text('name').notNull(),

@@ -1,41 +1,34 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
 
-	/** How long a notice that closes by itself stays, unless the pointer or focus is on it. */
-	const TIMED_NOTICE_MS = 5000;
-
 	let {
 		onexpire,
-		duration = TIMED_NOTICE_MS,
+		timed = true,
+		role = 'status',
 		class: className = '',
 		children
 	}: {
 		/** Called when the countdown ends; the caller removes the notice. */
-		onexpire: () => void;
-		duration?: number;
+		onexpire?: () => void;
+		timed?: boolean;
+		role?: 'status' | 'alert';
 		class?: string;
 		children: Snippet;
 	} = $props();
-
-	let hovered = $state(false);
-	let focused = $state(false);
 </script>
 
 <div
-	role="status"
-	aria-live="polite"
-	class="relative overflow-hidden {className}"
-	onpointerenter={() => (hovered = true)}
-	onpointerleave={() => (hovered = false)}
-	onfocusin={() => (focused = true)}
-	onfocusout={() => (focused = false)}
+	{role}
+	aria-live={role === 'status' ? 'polite' : undefined}
+	class="group relative overflow-hidden {className}"
 >
 	{@render children()}
-	<span
-		aria-hidden="true"
-		class="timed-notice-bar"
-		style:animation-duration="{duration}ms"
-		style:animation-play-state={hovered || focused ? 'paused' : 'running'}
-		onanimationend={onexpire}
-	></span>
+	{#if timed}
+		<span
+			aria-hidden="true"
+			class="timed-notice-bar group-hover:[animation-play-state:paused] group-focus-within:[animation-play-state:paused]"
+			style:animation-duration="5000ms"
+			onanimationend={onexpire}
+		></span>
+	{/if}
 </div>

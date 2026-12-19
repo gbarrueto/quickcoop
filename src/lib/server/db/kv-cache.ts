@@ -2,34 +2,37 @@ import { eq, inArray, sql } from 'drizzle-orm';
 import type { ServerDeps } from '../deps';
 import { kvCache } from './schema';
 
-// In-process layer in front of `kv_cache`, to avoid repeated round trips for hot entries.
 const L1_MAX_TTL_MS = 5 * 60 * 1000;
 const L1_MAX_ENTRIES = 500;
 
-export type CacheOptions = {
+type CacheOptions = {
 	skipL1?: boolean;
 };
 
-export type CachedFetchOptions<T> = CacheOptions & {
+type CachedFetchOptions<T> = CacheOptions & {
 	/** TTL in seconds, or a function deriving TTL from the fetched value (<= 0 skips caching). */
 	ttlSeconds: number | ((value: T) => number);
-	/** Validates whether a cached entry is usable (defaults to non-null). */
-	isValidCached?: (value: T) => boolean;
-	/** Whether to persist a fetched value in cache (defaults to non-null/non-undefined). */
-	shouldCache?: (value: T) => boolean;
+	/** Whether a cached or fetched value is usable and should be stored (defaults to non-nullish). */
+	isValid?: (value: T) => boolean;
 	/** If true, cache read/write errors fall through instead of rejecting. */
 	ignoreCacheErrors?: boolean;
+	/** If true, read and write only the in-process memory cache, never `kv_cache`. */
+	memoryOnly?: boolean;
 };
+
+function getL1<T>(deps: ServerDeps, key: string): T | null {
+	const mem = deps.memoryCache.get(key);
+	if (!mem) return null;
+	if (Date.now() <= mem.expiresAt) return mem.value as T;
+	deps.memoryCache.delete(key);
+	return null;
+}
 
 function setL1(deps: ServerDeps, key: string, value: unknown, expiresAt: number): void {
 	const memoryCache = deps.memoryCache;
-	if (memoryCache.has(key)) {
-		memoryCache.delete(key);
-	} else if (memoryCache.size >= L1_MAX_ENTRIES) {
+	if (!memoryCache.delete(key) && memoryCache.size >= L1_MAX_ENTRIES) {
 		const oldestKey = memoryCache.keys().next().value;
-		if (oldestKey !== undefined) {
-			memoryCache.delete(oldestKey);
-		}
+		if (oldestKey !== undefined) memoryCache.delete(oldestKey);
 	}
 	memoryCache.set(key, { value, expiresAt });
 }
@@ -39,15 +42,9 @@ export async function getCache<T>(
 	key: string,
 	opts?: CacheOptions
 ): Promise<T | null> {
-	const memoryCache = deps.memoryCache;
 	if (!opts?.skipL1) {
-		const mem = memoryCache.get(key);
-		if (mem) {
-			if (Date.now() <= mem.expiresAt) {
-				return mem.value as T;
-			}
-			memoryCache.delete(key);
-		}
+		const mem = getL1<T>(deps, key);
+		if (mem !== null) return mem;
 	}
 
 	await deps.ready();
@@ -78,23 +75,11 @@ export async function setCache<T>(
 	ttlSeconds: number,
 	opts?: CacheOptions
 ): Promise<void> {
-	await deps.ready();
-	const db = deps.db;
-	const now = Date.now();
-	const expiresAt = now + ttlSeconds * 1000;
-
-	await db
-		.insert(kvCache)
-		.values({ key, valueJson: JSON.stringify(value), expiresAt, updatedAt: now })
-		.onConflictDoUpdate({
-			target: kvCache.key,
-			set: { valueJson: JSON.stringify(value), expiresAt, updatedAt: now }
-		});
-
+	await setCacheMany(deps, [[key, value]], ttlSeconds);
 	if (opts?.skipL1 || ttlSeconds <= 0) {
 		deps.memoryCache.delete(key);
 	} else {
-		setL1(deps, key, value, Math.min(expiresAt, now + L1_MAX_TTL_MS));
+		setL1(deps, key, value, Date.now() + Math.min(ttlSeconds * 1000, L1_MAX_TTL_MS));
 	}
 }
 
@@ -149,8 +134,7 @@ export async function setCacheMany<T>(
 export async function deleteCache(deps: ServerDeps, key: string): Promise<void> {
 	deps.memoryCache.delete(key);
 	await deps.ready();
-	const db = deps.db;
-	await db.delete(kvCache).where(eq(kvCache.key, key));
+	await deps.db.delete(kvCache).where(eq(kvCache.key, key));
 }
 
 export async function getOrFetchCached<T>(
@@ -159,11 +143,10 @@ export async function getOrFetchCached<T>(
 	fetcher: () => Promise<T>,
 	options: CachedFetchOptions<T>
 ): Promise<{ value: T; cached: boolean }> {
-	const isValid = options.isValidCached ?? ((value: T) => value !== null && value !== undefined);
-	const shouldCache = options.shouldCache ?? ((value: T) => value !== null && value !== undefined);
+	const isValid = options.isValid ?? ((value: T) => value !== null && value !== undefined);
 
 	try {
-		const cached = await getCache<T>(deps, key, options);
+		const cached = options.memoryOnly ? getL1<T>(deps, key) : await getCache<T>(deps, key, options);
 		if (cached !== null && isValid(cached)) {
 			return { value: cached, cached: true };
 		}
@@ -173,18 +156,20 @@ export async function getOrFetchCached<T>(
 
 	const inFlightFetches = deps.inFlightFetches;
 	const existing = inFlightFetches.get(key) as Promise<{ value: T; cached: boolean }> | undefined;
-	if (existing) {
-		return existing;
-	}
+	if (existing) return existing;
 
 	const run = (async (): Promise<{ value: T; cached: boolean }> => {
 		const value = await fetcher();
-		if (shouldCache(value)) {
+		if (isValid(value)) {
 			const ttl =
 				typeof options.ttlSeconds === 'function' ? options.ttlSeconds(value) : options.ttlSeconds;
 			if (ttl > 0) {
 				try {
-					await setCache(deps, key, value, ttl, options);
+					if (options.memoryOnly) {
+						setL1(deps, key, value, Date.now() + Math.min(ttl * 1000, L1_MAX_TTL_MS));
+					} else {
+						await setCache(deps, key, value, ttl, options);
+					}
 				} catch (err) {
 					if (!options.ignoreCacheErrors) throw err;
 				}

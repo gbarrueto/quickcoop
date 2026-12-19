@@ -1,47 +1,82 @@
 <script lang="ts">
-	import { CircleCheckBig } from '@lucide/svelte';
+	import { ChevronDown, CircleCheckBig } from '@lucide/svelte';
 	import HelpLink from '$lib/components/help/HelpLink.svelte';
 	import Modal from '$lib/components/Modal.svelte';
+	import { formatShortDate } from '$lib/format';
 	import * as m from '$lib/paraglide/messages.js';
-	import { getLocale } from '$lib/paraglide/runtime.js';
+	import { CONNECTOR_STORE_URL, detectConnector, type ConnectorInfo } from '$lib/qcoop-connector';
 	import { sessionStore } from '$lib/stores/session.svelte';
-	import { steamAccessStore } from '$lib/stores/steam-access.svelte';
-	import SteamAccessForm from './SteamAccessForm.svelte';
+	import {
+		readSteamAccess,
+		removeSteamAccess,
+		steamAccess,
+		type SteamAccessReadResult
+	} from '$lib/stores/steam-access.svelte';
 
-	let {
-		open = $bindable(false),
-		onSignIn
-	}: {
-		open: boolean;
-		/** Offered while Steam is not linked: connect it by signing in through Steam instead. */
-		onSignIn?: () => void;
-	} = $props();
+	let { open = $bindable(false) }: { open: boolean } = $props();
 
-	/** Whether Steam was linked when the dialog opened, so the read that links it says so. */
+	type CredentialKind = 'session' | 'apiKey';
+	const CREDENTIAL_FORMS: Record<
+		CredentialKind,
+		{
+			headingId: string;
+			heading: () => string;
+			ariaLabel: () => string;
+			placeholder: () => string;
+			toggleLabel: () => string;
+		}
+	> = {
+		session: {
+			headingId: 'steam-access-session',
+			heading: m.access_session_heading,
+			ariaLabel: m.access_session_input_aria,
+			placeholder: m.access_session_input_placeholder,
+			toggleLabel: m.access_use_session_btn
+		},
+		apiKey: {
+			headingId: 'steam-access-api-key',
+			heading: m.access_apikey_heading,
+			ariaLabel: m.access_apikey_input_aria,
+			placeholder: m.access_apikey_input_placeholder,
+			toggleLabel: m.access_use_apikey_btn
+		}
+	};
+
 	let linkedBefore = $state(false);
-	/** After a read in this dialog, the dialog shows what Steam returned. */
 	let done = $state(false);
-
-	$effect(() => steamAccessStore.followSession());
+	let reading = $state(false);
+	let actionError = $state<string | null>(null);
+	let dismissedLoadErrorAt = $state(0);
+	let lastRead = $state<Extract<SteamAccessReadResult, { ok: true }> | null>(null);
+	let connector = $state<ConnectorInfo | null | undefined>(undefined);
+	let connectorReads = $derived(Boolean(connector?.features.includes('steam-access')));
+	let shown = $state<'none' | 'session' | 'apiKey'>('none');
+	let credential = $state('');
 
 	$effect(() => {
 		if (!open) return;
 		linkedBefore = sessionStore.steamId !== null;
 		done = false;
-		steamAccessStore.error = null;
+		shown = 'none';
+		credential = '';
+		actionError = null;
+		dismissedLoadErrorAt = steamAccess.loadError?.updatedAt ?? 0;
+	});
+
+	function findConnector() {
+		if (!connectorReads) void detectConnector().then((c) => (connector = c));
+	}
+
+	$effect(() => {
+		if (!open) return;
+		void detectConnector().then((c) => (connector = c));
+		window.addEventListener('focus', findConnector);
+		return () => window.removeEventListener('focus', findConnector);
 	});
 
 	let linked = $derived(sessionStore.steamId !== null);
-	let access = $derived(steamAccessStore.access);
-	let readOn = $derived(
-		access
-			? new Date(access.syncedAt).toLocaleDateString(getLocale(), {
-					day: 'numeric',
-					month: 'short',
-					year: 'numeric'
-				})
-			: null
-	);
+	let access = $derived(steamAccess.access);
+	let readOn = $derived(access ? formatShortDate(access.syncedAt) : null);
 	let counts = $derived.by(() => {
 		if (!access) return '';
 		const games =
@@ -56,25 +91,123 @@
 		return m.access_counts_with_friends({ games, friends });
 	});
 	let familyNote = $derived(
-		steamAccessStore.lastFamilyRead === 'found'
+		lastRead?.familyRead === 'found'
 			? m.access_family_updated()
-			: steamAccessStore.lastFamilyRead === 'none'
+			: lastRead?.familyRead === 'none'
 				? m.access_family_none()
 				: null
 	);
+	let friendsRead = $derived(lastRead?.friendsRead ?? null);
+	let inBrowser = $derived(sessionStore.user === null);
+	let error = $derived(
+		actionError ??
+			(steamAccess.loadError && steamAccess.loadError.updatedAt > dismissedLoadErrorAt
+				? steamAccess.loadError.message
+				: null)
+	);
 
-	let friendsRead = $derived(steamAccessStore.lastFriendsRead);
-	let inBrowser = $derived(steamAccessStore.inBrowser);
+	function showForm(kind: 'session' | 'apiKey') {
+		shown = kind;
+		credential = '';
+	}
 
-	async function remove() {
-		await steamAccessStore.remove();
+	async function runRead(input: Parameters<typeof readSteamAccess>[0]) {
+		reading = true;
+		actionError = null;
+		dismissedLoadErrorAt = steamAccess.loadError?.updatedAt ?? 0;
+		const res = await readSteamAccess(input);
+		reading = false;
+		if (!res.ok) {
+			actionError = res.error;
+			return;
+		}
+		lastRead = res;
+		done = true;
+	}
+
+	async function readWithConnector() {
+		await runRead('connector');
+	}
+
+	async function readCredential(event: SubmitEvent, kind: 'session' | 'apiKey') {
+		event.preventDefault();
+		const value = credential.trim();
+		if (!value) return;
+		await runRead(kind === 'session' ? { sessionKey: value } : { apiKey: value });
+		credential = '';
+	}
+
+	async function removeAccess() {
+		reading = true;
+		actionError = null;
+		dismissedLoadErrorAt = steamAccess.loadError?.updatedAt ?? 0;
+		const res = await removeSteamAccess();
+		reading = false;
+		if (!res.ok) {
+			actionError = res.error;
+			return;
+		}
+		lastRead = null;
 	}
 
 	function signInInstead() {
-		open = false;
-		onSignIn?.();
+		sessionStore.activeDialog = 'steam';
 	}
 </script>
+
+{#snippet sessionBody()}
+	<p class="text-sm text-muted-foreground">
+		{m.access_session_desc_prefix()}
+		<strong class="hl-caution">{m.access_session_desc_hl1()}</strong>{m.access_session_desc_mid()}
+		<strong class="hl-safe">{m.access_connector_desc_hl2()}</strong>.
+	</p>
+	<ol class="flex list-decimal flex-col gap-2 pl-5 text-sm text-muted-foreground">
+		<li>
+			{m.access_session_step1_prefix()}
+			<a
+				href="https://store.steampowered.com"
+				target="_blank"
+				rel="noopener noreferrer"
+				class="text-link">{m.access_session_step1_link()}</a
+			>
+			{m.access_session_step1_suffix()}
+		</li>
+		<li>
+			{m.access_session_step2_lead({ key: 'F12' })}
+			<strong class="hl">Application, Cookies, store.steampowered.com</strong>.
+			<HelpLink topic="session-key" />
+		</li>
+		<li>
+			{m.access_session_step3_prefix()} <strong class="hl">steamLoginSecure</strong>.
+		</li>
+	</ol>
+{/snippet}
+
+{#snippet apiKeyBody()}
+	<p class="text-sm text-muted-foreground">
+		{m.access_apikey_desc_prefix()}
+		<strong class="hl">{m.access_apikey_desc_hl1()}</strong>{m.access_apikey_desc_mid1()}
+		<strong class="hl-caution">{m.access_apikey_desc_hl2()}</strong>{m.access_apikey_desc_mid2()}
+		<strong class="hl-safe">{m.access_apikey_desc_hl3()}</strong>.
+	</p>
+	<ol class="flex list-decimal flex-col gap-2 pl-5 text-sm text-muted-foreground">
+		<li>
+			{m.access_session_step1_prefix()}
+			<a
+				href="https://steamcommunity.com/dev/apikey"
+				target="_blank"
+				rel="noopener noreferrer"
+				class="text-link">{m.access_apikey_step1_link()}</a
+			>{m.access_apikey_step1_suffix()}
+			<HelpLink topic="web-api-key" />
+		</li>
+		<li>
+			{m.access_apikey_step2_prefix()}
+			<strong class="hl">quickcoop.me</strong>{m.access_apikey_step2_suffix()}
+		</li>
+		<li>{m.access_apikey_step3_text({ key: 'Key' })}</li>
+	</ol>
+{/snippet}
 
 <Modal bind:open maxWidthClass="max-w-md">
 	{#if done && access}
@@ -98,8 +231,8 @@
 					{/if}
 				{:else}
 					<p class="text-sm text-muted-foreground">
-						{#if !linkedBefore && steamAccessStore.profile}
-							{m.access_done_linked_profile({ name: steamAccessStore.profile.name })}
+						{#if !linkedBefore && steamAccess.profile}
+							{m.access_done_linked_profile({ name: steamAccess.profile.name })}
 						{/if}
 						{m.access_done_browser_prefix()} <strong class="hl">{counts}</strong>{m.access_done_account_mid()}
 						<strong class="hl-safe">{m.access_done_private_hl()}</strong>{m.access_done_account_suffix()}
@@ -125,18 +258,15 @@
 				<h2 class="text-lg font-semibold">
 					{linked ? m.account_steam_access() : m.steam_connect_title()}
 				</h2>
-				{#if inBrowser}
-					<p class="text-sm text-muted-foreground">
+				<p class="text-sm text-muted-foreground">
+					{#if inBrowser}
 						{m.access_desc_browser_prefix()}
 						<strong class="hl-safe">{m.access_done_browser_hl()}</strong>{m.access_desc_browser_mid()}
-						<strong class="hl">{m.access_done_private_hl()}</strong>{m.access_done_account_suffix()}
-					</p>
-				{:else}
-					<p class="text-sm text-muted-foreground">
+					{:else}
 						{m.access_desc_account_prefix()}
-						<strong class="hl">{m.access_done_private_hl()}</strong>{m.access_done_account_suffix()}
-					</p>
-				{/if}
+					{/if}
+					<strong class="hl">{m.access_done_private_hl()}</strong>{m.access_done_account_suffix()}
+				</p>
 				{#if access && readOn}
 					<p class="text-sm text-muted-foreground">
 						{m.access_last_read({ date: readOn, counts })}
@@ -144,9 +274,105 @@
 				{/if}
 			</div>
 
-			<SteamAccessForm onRead={() => (done = true)} withApiKey={linked} />
+			<div class="flex flex-col gap-6">
+				<section class="flex flex-col gap-3" aria-labelledby="steam-access-connector">
+					<h3 id="steam-access-connector" class="text-[15px] font-semibold">
+						{m.access_connector_heading()}
+					</h3>
+					{#if connector === undefined}
+						<p class="text-sm text-muted-foreground">{m.access_connector_searching()}</p>
+					{:else if connectorReads}
+						<p class="text-sm text-muted-foreground">
+							{m.access_connector_desc_prefix()}
+							<strong class="hl">{m.access_connector_desc_hl1()}</strong>{m.access_connector_desc_mid()}
+							<strong class="hl-safe">{m.access_connector_desc_hl2()}</strong>.
+						</p>
+						<button
+							type="button"
+							onclick={readWithConnector}
+							disabled={reading}
+							class="pill-btn is-accent self-center"
+						>
+							{reading ? m.access_reading_steam() : m.access_read_with_connector()}
+						</button>
+					{:else}
+						<p class="text-sm text-muted-foreground">
+							{#if connector}
+								{m.access_connector_outdated_prefix()}
+								<strong class="hl">{m.access_connector_outdated_hl()}</strong>
+								{m.access_connector_outdated_suffix()}
+							{:else}
+								{m.access_connector_install_prefix()}
+								<strong class="hl">QCoop Connector</strong>
+								{m.access_connector_install_suffix()}
+							{/if}
+							<HelpLink topic="qcoop-connector" />
+						</p>
+						<a
+							href={CONNECTOR_STORE_URL}
+							target="_blank"
+							rel="noopener noreferrer"
+							class="pill-btn self-center"
+						>
+							{connector ? m.access_connector_update_btn() : m.access_connector_install_btn()}
+						</a>
+					{/if}
+				</section>
 
-			{#if !linked && onSignIn}
+				{#if shown !== 'none'}
+					{@const form = CREDENTIAL_FORMS[shown]}
+					<form
+						onsubmit={(e) => void readCredential(e, shown as CredentialKind)}
+						class="flex flex-col gap-4"
+						aria-labelledby={form.headingId}
+					>
+						<h3 id={form.headingId} class="text-[15px] font-semibold">{form.heading()}</h3>
+						{#if shown === 'session'}
+							{@render sessionBody()}
+						{:else}
+							{@render apiKeyBody()}
+						{/if}
+						<div class="flex flex-col gap-3 sm:flex-row">
+							<input
+								type="password"
+								bind:value={credential}
+								autocomplete="off"
+								spellcheck="false"
+								aria-label={form.ariaLabel()}
+								placeholder={form.placeholder()}
+								class="h-11 min-w-0 flex-1 rounded-full bg-background/70 px-4 text-sm text-foreground shadow-inset-well placeholder:text-muted-foreground focus:ring-2 focus:ring-ring/50 focus:outline-none"
+							/>
+							<button
+								type="submit"
+								disabled={!credential.trim() || reading}
+								class="pill-btn h-11 shrink-0"
+							>
+								{reading ? m.access_reading() : m.access_read_account()}
+							</button>
+						</div>
+					</form>
+				{/if}
+
+				{#each ['session', 'apiKey'] as const as kind (kind)}
+					{#if shown !== kind && (kind === 'session' || linked)}
+						<button
+							type="button"
+							onclick={() => showForm(kind)}
+							aria-expanded="false"
+							class="pill-btn is-sm is-ghost gap-1.5 self-start"
+						>
+							<ChevronDown class="h-3.5 w-3.5" />
+							{CREDENTIAL_FORMS[kind].toggleLabel()}
+						</button>
+					{/if}
+				{/each}
+
+				{#if error}
+					<p role="alert" class="px-1 text-[13px] text-red-300">{error}</p>
+				{/if}
+			</div>
+
+			{#if !linked}
 				<div class="flex flex-col gap-2 border-t border-border/60 pt-5">
 					<p class="text-sm text-muted-foreground">
 						{m.access_or_signin_desc()}
@@ -161,8 +387,8 @@
 			{#if access}
 				<button
 					type="button"
-					onclick={remove}
-					disabled={steamAccessStore.reading}
+					onclick={() => void removeAccess()}
+					disabled={reading}
 					class="pill-btn is-danger is-ghost self-start"
 				>
 					{m.access_forget_btn()}

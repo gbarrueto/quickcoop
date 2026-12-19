@@ -1,21 +1,28 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
-	import { Gamepad2 } from '@lucide/svelte';
-	import LanguageSelect from '$lib/components/LanguageSelect.svelte';
-	import AuthDialog from '$lib/components/landing/AuthDialog.svelte';
+	import { Gamepad2, Globe } from '@lucide/svelte';
 	import { getInitials } from '$lib/domain/friends';
 	import * as m from '$lib/paraglide/messages.js';
+	import { getLocale, isLocale, locales, setLocale, type Locale } from '$lib/paraglide/runtime.js';
 	import { sessionStore } from '$lib/stores/session.svelte';
+
+	const LOCALE_LABELS: Record<Locale, string> = {
+		es: 'Español',
+		en: 'English',
+		pt: 'Português',
+		ja: '日本語'
+	};
 
 	let { actions }: { actions?: Snippet } = $props();
 
-	let authOpen = $state(false);
+	const currentLocale = getLocale();
 
-	$effect(() => {
-		if (!sessionStore.signInRequested || !sessionStore.hydrated) return;
-		sessionStore.signInRequested = false;
-		if (!sessionStore.user) authOpen = true;
-	});
+	function handleLocaleChange(event: Event) {
+		const next = (event.currentTarget as HTMLSelectElement).value;
+		if (isLocale(next) && next !== currentLocale) {
+			void setLocale(next);
+		}
+	}
 </script>
 
 <header class="relative z-10 flex items-center justify-between gap-4">
@@ -28,7 +35,21 @@
 
 	<nav aria-label={m.nav_primary()} class="flex items-center gap-1 sm:gap-2">
 		{@render actions?.()}
-		<LanguageSelect />
+		<label class="nav-link relative gap-1.5">
+			<Globe class="h-4 w-4 shrink-0 opacity-75" aria-hidden="true" />
+			<select
+				aria-label={m.lang_select_label()}
+				value={currentLocale}
+				onchange={handleLocaleChange}
+				class="cursor-pointer bg-transparent text-sm text-inherit focus:outline-none"
+			>
+				{#each locales as locale (locale)}
+					<option value={locale} class="bg-popover text-popover-foreground">
+						{LOCALE_LABELS[locale]}
+					</option>
+				{/each}
+			</select>
+		</label>
 		{#if sessionStore.user}
 			<a href="/account" class="nav-link">{m.nav_account()}</a>
 		{/if}
@@ -49,13 +70,11 @@
 		{:else}
 			<button
 				type="button"
-				onclick={() => (authOpen = true)}
-				class="ml-2 h-9 cursor-pointer rounded-full bg-foreground/10 px-4 text-sm font-medium whitespace-nowrap transition-colors hover:bg-foreground/15 active:bg-foreground/20"
+				onclick={() => (sessionStore.activeDialog = 'auth')}
+				class="pill-btn ml-2 h-9 font-medium"
 			>
 				{m.nav_sign_in()}
 			</button>
 		{/if}
 	</nav>
 </header>
-
-<AuthDialog bind:open={authOpen} />

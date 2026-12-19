@@ -1,23 +1,28 @@
 <script lang="ts">
+	import type { Snippet } from 'svelte';
 	import Switch from '$lib/components/Switch.svelte';
+	import SteamFamilyControl from '$lib/components/family/SteamFamilyControl.svelte';
 	import FriendList from '$lib/components/friends/FriendList.svelte';
-	import SteamFamilyDialog from '$lib/components/family/SteamFamilyDialog.svelte';
 	import * as m from '$lib/paraglide/messages.js';
 	import { STORES } from '$lib/platforms';
 	import { familyStore } from '$lib/stores/family.svelte';
 	import { sessionStore } from '$lib/stores/session.svelte';
 
-	let {
-		onConnectSteam,
-		onOpenEpic
-	}: {
-		onConnectSteam: () => void;
-		onOpenEpic: () => void;
-	} = $props();
-
-	let familyOpen = $state(false);
 	let privateCount = $derived(familyStore.privateMembers.length);
 </script>
+
+{#snippet storeRow(icon: string, label: string, control: Snippet, warning?: string)}
+	<div class="flex min-h-11 items-center justify-between gap-3 px-1">
+		<span class="flex items-center gap-3 text-sm font-medium">
+			<img src={icon} alt="" class="h-5.5 w-5.5 invert" />
+			{label}
+			{#if warning}
+				<span class="text-xs font-normal text-amber-200">{warning}</span>
+			{/if}
+		</span>
+		{@render control()}
+	</div>
+{/snippet}
 
 <aside class="flex min-h-0 flex-1 flex-col gap-8 rounded-3xl bg-surface-raised p-6 shadow-panel">
 	<section aria-labelledby="lobby-accounts" class="flex flex-col gap-2">
@@ -31,82 +36,62 @@
 			>
 		</div>
 
-		<div class="flex min-h-11 items-center justify-between gap-3 px-1">
-			<span class="flex items-center gap-3 text-sm font-medium">
-				<img src={STORES.steam.icon} alt="" class="h-5.5 w-5.5 invert" />
-				{#if sessionStore.steamId}
-					{m.source_family()}
-					{#if familyStore.own?.enabled && privateCount > 0}
-						<span class="text-xs font-normal text-amber-200">
-							{privateCount === 1
-								? m.lobby_private_library_one()
-								: m.lobby_private_library_many({ count: privateCount })}
-						</span>
-					{/if}
-				{:else}
-					{STORES.steam.name}
-				{/if}
-			</span>
+		{#snippet steamControl()}
 			{#if sessionStore.steamId && !sessionStore.user}
 				<button
 					type="button"
-					onclick={() => (sessionStore.signInRequested = true)}
+					onclick={() => (sessionStore.activeDialog = 'auth')}
 					class="pill-btn is-sm"
 				>
 					{m.nav_sign_in()}
 				</button>
-			{:else if sessionStore.steamId && !familyStore.own}
+			{:else if sessionStore.steamId}
+				<SteamFamilyControl size="sm" />
+			{:else}
 				<button
 					type="button"
-					onclick={() => (familyOpen = true)}
-					disabled={familyStore.loadingOwn}
+					onclick={() => (sessionStore.activeDialog = 'steam')}
 					class="pill-btn is-sm"
 				>
-					{m.lobby_set_up()}
-				</button>
-			{:else if sessionStore.steamId && familyStore.own}
-				<span class="flex items-center gap-2">
-					<button type="button" onclick={() => (familyOpen = true)} class="pill-btn is-sm is-ghost">
-						{m.common_edit()}
-					</button>
-					<Switch
-						checked={familyStore.own.enabled}
-						disabled={familyStore.saving}
-						label={m.lobby_include_family_aria()}
-						onchange={() => familyStore.own && void familyStore.setEnabled(!familyStore.own.enabled)}
-					/>
-				</span>
-			{:else}
-				<button type="button" onclick={onConnectSteam} class="pill-btn is-sm">
 					{m.common_connect()}
 				</button>
 			{/if}
-		</div>
+		{/snippet}
+		{@render storeRow(
+			STORES.steam.icon,
+			sessionStore.steamId ? m.source_family() : STORES.steam.name,
+			steamControl,
+			sessionStore.steamId && familyStore.own?.enabled && privateCount > 0
+				? privateCount === 1
+					? m.lobby_private_library_one()
+					: m.lobby_private_library_many({ count: privateCount })
+				: undefined
+		)}
 
-		<div class="flex min-h-11 items-center justify-between gap-3 px-1">
-			<span class="flex items-center gap-3 text-sm font-medium">
-				<img src={STORES.xbox.icon} alt="" class="h-5.5 w-5.5 invert" />
-				{STORES.xbox.shortName}
-			</span>
+		{#snippet xboxControl()}
 			<Switch
 				checked={sessionStore.hasGamePass}
 				label={m.lobby_have_gamepass_aria()}
 				onchange={() => sessionStore.toggleGamePass()}
 			/>
-		</div>
+		{/snippet}
+		{@render storeRow(STORES.xbox.icon, STORES.xbox.shortName, xboxControl)}
 
-		<div class="flex min-h-11 items-center justify-between gap-3 px-1">
-			<span class="flex items-center gap-3 text-sm font-medium">
-				<img src={STORES.epic.icon} alt="" class="h-5.5 w-5.5 invert" />
-				{STORES.epic.shortName}
-				{#if sessionStore.epicNeedsResync}
-					<span class="text-xs font-normal text-amber-200">{m.lobby_needs_update()}</span>
-				{/if}
-			</span>
-			<button type="button" onclick={onOpenEpic} class="pill-btn is-sm">
+		{#snippet epicControl()}
+			<button
+				type="button"
+				onclick={() => (sessionStore.activeDialog = 'epic')}
+				class="pill-btn is-sm"
+			>
 				{sessionStore.epicAccountId ? m.common_update() : m.common_connect()}
 			</button>
-		</div>
+		{/snippet}
+		{@render storeRow(
+			STORES.epic.icon,
+			STORES.epic.shortName,
+			epicControl,
+			sessionStore.epicNeedsResync ? m.lobby_needs_update() : undefined
+		)}
 	</section>
 
 	<section aria-labelledby="lobby-friends" class="flex min-h-0 flex-1 flex-col gap-3">
@@ -117,5 +102,3 @@
 		<FriendList />
 	</section>
 </aside>
-
-<SteamFamilyDialog bind:open={familyOpen} />

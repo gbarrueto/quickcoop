@@ -2,6 +2,10 @@
 
 These rules apply permanently to every coding agent working in this repository.
 
+## 0. Agent-to-Human communications
+
+When speaking directly to a human (and, ideally, when composing a text that a human might read along the way), use language that is `80% of the way to ASD-STE100`. Make sure this only applies to the text that is actually read by a human, not internal code, comments, or other artifacts. The goal is to make the text clear and unambiguous for a human reader, while still being concise and efficient. Do not apply this text towards customer-facing content, which has its own style guide.
+
 ## 1. Stack & Architecture
 
 - **Framework:** SvelteKit (Svelte 5 runes: `$state`, `$derived`, `$effect`, `$props`, `$bindable`) + Tailwind CSS v4.
@@ -9,6 +13,7 @@ These rules apply permanently to every coding agent working in this repository.
 - **API:** Unified Hono router in `src/lib/server/api/index.ts`, mounted via `src/routes/api/[...paths]/+server.ts`. Do not add parallel SvelteKit `+server.ts` endpoints unless strictly required.
 - **Database & Auth:** Turso (libSQL) + Drizzle ORM (`src/lib/server/db/`) + Better Auth (`src/lib/server/auth.ts`). Local dev defaults to `file:local.db`; production on Vercel requires `TURSO_DATABASE_URL` + `TURSO_AUTH_TOKEN`.
 - **Migrations:** every change to `schema.ts` ships with its migration from `pnpm db:generate` in the same commit (CI fails otherwise). Deployments migrate their own database during the Vercel build, while the previous version still serves: dropping or renaming a column or table goes in a release after the one that stopped using it. Never edit a migration that has been merged.
+- **QCoop Connector (`addon/`):** the app must work with the published extension version and the next one. A change that adds something to the extension is published (tag `addon-v<version>`) before the app depends on it; a change that removes something ships in the app to `main` first, and only then leaves the extension. Gate app features on the `features` the extension announces, never on its version. Raise `version` in `addon/manifest.json` with every change to a shipped file.
 - **Quality gates:** `pnpm lint` (Oxlint), `pnpm format:check` (Oxfmt), `pnpm check` (`svelte-check`), `pnpm test` (Vitest). Keep `0 errors, 0 warnings`.
 - **Dev server ownership:** Never start `pnpm dev` or background dev servers. Assume the user runs and controls the dev server in their own terminal; if it is not reachable, tell the user.
 - **Keep it compact:** Prefer modifying or extending existing modules over adding wrappers, indirection layers, or one-off hooks. Delete dead code instead of commenting it out.

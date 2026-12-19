@@ -1,25 +1,14 @@
 import type { Context } from 'hono';
-import { getCookie } from 'hono/cookie';
 import type { ServerDeps } from '../deps';
-import { getEpicAccountSnapshot } from '../db/epic-accounts';
-import { getLinkedAccountId } from '../db/external-accounts';
-import { listSecondaryAccounts } from '../db/secondary-accounts';
+import { getEpicAccountSnapshot, getLinkedAccountId, listSecondaryAccounts } from '../db/accounts';
 import { getSteamFamily } from '../db/steam-family';
 import { fetchSteamFriendIds } from '../providers/steam';
-import {
-	STEAM_PROOF_COOKIE,
-	findQcoopUsersByAccount,
-	verifySteamProof,
-	type ApiEnv
-} from './shared';
+import { findQcoopUsersByAccount, readSteamProof, type ApiEnv } from './shared';
 
-/**
- * The Steam accounts the caller has proven are theirs: the one signed in with Steam in this
- * browser and, when signed in to QuickCoop, the linked main account.
- */
+/** Steam accounts the caller proved are theirs (browser proof and linked main account). */
 export async function viewerSteamIds(c: Context<ApiEnv>): Promise<string[]> {
 	const ids = new Set<string>();
-	const proven = verifySteamProof(getCookie(c, STEAM_PROOF_COOKIE));
+	const proven = readSteamProof(c);
 	if (proven) ids.add(proven);
 	const userId = c.get('userId');
 	if (userId) {
@@ -29,10 +18,7 @@ export async function viewerSteamIds(c: Context<ApiEnv>): Promise<string[]> {
 	return [...ids];
 }
 
-/**
- * True when `steamId` is a Steam friend of one of `own`. Steam friendship goes both ways, so a
- * private list on one side is answered by the other side's list.
- */
+/** True when `steamId` is a Steam friend of any account in `own`. Checks both sides for private lists. */
 async function areSteamFriends(deps: ServerDeps, own: string[], steamId: string): Promise<boolean> {
 	const listOf = (id: string) => fetchSteamFriendIds(deps, id).catch(() => new Set<string>());
 	for (const id of own) {
@@ -42,7 +28,7 @@ async function areSteamFriends(deps: ServerDeps, own: string[], steamId: string)
 	return own.some((id) => theirs.has(id));
 }
 
-/** True when the two QuickCoop users are friends on Steam, or friends on Epic both ways. */
+/** True when the two QuickCoop users are Steam friends or mutual Epic friends. */
 export async function areQcoopFriends(
 	deps: ServerDeps,
 	userId: string,
@@ -65,11 +51,7 @@ export async function areQcoopFriends(
 	);
 }
 
-/**
- * True when the caller may see the games of `steamId`: it is one of their accounts (main,
- * additional or a member of their own Steam family), a Steam friend of their account, or the main
- * account of a QuickCoop user they are friends with.
- */
+/** True when the caller is allowed to view `steamId`'s library. */
 export async function canSeeSteamLibrary(c: Context<ApiEnv>, steamId: string): Promise<boolean> {
 	const deps = c.var.deps;
 	const viewer = await viewerSteamIds(c);
@@ -81,7 +63,7 @@ export async function canSeeSteamLibrary(c: Context<ApiEnv>, steamId: string): P
 			listSecondaryAccounts(deps, userId),
 			getSteamFamily(deps, userId)
 		]);
-		if (secondary.some((a) => a.provider === 'steam' && a.accountId === steamId)) return true;
+		if (secondary.some((a) => a.store === 'steam' && a.accountId === steamId)) return true;
 		if (family?.memberSteamIds.includes(steamId)) return true;
 	}
 

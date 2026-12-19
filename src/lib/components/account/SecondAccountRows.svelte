@@ -2,12 +2,12 @@
 	import HelpLink from '$lib/components/help/HelpLink.svelte';
 	import TimedNotice from '$lib/components/TimedNotice.svelte';
 	import type { SecondAccount } from '$lib/api-client';
+	import { formatShortDate } from '$lib/format';
 	import { MAX_SECONDARY_ACCOUNTS, STORES, type AccountStore } from '$lib/platforms';
 	import * as m from '$lib/paraglide/messages.js';
-	import { getLocale } from '$lib/paraglide/runtime.js';
 	import { secondAccountsStore } from '$lib/stores/second-accounts.svelte';
 	import DisconnectControl from './DisconnectControl.svelte';
-	import SecondAccountDialog from './SecondAccountDialog.svelte';
+	import StoreConnectDialog from '$lib/components/landing/StoreConnectDialog.svelte';
 
 	let { store }: { store: AccountStore } = $props();
 
@@ -17,8 +17,6 @@
 
 	let accounts = $derived(secondAccountsStore.of(store));
 	let full = $derived(accounts.length >= MAX_SECONDARY_ACCOUNTS);
-
-	const dateFormat = $derived(new Intl.DateTimeFormat(getLocale(), { dateStyle: 'medium' }));
 
 	function nameOf(account: SecondAccount): string {
 		return account.displayName ?? account.accountId;
@@ -35,7 +33,7 @@
 			: m.second_notice_added({ name: displayName });
 		if (secondAccountsStore.loadingLibraries[account.id])
 			return { name, rest: m.second_notice_reading(), caution: false, done: false };
-		if (secondAccountsStore.privateAccounts.includes(account)) {
+		if (secondAccountsStore.libraries[account.id] === null) {
 			return { name, rest: m.second_notice_private(), caution: true, done: false };
 		}
 		const count = secondAccountsStore.libraries[account.id]?.length ?? account.gamesCount ?? 0;
@@ -53,13 +51,13 @@
 	<div class="flex items-center justify-between gap-4 pl-10.5">
 		<span class="flex min-w-0 flex-col gap-0.5">
 			<span class="truncate text-sm">{nameOf(account)}</span>
-			{#if secondAccountsStore.privateAccounts.includes(account)}
+			{#if secondAccountsStore.libraries[account.id] === null}
 				<span class="text-[13px] text-amber-200">{m.lobby_private_library_one()}</span>
 			{:else if account.gamesCount !== null}
 				<span class="text-[13px] text-muted-foreground">
 					{m.second_games_updated({
 						count: account.gamesCount,
-						date: dateFormat.format(account.lastSyncedAt)
+						date: formatShortDate(account.lastSyncedAt)
 					})}
 				</span>
 			{:else}
@@ -102,26 +100,27 @@
 
 {#if secondAccountsStore.error && !dialogOpen}
 	<p class="pl-10.5 text-[13px] text-red-300">{secondAccountsStore.error}</p>
-{:else if addedNotice?.done}
+{:else if addedNotice}
 	{#key secondAccountsStore.lastAdded}
 		<TimedNotice
+			timed={addedNotice.done}
 			onexpire={() => (secondAccountsStore.lastAdded = null)}
-			class="ml-10.5 pb-1.5 text-[13px] text-muted-foreground"
+			class="ml-10.5 text-[13px] text-muted-foreground {addedNotice.done ? 'pb-1.5' : ''}"
 		>
 			<strong class="hl">{addedNotice.name}</strong>
-			{addedNotice.rest}
+			{#if addedNotice.caution}
+				<strong class="hl-caution">{addedNotice.rest}</strong>
+				<HelpLink topic="privacy" />
+			{:else}
+				{addedNotice.rest}
+			{/if}
 		</TimedNotice>
 	{/key}
-{:else if addedNotice}
-	<p class="pl-10.5 text-[13px] text-muted-foreground" role="status">
-		<strong class="hl">{addedNotice.name}</strong>
-		{#if addedNotice.caution}<strong class="hl-caution">{addedNotice.rest}</strong>
-			<HelpLink topic="privacy" />{:else}{addedNotice.rest}{/if}
-	</p>
 {/if}
 
-<SecondAccountDialog
+<StoreConnectDialog
 	bind:open={dialogOpen}
 	{store}
+	mode="secondary"
 	updating={updating ? nameOf(updating) : null}
 />

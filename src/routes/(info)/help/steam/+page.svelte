@@ -1,0 +1,28 @@
+<script lang="ts">
+	import {
+		STEAM_GUIDE_TOPICS,
+		STEAM_GUIDES,
+		steamGuidePath
+	} from '$lib/components/help/steam-guide-topics';
+	import * as m from '$lib/paraglide/messages.js';
+</script>
+
+<svelte:head>
+	<title>{m.help_page_title()}</title>
+</svelte:head>
+
+<main class="relative z-10 mx-auto max-w-2xl space-y-8 px-6 py-12">
+		<h1 class="text-3xl font-bold tracking-tight md:text-4xl">{m.footer_steam_guides()}</h1>
+		<ul class="divide-y divide-border/60 border-y border-border/60">
+			{#each STEAM_GUIDE_TOPICS as topic (topic)}
+				<li>
+					<a href={steamGuidePath(topic)} class="group flex flex-col gap-1 py-4">
+						<span class="font-semibold group-hover:text-secondary">
+							{STEAM_GUIDES[topic].title()}
+						</span>
+						<span class="text-sm text-muted-foreground">{STEAM_GUIDES[topic].summary()}</span>
+					</a>
+				</li>
+			{/each}
+		</ul>
+</main>

@@ -1,8 +1,8 @@
-import { dedupeGameCards, libraryHasGame } from './matching';
+import { dedupeGameCards, isFreePrice, libraryHasGame } from './matching';
 import type { FriendLibrarySnapshot, GameCard } from '../types';
 
 /** A game in a Steam family's shared library. */
-export type FamilyApp = {
+type FamilyApp = {
 	/** Family members with a Steam license; each license is one copy the family can play at once. */
 	ownerSteamIds: string[];
 	/** False when the game cannot be lent through Family Sharing; each player then needs their own license. */
@@ -27,7 +27,7 @@ export type MatchPlayer = {
 	family?: SteamFamily;
 };
 
-export type PlayTogetherCheck =
+type PlayTogetherCheck =
 	/** Every player can play the game at the same time. */
 	| 'ok'
 	/** At least one player has no way to play it. */
@@ -35,21 +35,12 @@ export type PlayTogetherCheck =
 	/** Players of one family need more Steam copies at once than the family has. */
 	| 'not-enough-copies';
 
-/** Free games need no license, so any number of family members play them at once. */
-function isFree(game: GameCard): boolean {
-	return game.price != null && game.price.initial === 0 && game.price.final === 0;
-}
-
 /**
- * Whether every player can play `game` at the same time.
- *
- * Steam Families lends each license to one member at a time, so members of one family who all
- * play through Steam need as many copies as there are of them. A member who has the game on
- * another store plays from there and uses no family copy. A game Family Sharing excludes is
- * never lent: each member needs their own license.
+ * Whether every player can play `game` at the same time. Each family license is lent to one
+ * member at a time unless the game is free, excluded from sharing, or owned on another store.
  */
 export function checkPlayTogether(game: GameCard, players: MatchPlayer[]): PlayTogetherCheck {
-	const free = isFree(game);
+	const free = isFreePrice(game.price);
 	const families = new Map<string, { family: SteamFamily; players: MatchPlayer[] }>();
 
 	for (const player of players) {
@@ -90,16 +81,12 @@ export function checkPlayTogether(game: GameCard, players: MatchPlayer[]): PlayT
 }
 
 /** One member's Steam library, or null when Steam keeps it private. */
-export type FamilyMemberLibrary = {
+type FamilyMemberLibrary = {
 	steamId: string;
 	games: Array<Pick<GameCard, 'appId' | 'familySharing'>> | null;
 };
 
-/**
- * A family's shared library from its members' Steam libraries. A game counts as shareable unless
- * one of its cards says Family Sharing excludes it; listings saved before Steam's flag was read
- * don't say, and are treated as shareable.
- */
+/** A family's shared library from its members' Steam libraries; games without `familySharing: false` count as shareable. */
 export function buildSteamFamily(id: string, members: FamilyMemberLibrary[]): SteamFamily {
 	const apps = new Map<number, FamilyApp>();
 	for (const member of members) {

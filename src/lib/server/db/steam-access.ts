@@ -1,8 +1,7 @@
-import { eq, inArray } from 'drizzle-orm';
+import { eq, inArray, sql } from 'drizzle-orm';
 import type { ServerDeps } from '../deps';
+import { chunk } from './chunk';
 import { steamAccess, steamAccessFriends, steamAccessGames } from './schema';
-
-const INSERT_CHUNK = 200;
 
 /** A game in a user's own Steam library. */
 export type SteamAccessGame = { appId: number; name: string | null; playtimeMinutes: number };
@@ -12,15 +11,6 @@ export type SteamAccessRead = {
 	games: SteamAccessGame[];
 	/** Null when this read could not include the friend list. */
 	friendSteamIds: string[] | null;
-};
-
-/** A user's last saved read, without the lists. */
-export type SteamAccessSummary = {
-	steamId: string;
-	gameCount: number;
-	/** Null when the friend list was never read. */
-	friendCount: number | null;
-	syncedAt: number;
 };
 
 /**
@@ -36,11 +26,14 @@ export async function saveSteamAccess(
 	await deps.ready();
 	const db = deps.db;
 	const now = Date.now();
-	const existing = await db
-		.select({ steamId: steamAccess.steamId, friendsReadAt: steamAccess.friendsReadAt })
-		.from(steamAccess)
-		.where(eq(steamAccess.userId, userId))
-		.get();
+	const existing =
+		read.friendSteamIds === null
+			? await db
+					.select({ steamId: steamAccess.steamId, friendsReadAt: steamAccess.friendsReadAt })
+					.from(steamAccess)
+					.where(eq(steamAccess.userId, userId))
+					.get()
+			: undefined;
 	// Friends read for another Steam account do not belong to this one.
 	const keepFriends = read.friendSteamIds === null && existing?.steamId === steamId;
 	const friendsReadAt = read.friendSteamIds ? now : keepFriends ? existing.friendsReadAt : null;
@@ -55,52 +48,42 @@ export async function saveSteamAccess(
 		userId,
 		friendSteamId
 	}));
-	const inserts = [];
-	for (let i = 0; i < games.length; i += INSERT_CHUNK) {
-		inserts.push(db.insert(steamAccessGames).values(games.slice(i, i + INSERT_CHUNK)));
-	}
-	for (let i = 0; i < friends.length; i += INSERT_CHUNK) {
-		inserts.push(db.insert(steamAccessFriends).values(friends.slice(i, i + INSERT_CHUNK)));
-	}
 
 	await db.batch([
 		db.delete(steamAccessGames).where(eq(steamAccessGames.userId, userId)),
 		...(keepFriends
 			? []
 			: [db.delete(steamAccessFriends).where(eq(steamAccessFriends.userId, userId))]),
-		existing
-			? db
-					.update(steamAccess)
-					.set({ steamId, friendsReadAt, syncedAt: now })
-					.where(eq(steamAccess.userId, userId))
-			: db.insert(steamAccess).values({ userId, steamId, friendsReadAt, syncedAt: now }),
-		...inserts
+		db
+			.insert(steamAccess)
+			.values({ userId, steamId, friendsReadAt, syncedAt: now })
+			.onConflictDoUpdate({
+				target: steamAccess.userId,
+				set: { steamId, friendsReadAt, syncedAt: now }
+			}),
+		...chunk(games).map((batch) => db.insert(steamAccessGames).values(batch)),
+		...chunk(friends).map((batch) => db.insert(steamAccessFriends).values(batch))
 	]);
 }
 
-export async function getSteamAccessSummary(
-	deps: ServerDeps,
-	userId: string
-): Promise<SteamAccessSummary | null> {
+export async function getSteamAccessSummary(deps: ServerDeps, userId: string) {
 	await deps.ready();
-	const row = await deps.db.select().from(steamAccess).where(eq(steamAccess.userId, userId)).get();
+	const row = await deps.db
+		.select({
+			steamId: steamAccess.steamId,
+			friendsReadAt: steamAccess.friendsReadAt,
+			syncedAt: steamAccess.syncedAt,
+			gameCount: sql<number>`(SELECT COUNT(*) FROM steam_access_games WHERE user_id = ${steamAccess.userId})`,
+			friendCount: sql<number>`(SELECT COUNT(*) FROM steam_access_friends WHERE user_id = ${steamAccess.userId})`
+		})
+		.from(steamAccess)
+		.where(eq(steamAccess.userId, userId))
+		.get();
 	if (!row) return null;
-	const [games, friends] = await Promise.all([
-		deps.db
-			.select({ appId: steamAccessGames.appId })
-			.from(steamAccessGames)
-			.where(eq(steamAccessGames.userId, userId))
-			.all(),
-		deps.db
-			.select({ id: steamAccessFriends.friendSteamId })
-			.from(steamAccessFriends)
-			.where(eq(steamAccessFriends.userId, userId))
-			.all()
-	]);
 	return {
 		steamId: row.steamId,
-		gameCount: games.length,
-		friendCount: row.friendsReadAt === null ? null : friends.length,
+		gameCount: Number(row.gameCount),
+		friendCount: row.friendsReadAt === null ? null : Number(row.friendCount),
 		syncedAt: row.syncedAt
 	};
 }
@@ -111,22 +94,27 @@ export async function getSavedSteamGames(
 	steamId: string
 ): Promise<{ games: SteamAccessGame[]; syncedAt: number } | null> {
 	await deps.ready();
-	const row = await deps.db
-		.select({ userId: steamAccess.userId, syncedAt: steamAccess.syncedAt })
-		.from(steamAccess)
-		.where(eq(steamAccess.steamId, steamId))
-		.get();
-	if (!row) return null;
-	const games = await deps.db
+	const rows = await deps.db
 		.select({
+			syncedAt: steamAccess.syncedAt,
 			appId: steamAccessGames.appId,
 			name: steamAccessGames.name,
 			playtimeMinutes: steamAccessGames.playtimeMinutes
 		})
-		.from(steamAccessGames)
-		.where(eq(steamAccessGames.userId, row.userId))
-		.all();
-	return { games, syncedAt: row.syncedAt };
+		.from(steamAccess)
+		.leftJoin(steamAccessGames, eq(steamAccessGames.userId, steamAccess.userId))
+		.where(eq(steamAccess.steamId, steamId));
+	if (rows.length === 0) return null;
+	return {
+		syncedAt: rows[0].syncedAt,
+		games: rows
+			.filter((r): r is typeof r & { appId: number } => r.appId !== null)
+			.map(({ appId, name, playtimeMinutes }) => ({
+				appId,
+				name,
+				playtimeMinutes: playtimeMinutes ?? 0
+			}))
+	};
 }
 
 /** The saved friend list of a Steam account, or null when no saved read includes it. */
@@ -135,18 +123,16 @@ export async function getSavedSteamFriendIds(
 	steamId: string
 ): Promise<string[] | null> {
 	await deps.ready();
-	const row = await deps.db
-		.select({ userId: steamAccess.userId, friendsReadAt: steamAccess.friendsReadAt })
+	const rows = await deps.db
+		.select({
+			friendsReadAt: steamAccess.friendsReadAt,
+			friendSteamId: steamAccessFriends.friendSteamId
+		})
 		.from(steamAccess)
-		.where(eq(steamAccess.steamId, steamId))
-		.get();
-	if (!row || row.friendsReadAt === null) return null;
-	const friends = await deps.db
-		.select({ id: steamAccessFriends.friendSteamId })
-		.from(steamAccessFriends)
-		.where(eq(steamAccessFriends.userId, row.userId))
-		.all();
-	return friends.map((f) => f.id);
+		.leftJoin(steamAccessFriends, eq(steamAccessFriends.userId, steamAccess.userId))
+		.where(eq(steamAccess.steamId, steamId));
+	if (rows.length === 0 || rows[0].friendsReadAt === null) return null;
+	return rows.map((r) => r.friendSteamId).filter((id): id is string => id !== null);
 }
 
 /** Of `steamIds`, the ones with saved games. */
