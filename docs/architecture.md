@@ -15,20 +15,20 @@ Referencia de cómo está hecho QuickCoop: qué datos obtiene, dónde viven, qui
 | API           | Una app Hono (`createApi(deps)`) montada en `src/routes/api/[...paths]/+server.ts`                |
 | Base de datos | Turso (libSQL) con Drizzle ORM; en local `file:local.db`                                          |
 | Autenticación | Better Auth con email y contraseña (`src/lib/server/auth.ts`)                                     |
-| Despliegue    | Vercel con Node 24.x; solo despliegan `main` y `development` (`vercel.json`)                      |
+| Despliegue    | Vercel con Node 24.x en `iad1`; solo despliegan `main` y `development` (`vercel.json`)            |
 | CI            | GitHub Actions en PR y push a `development` y `main`: formato, lint, `svelte-check`, tests, build |
 
 Flujo de ramas: cada cambio sale de `development` en su propia rama, entra por PR a `development`, y `development` pasa a `main` con una PR de release. Cada despliegue migra su propia base antes de construir (sección 10).
 
-| Entorno                     | Rama          | Base de Turso                                                 |
-| --------------------------- | ------------- | ------------------------------------------------------------- |
-| Producción (Vercel)         | `main`        | `qcoop`                                                       |
-| Preview (Vercel)            | `development` | `qcoop-dev`                                                   |
-| Servidor local (`pnpm dev`) | -             | `qcoop-dev` vía `.env.local`, o `file:local.db` sin variables |
+| Entorno                     | Rama          | Base de Turso                                                     |
+| --------------------------- | ------------- | ----------------------------------------------------------------- |
+| Producción (Vercel)         | `main`        | `quickcoop`                                                       |
+| Preview (Vercel)            | `development` | `quickcoop-dev`                                                   |
+| Servidor local (`pnpm dev`) | -             | `quickcoop-dev` vía `.env.local`, o `file:local.db` sin variables |
 
 Las ramas de trabajo no despliegan (`"**": false` en `vercel.json`; `*` no cubre nombres con `/`, como `fix/...`), así que nunca construyen sin base.
 
-`qcoop-dev` se creó el 2026-12-16 como copia de `qcoop` (`turso db create --from-db`), así que tiene datos reales de producción de esa fecha.
+Ambas bases están en el grupo `us-east` de Turso (`aws-us-east-1`, Virginia), la misma zona que las funciones de Vercel (`"regions": ["iad1"]` en `vercel.json`): cada consulta es un viaje corto, y una petición hace varias. Las dos se copiaron el 2026-12-17 desde `qcoop` y `qcoop-dev`, del grupo `default` en Tokio, con `.dump`. `quickcoop-dev` tiene datos reales de producción del 2026-12-16.
 
 ### Variables de entorno
 
@@ -340,7 +340,7 @@ Vincular una cuenta de Epic que ya es de otro usuario responde 409 (`DuplicateAc
 
 - El esquema cambia con migraciones SQL versionadas en `drizzle/`, generadas con `pnpm db:generate` desde `schema.ts`.
 - Local y tests las aplican solas al arrancar (`deps.ready()`).
-- Cada despliegue de Vercel corre `pnpm db:migrate && pnpm build` (`vercel.json`) contra la base de su entorno: `development` migra `qcoop-dev` y `main` migra `qcoop`. Si la migración falla, el despliegue falla y sigue en línea el anterior. En Vercel, `db:migrate` falla si falta `TURSO_DATABASE_URL`.
+- Cada despliegue de Vercel corre `pnpm db:migrate && pnpm build` (`vercel.json`) contra la base de su entorno: `development` migra `quickcoop-dev` y `main` migra `quickcoop`. Si la migración falla, el despliegue falla y sigue en línea el anterior. En Vercel, `db:migrate` falla si falta `TURSO_DATABASE_URL`.
 - La app desplegada no migra al arrancar (`migrate: false`).
 - CI corre `pnpm db:generate` y falla si genera archivos nuevos en `drizzle/`: un cambio en `schema.ts` sin su migración no entra.
 - **Cambios destructivos en dos releases.** Durante el build, la versión anterior sigue atendiendo sobre la base ya migrada. Borrar o renombrar una columna o tabla va en un release posterior al que dejó de usarla; agregar es seguro.
@@ -442,6 +442,7 @@ Extensión MV3 publicada en Chrome Web Store (mismo id que la antigua extensión
 | 2026-12-16 | Juegos para adultos: solo contenido sexual (descriptores 3 y 4), ocultos por defecto y visibles si el dueño lo activa. Juegos ocultos por nombre en todas las tiendas, para todos. El servidor aplica ambas elecciones a cada biblioteca antes de entregarla; solo usuarios con cuenta                                                     |
 | 2026-12-16 | Juegos de amigos en "solo amigos": se leen con el acceso a Steam de quien mira en la misma lectura, con la visibilidad de cada dueño, y se guardan solo en IndexedDB de ese navegador; una biblioteca cargada decide sobre la marca de privado                                                                                             | `feat/steam-access-own`   |
 | 2026-12-16 | Acceso a Steam sin cuenta: la misma lectura (Connector, sesión o clave propia de la API) en `POST /api/steam/access/browser`, para la cuenta de la cookie de Steam; el servidor no guarda nada y el navegador guarda juegos propios, amigos y juegos de amigos en IndexedDB `steamReads`                                                   | `feat/steam-access-own`   |
+| 2026-12-17 | Bases movidas de Tokio a `aws-us-east-1` (`quickcoop`, `quickcoop-dev`) y funciones fijadas en `iad1`, porque cada petición hacía varios viajes de ~150 ms entre Virginia y Tokio                                                                                                                                                          | `chore/db-us-east`        |
 | 2026-12-17 | `GetOwnedGames` con `include_all_free_games`: la página de juegos de Steam Community lo usa, y sin él una cuenta con solo juegos gratis se ve vacía; `include_family_licenses` no, porque los prestados son de la familia                                                                                                                  | `feat/steam-access-own`   |
 | 2026-12-18 | Guías de Steam en `/help/steam/<tema>`, prerenderizadas y con una sola fuente de contenido; "How?" las abre junto al diálogo, o en su lugar en pantallas angostas, y fuera de un diálogo en uno propio                                                                                                                                     | `feat/steam-access-own`   |
 | 2026-12-19 | Moneda preferida elegida por el usuario (opcional al registrarse, cambiable en `/account`), sin país ni IP: cada moneda de Steam se lee en la tienda de un país fijo, y las regiones que comparten dólares ven los precios de EE. UU. Precios leídos en lote con `filters=price_overview` y guardados 6 h por moneda y juego en `kv_cache` | `feat/steam-access-own`   |
