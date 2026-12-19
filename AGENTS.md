@@ -2,6 +2,10 @@
 
 These rules apply permanently to every coding agent working in this repository.
 
+## 0. Agent-to-Human communications
+
+When speaking directly to a human (and, ideally, when composing a text that a human might read along the way), use language that is `80% of the way to ASD-STE100`. Make sure this only applies to the text that is actually read by a human, not internal code, comments, or other artifacts. The goal is to make the text clear and unambiguous for a human reader, while still being concise and efficient. Do not apply this text towards customer-facing content, which has its own style guide.
+
 ## 1. Stack & Architecture
 
 - **Framework:** SvelteKit (Svelte 5 runes: `$state`, `$derived`, `$effect`, `$props`, `$bindable`) + Tailwind CSS v4.
