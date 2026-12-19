@@ -1,7 +1,8 @@
 import type { ServerDeps } from '../deps';
 import type { SteamAccessGame, SteamAccessRead } from '../db/steam-access';
 import type { SharedFamilyApp, SteamFamilySync } from '../db/steam-family';
-import { callSteamApi, STEAM_OWNED_GAMES_PARAMS } from './steam';
+import { DomainError } from '../errors';
+import { callSteamApi, requestSteamFriendList, requestSteamOwnedGames } from './steam';
 import { isSteamId64, mapWithConcurrency } from './utils';
 
 const FETCH_TIMEOUT_MS = 15_000;
@@ -9,22 +10,6 @@ const FETCH_TIMEOUT_MS = 15_000;
 const STEAM_RELATIONSHIP_FRIEND = 3;
 const FRIEND_READ_CONCURRENCY = 8;
 const MAX_FRIEND_LIBRARIES = 300;
-
-type SteamTokenErrorCode =
-	| 'steam_token_rejected'
-	| 'steam_token_wrong_apikey'
-	| 'steam_token_no_games';
-
-/** Steam refused the credential, or it belongs to another account. Safe to show to the user. */
-export class SteamTokenError extends Error {
-	readonly code: SteamTokenErrorCode;
-
-	constructor(message: string, code: SteamTokenErrorCode = 'steam_token_rejected') {
-		super(message);
-		this.name = 'SteamTokenError';
-		this.code = code;
-	}
-}
 
 /** Access to a user's own Steam account: their web token, or a Web API key of theirs. */
 export type SteamCredential = { kind: 'token'; token: string } | { kind: 'key'; key: string };
@@ -65,13 +50,6 @@ export function apiKeyFromPaste(value: string): string | null {
 	return /^[0-9A-F]{32}$/.test(key) ? key : null;
 }
 
-type OwnedGamesResponse = {
-	response?: {
-		game_count?: number;
-		games?: Array<{ appid?: number; name?: string; playtime_forever?: number }>;
-	};
-};
-
 type FriendsListResponse = {
 	response?: {
 		friendslist?: {
@@ -79,8 +57,6 @@ type FriendsListResponse = {
 		};
 	};
 };
-
-type FriendListResponse = { friendslist?: { friends?: Array<{ steamid?: string }> } };
 
 async function readFriendIds(
 	deps: ServerDeps,
@@ -101,15 +77,11 @@ async function readFriendIds(
 			.map((f) => String(f.ulfriendid ?? ''))
 			.filter(isSteamId64);
 	}
-	const data = await callSteamApi<FriendListResponse>(
-		deps,
-		'ISteamUser/GetFriendList/v1',
-		{ steamid: steamId, relationship: 'friend' },
-		{ auth: credential, onUnauthorized: 'null', timeoutMs: FETCH_TIMEOUT_MS }
-	);
-	const friends = data?.friendslist?.friends;
-	if (!friends) return null;
-	return friends.map((f) => f.steamid ?? '').filter(isSteamId64);
+	return requestSteamFriendList(deps, steamId, {
+		auth: credential,
+		onUnauthorized: 'null',
+		timeoutMs: FETCH_TIMEOUT_MS
+	});
 }
 
 /**
@@ -122,28 +94,29 @@ export async function readOwnSteamAccount(
 	steamId: string
 ): Promise<SteamAccessRead> {
 	const [owned, friendSteamIds] = await Promise.all([
-		callSteamApi<OwnedGamesResponse>(
-			deps,
-			'IPlayerService/GetOwnedGames/v1',
-			{ steamid: steamId, ...STEAM_OWNED_GAMES_PARAMS },
-			{ auth: credential, onUnauthorized: 'null', timeoutMs: FETCH_TIMEOUT_MS }
-		),
+		requestSteamOwnedGames(deps, steamId, {
+			auth: credential,
+			onUnauthorized: 'null',
+			timeoutMs: FETCH_TIMEOUT_MS
+		}),
 		readFriendIds(deps, credential, steamId).catch(() => null)
 	]);
 	if (!owned) {
-		throw new SteamTokenError(
-			'Steam did not accept that key. Copy it again and retry.',
-			'steam_token_rejected'
+		throw new DomainError(
+			400,
+			'steam_token_rejected',
+			'Steam did not accept that key. Copy it again and retry.'
 		);
 	}
-	const list = owned.response?.games;
-	if (!list && owned.response?.game_count === undefined) {
+	const list = owned.games;
+	if (!list && owned.game_count === undefined) {
 		// A key of another account sees this library only when it is public.
-		throw new SteamTokenError(
+		throw new DomainError(
+			400,
+			credential.kind === 'key' ? 'steam_token_wrong_apikey' : 'steam_token_no_games',
 			credential.kind === 'key'
 				? 'Steam did not share your games with that key. Create it while signed in to this Steam account.'
-				: 'Steam did not share your games. Copy the key again and retry.',
-			credential.kind === 'key' ? 'steam_token_wrong_apikey' : 'steam_token_no_games'
+				: 'Steam did not share your games. Copy the key again and retry.'
 		);
 	}
 	return { games: toAccessGames(list), friendSteamIds };
@@ -153,7 +126,7 @@ export async function readOwnSteamAccount(
 export type FriendLibraryRead = { steamId: string; games: SteamAccessGame[] };
 
 function toAccessGames(
-	list: NonNullable<OwnedGamesResponse['response']>['games']
+	list?: Array<{ appid?: number; name?: string; playtime_forever?: number }>
 ): SteamAccessGame[] {
 	const games: SteamAccessGame[] = [];
 	for (const game of list ?? []) {
@@ -180,13 +153,12 @@ export async function readFriendLibraries(
 		FRIEND_READ_CONCURRENCY,
 		async (steamId) => {
 			try {
-				const owned = await callSteamApi<OwnedGamesResponse>(
-					deps,
-					'IPlayerService/GetOwnedGames/v1',
-					{ steamid: steamId, ...STEAM_OWNED_GAMES_PARAMS },
-					{ auth: credential, onUnauthorized: 'null', timeoutMs: FETCH_TIMEOUT_MS }
-				);
-				const games = toAccessGames(owned?.response?.games);
+				const owned = await requestSteamOwnedGames(deps, steamId, {
+					auth: credential,
+					onUnauthorized: 'null',
+					timeoutMs: FETCH_TIMEOUT_MS
+				});
+				const games = toAccessGames(owned?.games);
 				return games.length > 0 ? { steamId, games } : null;
 			} catch {
 				return null;
@@ -231,9 +203,10 @@ async function callFamilyApi<T>(
 		timeoutMs: FETCH_TIMEOUT_MS
 	});
 	if (!data) {
-		throw new SteamTokenError(
-			'Steam did not accept that key. Copy it again and retry.',
-			'steam_token_rejected'
+		throw new DomainError(
+			400,
+			'steam_token_rejected',
+			'Steam did not accept that key. Copy it again and retry.'
 		);
 	}
 	return data;
@@ -271,7 +244,6 @@ export async function fetchSteamFamilyWithToken(
 	}
 
 	return {
-		steamFamilyGroupId: groupId,
 		name: info.family_group?.name?.trim() || null,
 		memberSteamIds: (info.family_group?.members ?? [])
 			.map((m) => String(m.steamid ?? ''))

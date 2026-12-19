@@ -1,17 +1,13 @@
 import { Hono } from 'hono';
 import { z } from 'zod';
-import { getLinkedAccountId, saveExternalAccount } from '../db/external-accounts';
-import {
-	applyVisibilityByAccount,
-	getGameVisibility,
-	ownerOfStoreAccount
-} from '../db/game-visibility';
+import { getLinkedAccountId, saveExternalAccount } from '../db/accounts';
+import { applyVisibilityBySteamAccount, getSteamAccountVisibility } from '../db/game-visibility';
 import { deleteSteamAccess, getSteamAccessSummary, saveSteamAccess } from '../db/steam-access';
-import { deleteSteamFamily, getSteamFamily, saveSyncedSteamFamily } from '../db/steam-family';
+import { deleteSteamFamily, getSteamFamily, writeSteamFamily } from '../db/steam-family';
 import type { ServerDeps } from '../deps';
+import { DomainError } from '../errors';
 import { describeSteamFriends, fetchSteamProfiles, forgetSteamFriendIds } from '../providers/steam';
 import {
-	SteamTokenError,
 	apiKeyFromPaste,
 	fetchSteamFamilyWithToken,
 	readFriendLibraries,
@@ -45,54 +41,45 @@ const readSchema = z.union([
 	z.object({ apiKey: z.string().trim().min(1).max(64) })
 ]);
 
-type CredentialResolution =
-	| { ok: true; credential: SteamCredential; steamId: string }
-	| { ok: false; status: 400 | 403 | 409; error: string; code: string };
-
 function resolveCredential(
 	body: z.infer<typeof readSchema>,
 	knownSteamId: string | null
-): CredentialResolution {
+): { credential: SteamCredential; steamId: string } {
 	if ('sessionKey' in body) {
 		const token = webTokenFromPaste(body.sessionKey);
 		const tokenSteamId = token ? steamIdFromWebToken(token) : null;
 		if (!token || !tokenSteamId) {
-			return {
-				ok: false,
-				status: 400,
-				error: 'That is not the steamLoginSecure value. Copy it again.',
-				code: 'access_invalid_session'
-			};
+			throw new DomainError(
+				400,
+				'access_invalid_session',
+				'That is not the steamLoginSecure value. Copy it again.'
+			);
 		}
 		if (knownSteamId && tokenSteamId !== knownSteamId) {
-			return {
-				ok: false,
-				status: 403,
-				error: 'That key is from another Steam account. Use the one you connected to QuickCoop.',
-				code: 'access_other_account'
-			};
+			throw new DomainError(
+				403,
+				'access_other_account',
+				'That key is from another Steam account. Use the one you connected to QuickCoop.'
+			);
 		}
-		return { ok: true, credential: { kind: 'token', token }, steamId: tokenSteamId };
+		return { credential: { kind: 'token', token }, steamId: tokenSteamId };
 	}
 	if (!knownSteamId) {
-		return {
-			ok: false,
-			status: 409,
-			error:
-				'A Web API key does not say which Steam account is yours. Connect Steam first, or use QCoop Connector or your session key.',
-			code: 'access_key_needs_steam'
-		};
+		throw new DomainError(
+			409,
+			'access_key_needs_steam',
+			'A Web API key does not say which Steam account is yours. Connect Steam first, or use QCoop Connector or your session key.'
+		);
 	}
 	const key = apiKeyFromPaste(body.apiKey);
 	if (!key) {
-		return {
-			ok: false,
-			status: 400,
-			error: 'That is not a Steam Web API key. Copy it again.',
-			code: 'access_invalid_apikey'
-		};
+		throw new DomainError(
+			400,
+			'access_invalid_apikey',
+			'That is not a Steam Web API key. Copy it again.'
+		);
 	}
-	return { ok: true, credential: { kind: 'key', key }, steamId: knownSteamId };
+	return { credential: { kind: 'key', key }, steamId: knownSteamId };
 }
 
 async function visibleFriendLibraries(
@@ -103,9 +90,8 @@ async function visibleFriendLibraries(
 	Array<{ steamId: string; games: Array<{ appId: number; name: string; playtimeMinutes: number }> }>
 > {
 	const read = await readFriendLibraries(deps, credential, friendSteamIds);
-	const visible = await applyVisibilityByAccount(
+	const visible = await applyVisibilityBySteamAccount(
 		deps,
-		'steam',
 		new Map(
 			read.map((friend) => [
 				friend.steamId,
@@ -140,15 +126,13 @@ export const steamSync = new Hono<ApiEnv>()
 		const deps = c.var.deps;
 		const userId = c.get('userId');
 		const linkedSteamId = await getLinkedAccountId(deps, userId, 'steam');
-		const pasted = resolveCredential(c.req.valid('json'), linkedSteamId);
-		if (!pasted.ok) return c.json({ error: pasted.error, code: pasted.code }, pasted.status);
-		const { credential, steamId } = pasted;
+		const { credential, steamId } = resolveCredential(c.req.valid('json'), linkedSteamId);
 
 		const [read, familySync] = await Promise.all([
 			readOwnSteamAccount(deps, credential, steamId),
 			credential.kind === 'token'
 				? fetchSteamFamilyWithToken(deps, credential.token).catch((err: unknown) => {
-						if (err instanceof SteamTokenError) throw err;
+						if (err instanceof DomainError) throw err;
 						return undefined;
 					})
 				: Promise.resolve(undefined)
@@ -173,7 +157,7 @@ export const steamSync = new Hono<ApiEnv>()
 			: null;
 
 		if (familySync) {
-			await saveSyncedSteamFamily(deps, userId, steamId, familySync);
+			await writeSteamFamily(deps, userId, steamId, { source: 'steam_sync', sync: familySync });
 		} else if (familySync === null) {
 			// Steam says the caller left their family; a family set up by hand stays.
 			const current = await getSteamFamily(deps, userId);
@@ -193,56 +177,44 @@ export const steamSync = new Hono<ApiEnv>()
 			friendLibraries
 		});
 	})
-	.post(
-		'/browser',
-		READ_FAILURE,
-		async (c, next) => {
-			if (c.get('userId')) {
-				return c.json(
-					{
-						error: 'You are signed in. Give access to Steam from Account.',
-						code: 'access_use_account_page'
-					},
-					409
-				);
-			}
-			if (!readSteamProof(c)) {
-				return c.json(
-					{
-						error: 'Sign in through Steam again to read your account.',
-						code: 'access_sign_in_again'
-					},
-					401
-				);
-			}
-			await next();
-		},
-		zodJson(readSchema, PASTE_KEY_ERROR),
-		async (c) => {
-			const deps = c.var.deps;
-			const provenSteamId = readSteamProof(c);
-			const pasted = resolveCredential(c.req.valid('json'), provenSteamId);
-			if (!pasted.ok) return c.json({ error: pasted.error, code: pasted.code }, pasted.status);
-			const { credential, steamId } = pasted;
-
-			const read = await readOwnSteamAccount(deps, credential, steamId);
-			const visibility = await ownerOfStoreAccount(deps, 'steam', steamId).then((owner) =>
-				getGameVisibility(deps, owner)
+	.post('/browser', READ_FAILURE, zodJson(readSchema, PASTE_KEY_ERROR), async (c) => {
+		if (c.get('userId')) {
+			return c.json(
+				{
+					error: 'You are signed in. Give access to Steam from Account.',
+					code: 'access_use_account_page'
+				},
+				409
 			);
-			const [games, friends, friendLibraries] = await Promise.all([
-				steamLibraryCards(deps, read.games, visibility),
-				read.friendSteamIds
-					? describeSteamFriends(deps, read.friendSteamIds).then((list) =>
-							withQcoopFriends(deps, list)
-						)
-					: Promise.resolve(null),
-				read.friendSteamIds
-					? visibleFriendLibraries(deps, credential, read.friendSteamIds)
-					: Promise.resolve(null)
-			]);
-			return c.json({ steamId, games, friends, friendLibraries });
 		}
-	)
+		const provenSteamId = readSteamProof(c);
+		if (!provenSteamId) {
+			return c.json(
+				{
+					error: 'Sign in through Steam again to read your account.',
+					code: 'access_sign_in_again'
+				},
+				401
+			);
+		}
+		const deps = c.var.deps;
+		const { credential, steamId } = resolveCredential(c.req.valid('json'), provenSteamId);
+
+		const read = await readOwnSteamAccount(deps, credential, steamId);
+		const visibility = await getSteamAccountVisibility(deps, steamId);
+		const [games, friends, friendLibraries] = await Promise.all([
+			steamLibraryCards(deps, read.games, visibility),
+			read.friendSteamIds
+				? describeSteamFriends(deps, read.friendSteamIds).then((list) =>
+						withQcoopFriends(deps, list)
+					)
+				: Promise.resolve(null),
+			read.friendSteamIds
+				? visibleFriendLibraries(deps, credential, read.friendSteamIds)
+				: Promise.resolve(null)
+		]);
+		return c.json({ steamId, games, friends, friendLibraries });
+	})
 	.delete('/', requireAccessUser, async (c) => {
 		const userId = c.get('userId');
 		const steamId = await getLinkedAccountId(c.var.deps, userId, 'steam');

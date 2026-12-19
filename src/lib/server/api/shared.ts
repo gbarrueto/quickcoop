@@ -2,31 +2,23 @@ import { AUTH_POPUP_CHANNEL } from '$lib/auth-popup';
 import { zValidator } from '@hono/zod-validator';
 import { and, eq, inArray } from 'drizzle-orm';
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
-import type { Context } from 'hono';
+import type { Context, TypedResponse } from 'hono';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import { createMiddleware } from 'hono/factory';
 import { stream } from 'hono/streaming';
 import type { ContentfulStatusCode } from 'hono/utils/http-status';
+import type { JSONParsed } from 'hono/utils/types';
 import { z } from 'zod';
 import { getAuthSecret } from '../auth';
 import { getCachedListings } from '../db/catalog';
 import { chunk } from '../db/chunk';
-import {
-	DuplicateAccountLinkError,
-	getLinkedAccountId,
-	type EpicFriend
-} from '../db/external-accounts';
+import { getLinkedAccountId, type EpicFriend } from '../db/accounts';
 import { applyOwnerVisibility } from '../db/game-visibility';
 import { deleteCache, getCache } from '../db/kv-cache';
 import { externalAccounts, user as userTable } from '../db/schema';
-import { SecondaryAccountError } from '../db/secondary-accounts';
 import type { ServerDeps } from '../deps';
+import { DomainError } from '../errors';
 import { countPendingEpicPublicEnrichment, loadEpicGamesFromSnapshot } from '../providers/epic';
-import {
-	exchangeEpicAuthCode,
-	revokeEpicAccessToken,
-	type EpicTokenResponse
-} from '../providers/epic-auth';
 import { buildSteamOpenIdUrl, verifySteamOpenIdCallback } from '../providers/steam';
 import { isSteamId64 } from '../providers/utils';
 
@@ -47,7 +39,7 @@ export type EpicGuestSnapshot = {
 	syncedAt: number;
 };
 
-export type ApiFailure = {
+type ApiFailure = {
 	status: ContentfulStatusCode;
 	code: string;
 	error: string;
@@ -189,6 +181,8 @@ function ndjsonLibraryStream(
 	});
 }
 
+type LibraryResponse<T> = Response & TypedResponse<JSONParsed<T>, 200, 'json'>;
+
 /** Sends a library payload as JSON, or as an NDJSON progress stream when requested and work is pending. */
 export async function respondLibrary<T>(
 	c: Context,
@@ -200,7 +194,7 @@ export async function respondLibrary<T>(
 		errorCode: string;
 		buildPayload: () => Promise<T>;
 	}
-): Promise<Response> {
+): Promise<LibraryResponse<T>> {
 	if (opts.wantsStream && opts.pendingCount > 0) {
 		return ndjsonLibraryStream(
 			c,
@@ -208,9 +202,9 @@ export async function respondLibrary<T>(
 			opts.buildPayload,
 			opts.errorMessage,
 			opts.errorCode
-		);
+		) as LibraryResponse<T>;
 	}
-	return c.json(await opts.buildPayload());
+	return c.json(await opts.buildPayload(), 200) as LibraryResponse<T>;
 }
 
 /** Loads an Epic library snapshot with enrichment, owner visibility and optional NDJSON streaming. */
@@ -223,7 +217,7 @@ export async function respondEpicLibrary<T>(
 		errorMessage: string;
 		wrap: (games: Awaited<ReturnType<typeof loadEpicGamesFromSnapshot>>) => T;
 	}
-): Promise<Response> {
+): Promise<LibraryResponse<T>> {
 	const deps = opts.deps;
 	const cachedMap = await getCachedListings(deps, 'epic', opts.storeGameIds);
 	const pendingCount = countPendingEpicPublicEnrichment(opts.storeGameIds, cachedMap);
@@ -243,22 +237,6 @@ export async function respondEpicLibrary<T>(
 	});
 }
 
-/** Exchanges an Epic authorization code, runs `fn` with the transient token, and revokes it in `finally`. */
-export async function readEpicWithCode<T>(
-	deps: ServerDeps,
-	authorizationCode: string,
-	fn: (tokens: EpicTokenResponse) => Promise<T>
-): Promise<{ tokens: EpicTokenResponse; result: T }> {
-	const tokens = await exchangeEpicAuthCode(deps, authorizationCode);
-	let result: T;
-	try {
-		result = await fn(tokens);
-	} finally {
-		await revokeEpicAccessToken(deps, tokens.access_token);
-	}
-	return { tokens, result };
-}
-
 export function safeEqualStrings(a: string, b: string): boolean {
 	const bufA = Buffer.from(a);
 	const bufB = Buffer.from(b);
@@ -276,13 +254,11 @@ export function signSteamProof(steamId: string): string {
 }
 
 /**
- * The SteamID64 a browser proved with a Steam sign-in, or null. `maxAgeSeconds` also refuses a
+ * The SteamID64 this browser proved with a Steam sign-in, or null. `maxAgeSeconds` also refuses a
  * sign-in older than that, for actions that need a recent one.
  */
-export function verifySteamProof(
-	token: string | undefined,
-	options: { maxAgeSeconds?: number } = {}
-): string | null {
+export function readSteamProof(c: Context, maxAgeSeconds?: number): string | null {
+	const token = getCookie(c, STEAM_PROOF_COOKIE);
 	if (!token) return null;
 	const parts = token.split('.');
 	if (parts.length !== 3) return null;
@@ -290,23 +266,15 @@ export function verifySteamProof(
 	if (!isSteamId64(steamId)) return null;
 	const expiresAt = Number(expiresRaw);
 	if (!Number.isFinite(expiresAt) || Date.now() > expiresAt) return null;
-	if (options.maxAgeSeconds !== undefined) {
+	if (maxAgeSeconds !== undefined) {
 		const signedAt = expiresAt - STEAM_PROOF_TTL_SECONDS * 1000;
-		if (Date.now() - signedAt > options.maxAgeSeconds * 1000) return null;
+		if (Date.now() - signedAt > maxAgeSeconds * 1000) return null;
 	}
 
 	const expectedSig = createHmac('sha256', getAuthSecret({ allowTokenKeyFallback: true }))
 		.update(`${steamId}.${expiresRaw}`)
 		.digest('hex');
-	if (!safeEqualStrings(sig, expectedSig)) return null;
-	return steamId;
-}
-
-export function readSteamProof(c: Context, maxAgeSeconds?: number): string | null {
-	return verifySteamProof(
-		getCookie(c, STEAM_PROOF_COOKIE),
-		maxAgeSeconds !== undefined ? { maxAgeSeconds } : undefined
-	);
+	return safeEqualStrings(sig, expectedSig) ? steamId : null;
 }
 
 const STEAM_STATE_COOKIE = 'qcoop_steam_state';
@@ -407,7 +375,7 @@ export function mountSteamPopupRoutes(
 				}
 				return await opts.onVerified(c, steamId, reply);
 			} catch (err) {
-				if (err instanceof DuplicateAccountLinkError || err instanceof SecondaryAccountError) {
+				if (err instanceof DomainError) {
 					return reply({
 						type: opts.errorType,
 						error: err.message,

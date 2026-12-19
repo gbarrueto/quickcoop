@@ -1,7 +1,6 @@
 import type { Context } from 'hono';
 import type { ServerDeps } from '../deps';
-import { getEpicAccountSnapshot, getLinkedAccountId } from '../db/external-accounts';
-import { listSecondaryAccounts } from '../db/secondary-accounts';
+import { getEpicAccountSnapshot, getLinkedAccountId, listSecondaryAccounts } from '../db/accounts';
 import { getSteamFamily } from '../db/steam-family';
 import { fetchSteamFriendIds } from '../providers/steam';
 import { findQcoopUsersByAccount, readSteamProof, type ApiEnv } from './shared';
@@ -64,7 +63,7 @@ export async function canSeeSteamLibrary(c: Context<ApiEnv>, steamId: string): P
 			listSecondaryAccounts(deps, userId),
 			getSteamFamily(deps, userId)
 		]);
-		if (secondary.some((a) => a.provider === 'steam' && a.accountId === steamId)) return true;
+		if (secondary.some((a) => a.store === 'steam' && a.accountId === steamId)) return true;
 		if (family?.memberSteamIds.includes(steamId)) return true;
 	}
 

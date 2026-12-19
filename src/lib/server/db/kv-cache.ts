@@ -16,7 +16,17 @@ type CachedFetchOptions<T> = CacheOptions & {
 	isValid?: (value: T) => boolean;
 	/** If true, cache read/write errors fall through instead of rejecting. */
 	ignoreCacheErrors?: boolean;
+	/** If true, read and write only the in-process memory cache, never `kv_cache`. */
+	memoryOnly?: boolean;
 };
+
+function getL1<T>(deps: ServerDeps, key: string): T | null {
+	const mem = deps.memoryCache.get(key);
+	if (!mem) return null;
+	if (Date.now() <= mem.expiresAt) return mem.value as T;
+	deps.memoryCache.delete(key);
+	return null;
+}
 
 function setL1(deps: ServerDeps, key: string, value: unknown, expiresAt: number): void {
 	const memoryCache = deps.memoryCache;
@@ -32,13 +42,9 @@ export async function getCache<T>(
 	key: string,
 	opts?: CacheOptions
 ): Promise<T | null> {
-	const memoryCache = deps.memoryCache;
 	if (!opts?.skipL1) {
-		const mem = memoryCache.get(key);
-		if (mem) {
-			if (Date.now() <= mem.expiresAt) return mem.value as T;
-			memoryCache.delete(key);
-		}
+		const mem = getL1<T>(deps, key);
+		if (mem !== null) return mem;
 	}
 
 	await deps.ready();
@@ -140,7 +146,7 @@ export async function getOrFetchCached<T>(
 	const isValid = options.isValid ?? ((value: T) => value !== null && value !== undefined);
 
 	try {
-		const cached = await getCache<T>(deps, key, options);
+		const cached = options.memoryOnly ? getL1<T>(deps, key) : await getCache<T>(deps, key, options);
 		if (cached !== null && isValid(cached)) {
 			return { value: cached, cached: true };
 		}
@@ -159,7 +165,11 @@ export async function getOrFetchCached<T>(
 				typeof options.ttlSeconds === 'function' ? options.ttlSeconds(value) : options.ttlSeconds;
 			if (ttl > 0) {
 				try {
-					await setCache(deps, key, value, ttl, options);
+					if (options.memoryOnly) {
+						setL1(deps, key, value, Date.now() + Math.min(ttl * 1000, L1_MAX_TTL_MS));
+					} else {
+						await setCache(deps, key, value, ttl, options);
+					}
 				} catch (err) {
 					if (!options.ignoreCacheErrors) throw err;
 				}

@@ -3,27 +3,19 @@ import { getCookie } from 'hono/cookie';
 import { randomUUID } from 'node:crypto';
 import type { GameCard } from '$lib/types';
 import { hashIdFromString } from '$lib/domain/matching';
-import {
-	getCachedListings,
-	getUserLibraryByProvider,
-	replaceUserGamesByProvider
-} from '../db/catalog';
+import { getCachedListings, getEpicOwnedListings, replaceEpicOwnedListings } from '../db/catalog';
 import {
 	assertExternalAccountAvailable,
 	deleteExternalAccount,
 	getEpicAccountSnapshot,
+	mergeEpicSnapshot,
 	saveEpicSnapshot,
 	type EpicFriend
-} from '../db/external-accounts';
+} from '../db/accounts';
 import { applyOwnerVisibility } from '../db/game-visibility';
 import { deleteCache, setCache } from '../db/kv-cache';
-import { isEpicDlc, persistEpicBasicListings } from '../providers/epic';
-import {
-	fetchEpicCatalogBulkForSync,
-	fetchEpicFriends,
-	fetchEpicLibraryRecords
-} from '../providers/epic-account';
-import { buildEpicLoginUrl } from '../providers/epic-auth';
+import { isEpicDlc } from '../providers/epic';
+import { buildEpicLoginUrl, syncEpicWithCode } from '../providers/epic-account';
 import {
 	EPIC_GUEST_MIGRATE_MAX_AGE_MS,
 	EPIC_GUEST_SNAPSHOT_TTL,
@@ -32,7 +24,6 @@ import {
 	epicCodeSchema,
 	findQcoopUsersByAccount,
 	onFailure,
-	readEpicWithCode,
 	readGuestEpicSnapshot,
 	respondEpicLibrary,
 	safeErrorMessage,
@@ -110,72 +101,49 @@ export const epic = new Hono<ApiEnv>()
 			const deps = c.var.deps;
 			const userId = c.get('userId');
 
-			// Every read that needs the token runs inside readEpicWithCode, before revoke and any DB write.
-			const { tokens, result } = await readEpicWithCode(
-				deps,
-				c.req.valid('json').authorizationCode,
-				async (tok) => {
-					if (userId) await assertExternalAccountAvailable(deps, userId, 'epic', tok.account_id);
-					const [libraryResult, friendsResult] = await Promise.all([
-						fetchEpicLibraryRecords(deps, tok.access_token),
-						fetchEpicFriends(deps, tok.access_token, tok.account_id)
-							.then((friends) => ({ ok: true as const, friends }))
-							.catch((err) => {
-								console.error(
-									'[api/epic/sync] friends fetch failed (library preserved):',
-									safeErrorMessage(err)
-								);
-								return { ok: false as const, friends: [] as EpicFriend[] };
-							})
-					]);
-					const prefetchedBulk = await fetchEpicCatalogBulkForSync(
-						deps,
-						tok.access_token,
-						libraryResult.records
+			const result = await syncEpicWithCode(deps, c.req.valid('json').authorizationCode, {
+				includeFriends: true,
+				beforeRead: userId
+					? async (accountId) => {
+							await assertExternalAccountAvailable(deps, userId, 'epic', accountId);
+						}
+					: undefined,
+				onFriendsError: (err) => {
+					console.error(
+						'[api/epic/sync] friends fetch failed (library preserved):',
+						safeErrorMessage(err)
 					);
-					return { libraryResult, friendsResult, prefetchedBulk };
 				}
-			);
+			});
 
-			const { storeGameIds, listingIds, gamesCount } = await persistEpicBasicListings(
-				deps,
-				result.libraryResult.records,
-				result.prefetchedBulk
-			);
 			const syncedAt = Date.now();
-			let displayName = tokens.displayName ?? null;
+			let displayName = result.displayName;
 			let friendsCount = result.friendsResult.friends.length;
 
 			if (userId) {
 				const saved = await saveEpicSnapshot(deps, userId, {
-					accountId: tokens.account_id,
+					accountId: result.accountId,
 					displayName,
 					friends: result.friendsResult.friends,
 					friendsSynced: result.friendsResult.ok,
 					syncedAt
 				});
-				await replaceUserGamesByProvider(
-					deps,
-					userId,
-					'epic',
-					listingIds.map((listingId) => ({ listingId })),
-					{ preserveExistingOnTruncated: result.libraryResult.truncated }
-				);
+				await replaceEpicOwnedListings(deps, { userId }, result.listingIds, {
+					preserveExistingOnTruncated: result.truncated
+				});
 				await clearGuestEpicSnapshot(c);
 				displayName = saved.displayName;
 				friendsCount = saved.friends?.length ?? 0;
 			} else {
-				// Preserve existing guest friends if the friends read failed for the same account.
 				const prevSessionId = getCookie(c, EPIC_SESSION_COOKIE);
 				const prevGuest = await readGuestEpicSnapshot(deps, prevSessionId);
-				const sameGuestAccount = prevGuest?.accountId === tokens.account_id;
-				const finalFriends = result.friendsResult.ok
-					? result.friendsResult.friends
-					: sameGuestAccount
-						? (prevGuest?.friends ?? [])
-						: [];
-				const finalFriendsSynced =
-					result.friendsResult.ok || Boolean(sameGuestAccount && prevGuest?.friendsSynced);
+				const merged = mergeEpicSnapshot(prevGuest, {
+					accountId: result.accountId,
+					displayName: result.displayName,
+					friends: result.friendsResult.friends,
+					friendsSynced: result.friendsResult.ok
+				});
+				const finalFriends = merged.friends ?? [];
 
 				if (prevSessionId) await deleteCache(deps, `epic:snapshot:${prevSessionId}`);
 				const sessionId = randomUUID();
@@ -183,12 +151,11 @@ export const epic = new Hono<ApiEnv>()
 					deps,
 					`epic:snapshot:${sessionId}`,
 					{
-						accountId: tokens.account_id,
-						displayName:
-							tokens.displayName ?? (sameGuestAccount ? (prevGuest?.displayName ?? null) : null),
-						storeGameIds,
+						accountId: result.accountId,
+						displayName: merged.displayName,
+						storeGameIds: result.storeGameIds,
 						friends: finalFriends,
-						friendsSynced: finalFriendsSynced,
+						friendsSynced: merged.friendsSynced,
 						syncedAt
 					},
 					EPIC_GUEST_SNAPSHOT_TTL,
@@ -200,9 +167,9 @@ export const epic = new Hono<ApiEnv>()
 
 			return c.json({
 				success: true,
-				accountId: tokens.account_id,
+				accountId: result.accountId,
 				displayName,
-				gamesCount,
+				gamesCount: result.gamesCount,
 				friendsCount,
 				friendsSynced: result.friendsResult.ok,
 				lastSyncedAt: syncedAt
@@ -246,12 +213,7 @@ export const epic = new Hono<ApiEnv>()
 			const listingIds = stored.storeGameIds
 				.map((id) => cached.get(id)?.listingId)
 				.filter((id): id is string => Boolean(id));
-			await replaceUserGamesByProvider(
-				deps,
-				userId,
-				'epic',
-				listingIds.map((listingId) => ({ listingId }))
-			);
+			await replaceEpicOwnedListings(deps, { userId }, listingIds);
 			await clearGuestEpicSnapshot(c);
 			return c.json({
 				migrated: true,
@@ -283,7 +245,7 @@ export const epic = new Hono<ApiEnv>()
 			const storeGameIds =
 				caller.kind === 'guest'
 					? caller.storeGameIds
-					: (await getUserLibraryByProvider(c.var.deps, caller.userId, 'epic')).map(
+					: (await getEpicOwnedListings(c.var.deps, { userId: caller.userId })).map(
 							(row) => row.storeGameId
 						);
 			return respondEpicLibrary(c, {
@@ -374,7 +336,7 @@ export const epic = new Hono<ApiEnv>()
 				}
 			}
 
-			const rows = await getUserLibraryByProvider(deps, friendUserId, 'epic');
+			const rows = await getEpicOwnedListings(deps, { userId: friendUserId });
 			const games = await applyOwnerVisibility(
 				deps,
 				friendUserId,

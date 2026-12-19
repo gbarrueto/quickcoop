@@ -9,8 +9,12 @@ import {
 } from '../db/catalog';
 import { getCache, setCache } from '../db/kv-cache';
 import { enrichListingsBatch } from './enrichment';
-import type { EpicCatalogBulkItem, EpicLibraryRecord } from './epic-account';
-import { EPIC_USER_AGENT, FETCH_TIMEOUT_MS } from './epic-auth';
+import {
+	EPIC_USER_AGENT,
+	FETCH_TIMEOUT_MS,
+	type EpicCatalogBulkItem,
+	type EpicLibraryRecord
+} from './epic-account';
 import {
 	buildParsedRequirements,
 	fetchJson,
@@ -201,7 +205,6 @@ export async function persistEpicBasicListings(
 				tags,
 				coopModes,
 				rating: null,
-				maxPlayers: null,
 				price: null,
 				providerMeta: {
 					epicNamespace: rec.namespace,
@@ -358,7 +361,6 @@ export async function loadEpicGamesFromSnapshot(
 				tags,
 				coopModes,
 				rating: cached.rating,
-				maxPlayers: cached.maxPlayers,
 				price: cached.price,
 				providerMeta: {
 					...cached.providerMeta,

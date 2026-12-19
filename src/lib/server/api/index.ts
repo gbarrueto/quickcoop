@@ -2,12 +2,8 @@ import { Hono } from 'hono';
 import { deleteCookie } from 'hono/cookie';
 import { HTTPException } from 'hono/http-exception';
 import { getAuth } from '../auth';
-import { DuplicateAccountLinkError } from '../db/external-accounts';
-import { SecondaryAccountError } from '../db/secondary-accounts';
-import { SteamFamilyError } from '../db/steam-family';
 import type { ServerDeps } from '../deps';
-import { EpicAuthCodeError } from '../providers/epic-auth';
-import { SteamTokenError } from '../providers/steam-access';
+import { DomainError } from '../errors';
 import { admin } from './admin';
 import { catalog } from './catalog';
 import { epic } from './epic';
@@ -39,23 +35,8 @@ export function createApi(deps: ServerDeps) {
 	return new Hono<ApiEnv>()
 		.basePath('/api')
 		.onError((err, c) => {
-			if (err instanceof DuplicateAccountLinkError) {
-				return c.json({ error: err.message, code: err.code, params: err.params }, 409);
-			}
-			if (err instanceof SecondaryAccountError) {
-				return c.json(
-					{ error: err.message, code: err.code, params: err.params },
-					err.problem === 'limit' ? 403 : 409
-				);
-			}
-			if (err instanceof SteamFamilyError) {
-				return c.json({ error: err.message, code: err.code, params: err.params }, 400);
-			}
-			if (err instanceof EpicAuthCodeError) {
-				return c.json({ error: err.message, code: 'epic_code_rejected' }, 400);
-			}
-			if (err instanceof SteamTokenError) {
-				return c.json({ error: err.message, code: err.code }, 400);
+			if (err instanceof DomainError) {
+				return c.json({ error: err.message, code: err.code, params: err.params }, err.status);
 			}
 			if (err instanceof HTTPException) {
 				return c.json({ error: err.message }, err.status);

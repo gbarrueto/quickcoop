@@ -51,7 +51,6 @@ See [.env.example](.env.example) for the template:
 | `pnpm test`           | Run Vitest unit & integration test suite                            |
 | `pnpm db:generate`    | Generate Drizzle SQL migrations from `schema.ts`                    |
 | `pnpm db:migrate`     | Apply pending migrations to `TURSO_DATABASE_URL`                    |
-| `pnpm db:renormalize` | Recompute `games.normalized_name` after the name normalizer changes |
 | `pnpm db:studio`      | Launch Drizzle Studio to inspect tables                             |
 | `pnpm lint`           | Lint codebase with Oxlint (`pnpm lint:fix` to autofix)              |
 | `pnpm format`         | Format codebase with Oxfmt (`pnpm format:check` in CI)              |

@@ -1,6 +1,6 @@
 import { Hono } from 'hono';
 import { getCookie } from 'hono/cookie';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { parseSteamCurrency, type SteamCurrency } from '$lib/domain/currency';
 import { gameMatchKey } from '$lib/domain/matching';
@@ -8,14 +8,8 @@ import { sanitizePlayerSpecs } from '$lib/domain/specs';
 import type { PlayerSystemSpecs } from '$lib/types';
 import type { ServerDeps } from '../deps';
 import { safeParse } from '../db/catalog';
-import {
-	getGameVisibility,
-	hideGame,
-	listHiddenGames,
-	setShowAdultGames,
-	showHiddenGame
-} from '../db/game-visibility';
-import { externalAccounts, user as userTable } from '../db/schema';
+import { getGameVisibility } from '../db/game-visibility';
+import { externalAccounts, hiddenGames, user as userTable } from '../db/schema';
 import {
 	EPIC_GUEST_MIGRATE_MAX_AGE_MS,
 	EPIC_SESSION_COOKIE,
@@ -44,11 +38,17 @@ const hiddenGameBodySchema = z
 	.refine((data) => Boolean(gameMatchKey(data)));
 
 async function gameVisibilityPayload(deps: ServerDeps, userId: string) {
-	const [visibility, hiddenGames] = await Promise.all([
+	await deps.ready();
+	const [visibility, hiddenRows] = await Promise.all([
 		getGameVisibility(deps, userId),
-		listHiddenGames(deps, userId)
+		deps.db.select().from(hiddenGames).where(eq(hiddenGames.userId, userId))
 	]);
-	return { showAdultGames: visibility.showAdult, hiddenGames };
+	return {
+		showAdultGames: visibility.showAdult,
+		hiddenGames: hiddenRows
+			.map((row) => ({ matchKey: row.matchKey, name: row.name, hiddenAt: row.createdAt }))
+			.toSorted((a, b) => a.name.localeCompare(b.name))
+	};
 }
 
 export const me = new Hono<ApiEnv>()
@@ -159,9 +159,14 @@ export const me = new Hono<ApiEnv>()
 			error: 'showAdultGames must be true or false'
 		}),
 		async (c) => {
+			const deps = c.var.deps;
 			const userId = c.get('userId');
-			await setShowAdultGames(c.var.deps, userId, c.req.valid('json').showAdultGames);
-			return c.json(await gameVisibilityPayload(c.var.deps, userId));
+			await deps.ready();
+			await deps.db
+				.update(userTable)
+				.set({ showAdultGames: c.req.valid('json').showAdultGames })
+				.where(eq(userTable.id, userId));
+			return c.json(await gameVisibilityPayload(deps, userId));
 		}
 	)
 	.post(
@@ -169,13 +174,25 @@ export const me = new Hono<ApiEnv>()
 		requireVisibilityUser,
 		zodJson(hiddenGameBodySchema, { error: 'Name the game to hide.', code: 'hide_game_name' }),
 		async (c) => {
+			const deps = c.var.deps;
 			const userId = c.get('userId');
-			await hideGame(c.var.deps, userId, c.req.valid('json').name);
-			return c.json(await gameVisibilityPayload(c.var.deps, userId));
+			const name = c.req.valid('json').name.trim();
+			await deps.ready();
+			await deps.db
+				.insert(hiddenGames)
+				.values({ userId, matchKey: gameMatchKey({ name }), name, createdAt: Date.now() })
+				.onConflictDoNothing();
+			return c.json(await gameVisibilityPayload(deps, userId));
 		}
 	)
 	.delete('/hidden-games/:matchKey', requireVisibilityUser, async (c) => {
+		const deps = c.var.deps;
 		const userId = c.get('userId');
-		await showHiddenGame(c.var.deps, userId, c.req.param('matchKey'));
-		return c.json(await gameVisibilityPayload(c.var.deps, userId));
+		await deps.ready();
+		await deps.db
+			.delete(hiddenGames)
+			.where(
+				and(eq(hiddenGames.userId, userId), eq(hiddenGames.matchKey, c.req.param('matchKey')))
+			);
+		return c.json(await gameVisibilityPayload(deps, userId));
 	});

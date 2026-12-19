@@ -6,18 +6,13 @@ import { createApi } from '../src/lib/server/api';
 import { createServerDeps, type ServerDeps } from '../src/lib/server/deps';
 import { getCachedListings, upsertListings } from '../src/lib/server/db/catalog';
 import { runMigrations } from '../src/lib/server/db/migrate';
-import { renormalizeGameNames } from '../src/lib/server/db/renormalize';
-import { normalizeGameName } from '../src/lib/domain/matching';
-import {
-	DuplicateAccountLinkError,
-	saveEpicSnapshot,
-	saveExternalAccount
-} from '../src/lib/server/db/external-accounts';
-import { deleteCache, getCache, setCache } from '../src/lib/server/db/kv-cache';
 import {
 	listSecondaryAccounts,
+	saveEpicSnapshot,
+	saveExternalAccount,
 	saveSecondaryAccount
-} from '../src/lib/server/db/secondary-accounts';
+} from '../src/lib/server/db/accounts';
+import { deleteCache, getCache, setCache } from '../src/lib/server/db/kv-cache';
 import {
 	externalAccounts,
 	gameListings,
@@ -25,7 +20,7 @@ import {
 	kvCache,
 	secondaryAccountGames
 } from '../src/lib/server/db/schema';
-import { mergeEnrichedMetadata } from '../src/lib/server/providers/enrichment';
+import { DomainError } from '../src/lib/server/errors';
 import {
 	buildSteamGameDetails,
 	verifySteamOpenIdCallback
@@ -35,7 +30,7 @@ import {
 	extractCookies,
 	makeListing,
 	mockEpicApi,
-	mockFetch,
+	mockSteamApi,
 	refuseFetch,
 	secondAccountProblem,
 	steamAnswer,
@@ -130,22 +125,6 @@ describe('Turso/libSQL persistence & Hono API', () => {
 	afterEach(() => {
 		client.close();
 		vi.unstubAllEnvs();
-	});
-
-	it('finds games saved under the old name normalizer once their names are recomputed', async () => {
-		await client.execute(
-			"INSERT INTO games (id, normalized_name, name, kind, created_at, updated_at) VALUES ('g-ac', 'assassin s creed', 'Assassin''s Creed', 'game', 0, 0)"
-		);
-
-		const report = await renormalizeGameNames(client, normalizeGameName);
-		await upsertListings(deps, 'epic', [makeListing('epic-ac', "Assassin's Creed")]);
-
-		expect(report).toEqual({ updated: 1, collisions: [] });
-		expect((await getCachedListings(deps, 'epic', ['epic-ac'])).get('epic-ac')?.gameId).toBe(
-			'g-ac'
-		);
-		const [{ value: gameCount }] = await deps.db.select({ value: count() }).from(games);
-		expect(gameCount).toBe(1);
 	});
 
 	it('kv-cache expires TTL entries and cleans them up on read', async () => {
@@ -382,33 +361,28 @@ describe('Turso/libSQL persistence & Hono API', () => {
 		]);
 	});
 
-	it('Better Auth email sign-up, sign-in, and session resolution on GET /api/me work end-to-end', async () => {
+	it('resolves Better Auth sign-in sessions and guards unverified Steam link and anonymous Epic friend library', async () => {
 		await signUpAndGetCookie('PlayerOne', 'player1@example.com');
-
 		const signInRes = await req('http://localhost:5173/api/auth/sign-in/email', {
 			method: 'POST',
 			headers: { origin: 'http://localhost:5173' },
 			body: { email: 'player1@example.com', password: 'Password123!' }
 		});
-		expect(signInRes.status, await signInRes.clone().text()).toBe(200);
-		expect(signInRes.headers.get('set-cookie')).toBeTruthy();
-
-		const cookieHeader = extractCookies(signInRes);
-		const { res: meRes, body: me } = await reqJson('http://localhost:5173/api/me', {
-			cookie: cookieHeader
+		expect(signInRes.status).toBe(200);
+		const cookie = extractCookies(signInRes);
+		expect((await reqJson('/api/me', { cookie })).body.user).toMatchObject({
+			email: 'player1@example.com',
+			name: 'PlayerOne'
 		});
-		expect(meRes.status).toBe(200);
-		expect(me.user).toMatchObject({ email: 'player1@example.com', name: 'PlayerOne' });
-
-		// POST /api/steam/link must reject squatting without signed OpenID proof cookie
-		const linkRes = await req('http://localhost:5173/api/steam/link', {
-			method: 'POST',
-			cookie: cookieHeader,
-			body: { steamId: '76561198000000001' }
-		});
-		expect(linkRes.status).toBe(403);
-
-		// GET /api/epic/friend-library/:userId must require caller Epic auth (blocks IDOR)
+		expect(
+			(
+				await req('/api/steam/link', {
+					method: 'POST',
+					cookie,
+					body: { steamId: '76561198000000001' }
+				})
+			).status
+		).toBe(403);
 		expect((await req('/api/epic/friend-library/some-victim-user-id')).status).toBe(401);
 	});
 
@@ -446,26 +420,27 @@ describe('Turso/libSQL persistence & Hono API', () => {
 
 	it('reads Steam prices in a currency from its store in one request and serves them again from the cache', async () => {
 		const asked: string[] = [];
-		fakeFetch = mockFetch((rawUrl) => {
-			const url = new URL(rawUrl);
-			const cc = url.searchParams.get('cc');
-			asked.push(`${cc}:${url.searchParams.get('appids')}`);
-			return Response.json({
-				'620': {
-					success: true,
-					data: {
-						price_overview: {
-							currency: cc === 'cl' ? 'CLP' : 'JPY',
-							initial: 649900,
-							final: 130000,
-							discount_percent: 80,
-							final_formatted: cc === 'cl' ? 'CLP$ 1.300' : '¥ 280'
+		fakeFetch = mockSteamApi({
+			appDetails: (url, appIds) => {
+				const cc = url.searchParams.get('cc');
+				asked.push(`${cc}:${appIds}`);
+				return Response.json({
+					'620': {
+						success: true,
+						data: {
+							price_overview: {
+								currency: cc === 'cl' ? 'CLP' : 'JPY',
+								initial: 649900,
+								final: 130000,
+								discount_percent: 80,
+								final_formatted: cc === 'cl' ? 'CLP$ 1.300' : '¥ 280'
+							}
 						}
-					}
-				},
-				'570': { success: true, data: [] },
-				'99': { success: false }
-			});
+					},
+					'570': { success: true, data: [] },
+					'99': { success: false }
+				});
+			}
 		});
 
 		const pesos = await regionalPrices('CLP');
@@ -493,9 +468,9 @@ describe('Turso/libSQL persistence & Hono API', () => {
 			})
 		]);
 
-		fakeFetch = mockFetch((url) => {
-			if (url.includes('GetOwnedGames')) {
-				return Response.json({
+		fakeFetch = mockSteamApi({
+			ownedGames: () =>
+				Response.json({
 					response: {
 						game_count: 2,
 						games: [
@@ -503,23 +478,23 @@ describe('Turso/libSQL persistence & Hono API', () => {
 							{ appid: 400, name: 'Portal', playtime_forever: 60 }
 						]
 					}
-				});
-			}
-			if (url.includes('appdetails?appids=400')) {
-				return Response.json({
-					'400': {
-						success: true,
-						data: {
-							name: 'Portal',
-							type: 'game',
-							header_image: 'https://steam.cdn/400.jpg',
-							short_description: 'Puzzle game',
-							genres: [{ description: 'Puzzle' }],
-							categories: [{ description: 'Single-player' }]
-						}
-					}
-				});
-			}
+				}),
+			appDetails: (_, appIds) =>
+				appIds === '400'
+					? Response.json({
+							'400': {
+								success: true,
+								data: {
+									name: 'Portal',
+									type: 'game',
+									header_image: 'https://steam.cdn/400.jpg',
+									short_description: 'Puzzle game',
+									genres: [{ description: 'Puzzle' }],
+									categories: [{ description: 'Single-player' }]
+								}
+							}
+						})
+					: undefined
 		});
 
 		const ownerCookie = steamProofCookie('76561198000000001');
@@ -563,8 +538,9 @@ describe('Turso/libSQL persistence & Hono API', () => {
 
 		expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
 		const rejected = results.find((r) => r.status === 'rejected');
-		expect(rejected?.status === 'rejected' && rejected.reason).toBeInstanceOf(
-			DuplicateAccountLinkError
+		expect(rejected?.status === 'rejected' && rejected.reason).toBeInstanceOf(DomainError);
+		expect(rejected?.status === 'rejected' && (rejected.reason as DomainError).code).toBe(
+			'account_duplicate_other'
 		);
 		const rows = await deps.db
 			.select()
@@ -848,20 +824,18 @@ describe('Turso/libSQL persistence & Hono API', () => {
 		await saveExternalAccount(deps, owner.userId, 'steam', '76561198000000010');
 		await saveExternalAccount(deps, friend.userId, 'steam', '76561198000000020');
 
-		fakeFetch = mockFetch((url) => {
-			if (url.includes('GetFriendList')) {
-				return Response.json({
+		fakeFetch = mockSteamApi({
+			friendList: () =>
+				Response.json({
 					friendslist: {
 						friends: [{ steamid: '76561198000000020' }, { steamid: '76561198000000030' }]
 					}
-				});
-			}
-			if (url.includes('GetPlayerSummaries')) {
-				return steamPlayersResponse(['76561198000000020', '76561198000000030'], 3, {
+				}),
+			playerSummaries: () =>
+				steamPlayersResponse(['76561198000000020', '76561198000000030'], 3, {
 					'76561198000000020': 'Linked',
 					'76561198000000030': 'Stranger'
-				});
-			}
+				})
 		});
 
 		const { res: ownerRes, body: ownerBody } = await reqJson(
@@ -887,17 +861,11 @@ describe('Turso/libSQL persistence & Hono API', () => {
 		const STRANGER = '76561198000000030';
 		const SISTER = '76561198000000040';
 
-		fakeFetch = mockFetch((url) => {
-			if (url.includes('GetFriendList')) {
-				const of = new URL(url).searchParams.get('steamid');
-				return Response.json({ friendslist: { friends: of === ME ? [{ steamid: FRIEND }] : [] } });
-			}
-			if (url.includes('GetOwnedGames')) {
-				return Response.json({ response: { game_count: 1, games: [{ appid: 620 }] } });
-			}
-			if (url.includes('GetPlayerSummaries')) {
-				return steamPlayersResponse(new URL(url).searchParams.get('steamids')?.split(',') ?? []);
-			}
+		fakeFetch = mockSteamApi({
+			friendList: (_, of) =>
+				Response.json({ friendslist: { friends: of === ME ? [{ steamid: FRIEND }] : [] } }),
+			ownedGames: () => Response.json({ response: { game_count: 1, games: [{ appid: 620 }] } }),
+			playerSummaries: (_, ids) => steamPlayersResponse(ids)
 		});
 
 		// Without Steam connected, no library is served, not even a public one.
@@ -952,18 +920,13 @@ describe('Turso/libSQL persistence & Hono API', () => {
 		await saveExternalAccount(deps, friend.userId, 'steam', FRIEND);
 		await saveExternalAccount(deps, stranger.userId, 'steam', STRANGER);
 
-		fakeFetch = mockFetch((url) => {
-			if (url.includes('GetPlayerSummaries')) {
-				return steamPlayersResponse(new URL(url).searchParams.get('steamids')?.split(',') ?? []);
-			}
-			if (url.includes('GetFriendList')) {
-				const of = new URL(url).searchParams.get('steamid');
-				return Response.json({
+		fakeFetch = mockSteamApi({
+			playerSummaries: (_, ids) => steamPlayersResponse(ids),
+			friendList: (_, of) =>
+				Response.json({
 					friendslist: { friends: of === FRIEND ? [{ steamid: OWNER }] : [] }
-				});
-			}
-			if (url.includes('GetOwnedGames')) {
-				const of = new URL(url).searchParams.get('steamid');
+				}),
+			ownedGames: (_, of) => {
 				const owned = of === '76561198000000041' ? [{ appid: 620, name: 'Portal 2' }] : [];
 				return Response.json({ response: { game_count: owned.length, games: owned } });
 			}
@@ -1019,20 +982,21 @@ describe('Turso/libSQL persistence & Hono API', () => {
 		// Another account's token is refused before Steam is asked (any fetch fails the test).
 		expect((await read({ sessionKey: webToken(SISTER) })).status).toBe(403);
 
-		fakeFetch = mockFetch((url) => {
-			if (url.includes('GetOwnedGames') && url.includes(`access_token=${token}`)) {
-				return Response.json({
-					response: {
-						game_count: 2,
-						games: [
-							{ appid: 570, name: 'Dota 2', playtime_forever: 1200 },
-							{ appid: 440, name: 'Mine', playtime_forever: 0 }
-						]
-					}
-				});
-			}
-			if (url.includes('IFriendsListService/GetFriendsList')) {
-				return Response.json({
+		fakeFetch = mockSteamApi({
+			ownedGames: (url) =>
+				url.searchParams.get('access_token') === token
+					? Response.json({
+							response: {
+								game_count: 2,
+								games: [
+									{ appid: 570, name: 'Dota 2', playtime_forever: 1200 },
+									{ appid: 440, name: 'Mine', playtime_forever: 0 }
+								]
+							}
+						})
+					: undefined,
+			friendsListService: () =>
+				Response.json({
 					response: {
 						friendslist: {
 							friends: [
@@ -1042,18 +1006,16 @@ describe('Turso/libSQL persistence & Hono API', () => {
 							]
 						}
 					}
-				});
-			}
-			if (url.includes('GetFamilyGroupForUser')) {
-				return Response.json({
+				}),
+			familyGroup: () =>
+				Response.json({
 					response: {
 						family_groupid: '123456',
 						family_group: { name: 'Home', members: [{ steamid: OWNER }, { steamid: SISTER }] }
 					}
-				});
-			}
-			if (url.includes('GetSharedLibraryApps')) {
-				return Response.json({
+				}),
+			sharedLibraryApps: () =>
+				Response.json({
 					response: {
 						apps: [
 							{ appid: 620, name: 'Portal 2', owner_steamids: [SISTER], exclude_reason: 0 },
@@ -1061,10 +1023,9 @@ describe('Turso/libSQL persistence & Hono API', () => {
 							{ appid: 440, name: 'Mine', owner_steamids: [OWNER], exclude_reason: 0 }
 						]
 					}
-				});
-			}
-			if (url.includes('GetPlayerSummaries')) return steamPlayersResponse([]);
-			if (url.includes('appdetails')) return Response.json({ '620': { success: false } });
+				}),
+			playerSummaries: () => steamPlayersResponse([]),
+			appDetails: () => Response.json({ '620': { success: false } })
 		});
 
 		// Pasted as the steamLoginSecure cookie value: `<steamid>||<token>`, URL-encoded.
@@ -1099,18 +1060,14 @@ describe('Turso/libSQL persistence & Hono API', () => {
 		// A Web API key does not say whose it is: refused before Steam is asked.
 		expect((await read({ apiKey: 'A'.repeat(32) })).status).toBe(409);
 
-		fakeFetch = mockFetch((url) => {
-			const token = new URL(url).searchParams.get('access_token') ?? '';
+		fakeFetch = mockSteamApi({
 			// A public library answers even a forged key; the friend list does not.
-			if (url.includes('GetOwnedGames')) {
-				return Response.json({ response: { game_count: 1, games: [{ appid: 570 }] } });
-			}
-			if (url.includes('IFriendsListService/GetFriendsList')) {
-				return validTokens.has(token)
+			ownedGames: () => Response.json({ response: { game_count: 1, games: [{ appid: 570 }] } }),
+			friendsListService: (url) =>
+				validTokens.has(url.searchParams.get('access_token') ?? '')
 					? Response.json({ response: { friendslist: { friends: [] } } })
-					: new Response('', { status: 401 });
-			}
-			if (url.includes('GetFamilyGroupForUser')) return Response.json({ response: {} });
+					: new Response('', { status: 401 }),
+			familyGroup: () => Response.json({ response: {} })
 		});
 
 		const forged = webToken(NEWCOMER).replace('signature-checked-by-steam', 'forged');
@@ -1150,13 +1107,9 @@ describe('Turso/libSQL persistence & Hono API', () => {
 			{ appid: 9001, name: 'Adult Game' },
 			{ appid: 9002, name: 'Embarrassing Game' }
 		];
-		fakeFetch = mockFetch((url) => {
-			if (url.includes('GetOwnedGames')) {
-				return Response.json({ response: { game_count: library.length, games: library } });
-			}
-			if (url.includes('ISteamUser/GetFriendList')) {
-				return Response.json({ friendslist: { friends: [{ steamid: VIEWER }] } });
-			}
+		fakeFetch = mockSteamApi({
+			ownedGames: () => Response.json({ response: { game_count: library.length, games: library } }),
+			friendList: () => Response.json({ friendslist: { friends: [{ steamid: VIEWER }] } })
 		});
 
 		// Nobody chose for an account outside QuickCoop: adult games stay out.
@@ -1239,14 +1192,15 @@ describe('Turso/libSQL persistence & Hono API', () => {
 				{ appid: 9301, name: 'Adult Game' }
 			]
 		};
-		fakeFetch = mockFetch((url) => {
-			if (url.includes('GetOwnedGames') && url.includes(`access_token=${token}`)) {
-				const owned = libraries[new URL(url).searchParams.get('steamid') ?? ''];
+		fakeFetch = mockSteamApi({
+			ownedGames: (url, steamId) => {
+				if (url.searchParams.get('access_token') !== token) return;
+				const owned = libraries[steamId];
 				// Steam answers an empty response for a library it does not show to this viewer.
 				return Response.json({ response: owned ? { game_count: owned.length, games: owned } : {} });
-			}
-			if (url.includes('IFriendsListService/GetFriendsList')) {
-				return Response.json({
+			},
+			friendsListService: () =>
+				Response.json({
 					response: {
 						friendslist: {
 							friends: [CHOOSER, STRANGER, CLOSED].map((id) => ({
@@ -1255,10 +1209,9 @@ describe('Turso/libSQL persistence & Hono API', () => {
 							}))
 						}
 					}
-				});
-			}
-			if (url.includes('GetFamilyGroupForUser')) return Response.json({ response: {} });
-			if (url.includes('GetPlayerSummaries')) return steamPlayersResponse([]);
+				}),
+			familyGroup: () => Response.json({ response: {} }),
+			playerSummaries: () => steamPlayersResponse([])
 		});
 
 		const { res, body } = await reqJson('/api/steam/access', {
@@ -1303,18 +1256,17 @@ describe('Turso/libSQL persistence & Hono API', () => {
 			],
 			[FRIEND]: [{ appid: 440, name: 'Team Fortress 2' }]
 		};
-		fakeFetch = mockFetch((url) => {
-			const params = new URL(url).searchParams;
-			if (url.includes('GetOwnedGames') && params.get('key') === userKey) {
-				const owned = libraries[params.get('steamid') ?? ''];
+		fakeFetch = mockSteamApi({
+			ownedGames: (url, steamId) => {
+				if (url.searchParams.get('key') !== userKey) return;
+				const owned = libraries[steamId];
 				return Response.json({ response: owned ? { game_count: owned.length, games: owned } : {} });
-			}
-			if (url.includes('ISteamUser/GetFriendList') && params.get('key') === userKey) {
-				return Response.json({ friendslist: { friends: [{ steamid: FRIEND }] } });
-			}
-			if (url.includes('GetPlayerSummaries')) {
-				return steamPlayersResponse([FRIEND], 1, { [FRIEND]: 'Friend' });
-			}
+			},
+			friendList: (url) =>
+				url.searchParams.get('key') === userKey
+					? Response.json({ friendslist: { friends: [{ steamid: FRIEND }] } })
+					: undefined,
+			playerSummaries: () => steamPlayersResponse([FRIEND], 1, { [FRIEND]: 'Friend' })
 		});
 
 		expect(
@@ -1354,14 +1306,13 @@ describe('Turso/libSQL persistence & Hono API', () => {
 				providerMeta: { appId: 9100, isNsfw: true }
 			})
 		]);
-		fakeFetch = mockFetch((url) => {
-			if (url.includes('GetOwnedGames')) {
-				return Response.json({
+		fakeFetch = mockSteamApi({
+			ownedGames: () =>
+				Response.json({
 					response: { game_count: 1, games: [{ appid: 9100, name: 'Gory Shooter' }] }
-				});
-			}
-			if (url.includes('appdetails')) {
-				return Response.json({
+				}),
+			appDetails: () =>
+				Response.json({
 					'9100': {
 						success: true,
 						data: {
@@ -1372,8 +1323,7 @@ describe('Turso/libSQL persistence & Hono API', () => {
 							categories: [{ id: 9, description: 'Co-op' }]
 						}
 					}
-				});
-			}
+				})
 		});
 
 		const { res, body } = await reqJson(`/api/steam/library?steamId=${PLAYER}`, {
@@ -1394,10 +1344,9 @@ describe('Turso/libSQL persistence & Hono API', () => {
 		const owner = await signUpAndGetCookie('Saver', 'saver@example.com');
 		await saveExternalAccount(deps, owner.userId, 'steam', OWNER);
 
-		fakeFetch = mockFetch((url) => {
-			const withUserKey = url.includes(`key=${USER_KEY}`);
-			if (url.includes('GetOwnedGames')) {
-				if (withUserKey && keyReadsLibrary) {
+		fakeFetch = mockSteamApi({
+			ownedGames: (url) => {
+				if (url.searchParams.get('key') === USER_KEY && keyReadsLibrary) {
 					return Response.json({
 						response: {
 							game_count: 1,
@@ -1407,15 +1356,12 @@ describe('Turso/libSQL persistence & Hono API', () => {
 				}
 				// The server's key, or a key of another account, sees nothing of a private library.
 				return Response.json({ response: {} });
-			}
-			if (url.includes('ISteamUser/GetFriendList')) {
-				return withUserKey
+			},
+			friendList: (url) =>
+				url.searchParams.get('key') === USER_KEY
 					? Response.json({ friendslist: { friends: [{ steamid: VIEWER }] } })
-					: new Response('', { status: 401 });
-			}
-			if (url.includes('GetPlayerSummaries')) {
-				return steamPlayersResponse(new URL(url).searchParams.get('steamids')?.split(',') ?? [], 1);
-			}
+					: new Response('', { status: 401 }),
+			playerSummaries: (_, ids) => steamPlayersResponse(ids, 1)
 		});
 
 		const readWithKey = () =>
@@ -1512,12 +1458,12 @@ describe('Turso/libSQL persistence & Hono API', () => {
 			await secondAccountProblem(
 				saveSecondaryAccount(deps, ana.userId, 'steam', '76561190000000001', null)
 			)
-		).toBe('main-account');
+		).toBe('second_main_account');
 		expect(
 			await secondAccountProblem(
 				saveSecondaryAccount(deps, ana.userId, 'steam', '76561190000000002', null)
 			)
-		).toBe('taken');
+		).toBe('second_taken');
 
 		for (const id of ['76561190000000011', '76561190000000012', '76561190000000013']) {
 			await saveSecondaryAccount(deps, ana.userId, 'steam', id, null);
@@ -1527,12 +1473,12 @@ describe('Turso/libSQL persistence & Hono API', () => {
 			await secondAccountProblem(
 				saveSecondaryAccount(deps, ana.userId, 'steam', '76561190000000014', null)
 			)
-		).toBe('limit');
+		).toBe('second_limit');
 		expect(
 			await secondAccountProblem(
 				saveSecondaryAccount(deps, ben.userId, 'steam', '76561190000000011', null)
 			)
-		).toBe('taken');
+		).toBe('second_taken');
 		await saveSecondaryAccount(deps, ana.userId, 'epic', 'epic-ana-alt', null);
 		expect((await listSecondaryAccounts(deps, ana.userId)).map((a) => a.displayName)).toEqual([
 			'Alt',
@@ -1543,7 +1489,7 @@ describe('Turso/libSQL persistence & Hono API', () => {
 
 		await expect(
 			saveExternalAccount(deps, ben.userId, 'steam', '76561190000000012')
-		).rejects.toBeInstanceOf(DuplicateAccountLinkError);
+		).rejects.toBeInstanceOf(DomainError);
 		await expect(saveExternalAccount(deps, ana.userId, 'epic', 'epic-ana-alt')).rejects.toThrow(
 			/one of your additional accounts/
 		);
@@ -1642,75 +1588,61 @@ describe('Turso/libSQL persistence & Hono API', () => {
 		expect(await deps.db.select().from(secondaryAccountGames)).toEqual([]);
 	});
 
-	it('mergeEnrichedMetadata keeps an existing rating and Steam enrichment fills only unrated games', async () => {
-		const ratedTarget = {
-			tags: ['Puzzle'],
-			coopModes: ['Online Co-op'],
-			rating: 95 as number | null,
-			maxPlayers: null as string | null,
-			price: null
-		};
-		mergeEnrichedMetadata(ratedTarget, {
-			tags: ['Puzzle', 'Sci-Fi'],
-			coopModes: ['Online Co-op', 'Split Screen'],
-			rating: 72,
-			maxPlayers: 'Up to 2 players'
-		});
-		expect(ratedTarget.rating).toBe(95);
-		expect(ratedTarget.tags).toEqual(['Puzzle', 'Sci-Fi']);
-		expect(ratedTarget.coopModes).toEqual(['Online Co-op', 'Split Screen']);
-		expect(ratedTarget.maxPlayers).toBe('Up to 2 players');
-
+	it('Steam enrichment keeps an existing rating and fills only unrated games', async () => {
 		vi.stubEnv('IGDB_CLIENT_ID', 'test-igdb-id');
 		vi.stubEnv('IGDB_CLIENT_SECRET', 'test-igdb-secret');
 
-		fakeFetch = mockFetch((url) => {
-			if (url.includes('appdetails?appids=620')) {
-				return Response.json({
-					'620': {
-						success: true,
-						data: {
-							name: 'Portal 2',
-							type: 'game',
-							metacritic: { score: 95 },
-							genres: [{ description: 'Puzzle' }],
-							categories: [
-								{ id: 38, description: 'Online Co-op' },
-								{ id: 62, description: 'Family Sharing' }
-							]
+		fakeFetch = mockSteamApi({
+			appDetails: (_, appIds) => {
+				if (appIds === '620') {
+					return Response.json({
+						'620': {
+							success: true,
+							data: {
+								name: 'Portal 2',
+								type: 'game',
+								metacritic: { score: 95 },
+								genres: [{ description: 'Puzzle' }],
+								categories: [
+									{ id: 38, description: 'Online Co-op' },
+									{ id: 62, description: 'Family Sharing' }
+								]
+							}
 						}
-					}
-				});
-			}
-			if (url.includes('appdetails?appids=999')) {
-				return Response.json({
-					'999': {
-						success: true,
-						data: {
+					});
+				}
+				if (appIds === '999') {
+					return Response.json({
+						'999': {
+							success: true,
+							data: {
+								name: 'Unrated Co-op',
+								type: 'game',
+								genres: [{ description: 'Action' }],
+								categories: [{ description: 'Online Co-op' }]
+							}
+						}
+					});
+				}
+			},
+			fallback: (url) => {
+				if (url.includes('id.twitch.tv/oauth2/token')) {
+					return Response.json({ access_token: 'igdb-test-token', expires_in: 3600 });
+				}
+				if (url.includes('api.igdb.com/v4/games')) {
+					return Response.json([
+						{
 							name: 'Unrated Co-op',
-							type: 'game',
-							genres: [{ description: 'Action' }],
-							categories: [{ description: 'Online Co-op' }]
+							total_rating: 83.6,
+							genres: [{ name: 'Indie' }],
+							multiplayer_modes: [{ onlinecoop: true, onlinecoopmax: 4 }]
 						}
-					}
-				});
-			}
-			if (url.includes('id.twitch.tv/oauth2/token')) {
-				return Response.json({ access_token: 'igdb-test-token', expires_in: 3600 });
-			}
-			if (url.includes('api.igdb.com/v4/games')) {
-				return Response.json([
-					{
-						name: 'Unrated Co-op',
-						total_rating: 83.6,
-						genres: [{ name: 'Indie' }],
-						multiplayer_modes: [{ onlinecoop: true, onlinecoopmax: 4 }]
-					}
-				]);
+					]);
+				}
 			}
 		});
 
-		const { games: loaded } = await buildSteamGameDetails(deps, [620, 999]);
+		const loaded = await buildSteamGameDetails(deps, [620, 999]);
 		const portal = loaded.find((g) => g.appId === 620);
 		const unrated = loaded.find((g) => g.appId === 999);
 		expect(portal?.rating).toBe(95);

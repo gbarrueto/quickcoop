@@ -1,16 +1,16 @@
+import { eq } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { buildSteamFamily } from '$lib/domain/steam-family';
 import type { GameCard } from '$lib/types';
-import { getLinkedAccountId } from '../db/external-accounts';
+import { getLinkedAccountId } from '../db/accounts';
 import { applyOwnerVisibility } from '../db/game-visibility';
+import { steamFamilyGroups } from '../db/schema';
 import {
 	deleteSteamFamily,
 	getSteamFamily,
 	getSteamFamilyApps,
-	isSteamId64,
-	saveManualSteamFamily,
-	setSteamFamilyEnabled,
+	writeSteamFamily,
 	type SharedFamilyApp,
 	type SteamFamilyRecord
 } from '../db/steam-family';
@@ -21,6 +21,7 @@ import {
 	fetchSteamProfiles,
 	resolveSteamAccount
 } from '../providers/steam';
+import { isSteamId64 } from '../providers/utils';
 import {
 	onFailure,
 	requireLinkedSteam,
@@ -124,12 +125,10 @@ export const steamFamily = new Hono<ApiEnv>()
 		async (c) => {
 			const userId = c.get('userId');
 			const steamId = c.get('steamId');
-			const family = await saveManualSteamFamily(
-				c.var.deps,
-				userId,
-				steamId,
-				c.req.valid('json').memberSteamIds
-			);
+			const family = await writeSteamFamily(c.var.deps, userId, steamId, {
+				source: 'manual',
+				memberSteamIds: c.req.valid('json').memberSteamIds
+			});
 			return c.json({ family: await familyPayload(c.var.deps, family, steamId, userId) });
 		}
 	)
@@ -139,8 +138,14 @@ export const steamFamily = new Hono<ApiEnv>()
 		zodJson(z.object({ enabled: z.boolean() }), { error: 'enabled must be true or false.' }),
 		async (c) => {
 			const { enabled } = c.req.valid('json');
-			const updated = await setSteamFamilyEnabled(c.var.deps, c.get('userId'), enabled);
-			if (!updated) {
+			const deps = c.var.deps;
+			await deps.ready();
+			const updated = await deps.db
+				.update(steamFamilyGroups)
+				.set({ enabled, updatedAt: Date.now() })
+				.where(eq(steamFamilyGroups.ownerUserId, c.get('userId')))
+				.returning({ id: steamFamilyGroups.id });
+			if (updated.length === 0) {
 				return c.json(
 					{ error: 'Set up your Steam family first.', code: 'family_setup_first' },
 					404
