@@ -1,5 +1,7 @@
 <script lang="ts">
 	import { parseSteamCurrency, steamCurrencyOptions, type SteamCurrency } from '$lib/domain/currency';
+	import * as m from '$lib/paraglide/messages.js';
+	import { getLocale } from '$lib/paraglide/runtime.js';
 
 	let {
 		value,
@@ -15,7 +17,7 @@
 		class?: string;
 	} = $props();
 
-	const options = steamCurrencyOptions();
+	const options = $derived(steamCurrencyOptions(getLocale()));
 </script>
 
 <select
@@ -25,7 +27,7 @@
 	onchange={(event) => onchange(parseSteamCurrency(event.currentTarget.value))}
 	class="rounded-lg border border-border bg-input px-3 py-2 text-sm text-foreground focus:border-primary focus:outline-none disabled:opacity-50 {className}"
 >
-	<option value="">Not chosen (US Dollar)</option>
+	<option value="">{m.common_currency_default()}</option>
 	{#each options as option (option.code)}
 		<option value={option.code}>{option.label}</option>
 	{/each}

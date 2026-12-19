@@ -1,4 +1,5 @@
 <script lang="ts">
+	import * as m from '$lib/paraglide/messages.js';
 	import { CONNECTOR_STORE_URL } from '$lib/qcoop-connector';
 	import GuideLink from './GuideLink.svelte';
 
@@ -6,56 +7,59 @@
 </script>
 
 <p>
-	QCoop Connector is a browser extension. It reads your Steam account with the Steam session already
-	open in your browser, so there is no key to copy. QuickCoop
-	<strong class="hl-safe">uses that session once and does not keep it</strong>.
+	{m.guide_conn_intro_prefix()}
+	<strong class="hl-safe">{m.guide_conn_intro_hl()}</strong>.
 </p>
 
 <ol class="flex list-decimal flex-col gap-2 pl-5">
 	<li>
-		Install
+		{m.guide_conn_step1_action()}
 		<a href={CONNECTOR_STORE_URL} target="_blank" rel="noopener noreferrer" class="text-link"
-			>QCoop Connector from the Chrome Web Store</a
-		>. It works in Chrome, Edge, Brave and other browsers built on Chrome. It is
-		<strong class="hl">not available for Firefox or Safari</strong>.
+			>{m.guide_conn_step1_link()}</a
+		>{m.guide_conn_step1_mid()}
+		<strong class="hl">{m.guide_conn_step1_hl()}</strong>.
 	</li>
 	<li>
-		Sign in to
+		{m.guide_conn_step2_prefix()}
 		<a
 			href="https://store.steampowered.com/login/"
 			target="_blank"
 			rel="noopener noreferrer"
-			class="text-link">the Steam store</a
+			class="text-link">{m.access_session_step1_link()}</a
 		>
-		in the same browser, with the Steam account you use on QuickCoop.
+		{m.guide_conn_step2_suffix()}
 	</li>
 	<li>
-		Come back to the QuickCoop tab and choose <strong class="hl">Read with QCoop Connector</strong>.
+		{m.guide_conn_step3_prefix()}
+		<strong class="hl">{m.access_read_with_connector()}</strong>{m.guide_conn_step3_suffix()}
 	</li>
 </ol>
 
 <svelte:element this={level} class="pt-2 text-[15px] font-semibold text-foreground">
-	What it can reach
+	{m.guide_conn_reach_title()}
 </svelte:element>
 <p>
-	The browser asks you to allow it to read Epic Games, the Steam store and QuickCoop. It gives
-	QuickCoop your Steam session only when you ask for a read. Once you link a Steam account to
-	QuickCoop, it gives the session only for that account.
+	{m.guide_conn_reach_body()}
 </p>
 
 <svelte:element this={level} class="pt-2 text-[15px] font-semibold text-foreground">
-	QuickCoop says it is out of date
+	{m.guide_conn_outdated_title()}
 </svelte:element>
 <p>
-	The browser updates extensions on its own within a few hours. To update it now, open
-	<strong class="hl">chrome://extensions</strong>, turn on <strong class="hl">Developer mode</strong>
-	and choose <strong class="hl">Update</strong>.
+	{m.guide_conn_outdated_prefix()}
+	<strong class="hl">chrome://extensions</strong>{m.guide_conn_outdated_mid1()}
+	<strong class="hl">{m.guide_conn_dev_mode()}</strong>
+	{m.guide_conn_outdated_mid2()}
+	<strong class="hl">{m.common_update()}</strong>{m.guide_conn_outdated_suffix()}
 </p>
 
 <svelte:element this={level} class="pt-2 text-[15px] font-semibold text-foreground">
-	Without the extension
+	{m.guide_conn_without_title()}
 </svelte:element>
 <p>
-	Paste your <GuideLink topic="session-key">Steam session key</GuideLink> or a
-	<GuideLink topic="web-api-key">Steam Web API key</GuideLink> instead.
+	{m.guide_conn_without_prefix()}
+	<GuideLink topic="session-key">{m.help_guide_session_title()}</GuideLink>
+	{m.guide_conn_without_mid()}
+	<GuideLink topic="web-api-key">{m.help_guide_apikey_title()}</GuideLink>
+	{m.guide_conn_without_suffix()}
 </p>

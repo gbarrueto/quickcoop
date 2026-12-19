@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { ArrowLeft, ExternalLink, X } from '@lucide/svelte';
+	import * as m from '$lib/paraglide/messages.js';
 	import { STEAM_GUIDES } from './steam-guides';
 	import { setGuideNavigator, steamGuidePath, type SteamGuideTopic } from './steam-guide-topics';
 
@@ -40,7 +41,7 @@
 			<button
 				type="button"
 				onclick={onBack}
-				aria-label="Back"
+				aria-label={m.help_back()}
 				class="pill-btn is-icon size-[2.125rem] shrink-0"
 			>
 				<ArrowLeft class="h-4 w-4" />
@@ -53,7 +54,7 @@
 				{@attach focusTitle}
 				class="text-lg font-semibold focus:outline-none"
 			>
-				{guide.title}
+				{guide.title()}
 			</h2>
 		{/key}
 	</div>
@@ -61,7 +62,7 @@
 		<button
 			type="button"
 			onclick={onClose}
-			aria-label="Close guide"
+			aria-label={m.help_close_guide()}
 			class="absolute top-3 right-3 rounded-full p-1.5 text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground"
 		>
 			<X class="h-4 w-4" />
@@ -80,7 +81,7 @@
 			class="pill-btn is-sm is-ghost gap-1.5 self-start"
 		>
 			<ExternalLink class="h-3.5 w-3.5" />
-			Open as a page
+			{m.help_open_as_page()}
 		</a>
 	{/if}
 </article>

@@ -6,6 +6,7 @@
 	import EpicSyncSteps from '$lib/components/landing/EpicSyncSteps.svelte';
 	import { EpicConnectFlow } from '$lib/components/landing/epic-connect-flow.svelte';
 	import { STORES, type AccountStore } from '$lib/platforms';
+	import * as m from '$lib/paraglide/messages.js';
 	import { secondAccountsStore } from '$lib/stores/second-accounts.svelte';
 
 	let {
@@ -34,7 +35,9 @@
 	});
 
 	let storeName = $derived(STORES[store].name);
-	let title = $derived(updating ? `Update ${updating}` : `Add an additional ${storeName} account`);
+	let title = $derived(
+		updating ? m.second_update_title({ name: updating }) : m.second_add_title({ store: storeName })
+	);
 
 	async function signInWithSteam() {
 		const { added, error } = await secondAccountsStore.addSteam();
@@ -63,17 +66,15 @@
 
 	<div class="space-y-5 px-6 py-6">
 		<p class="text-sm text-muted-foreground">
-			Its games count as yours when you match.
-			<strong class="hl-safe">Friends and sign-in stay with your main account</strong>.
+			{m.second_desc_prefix()}
+			<strong class="hl-safe">{m.second_desc_hl()}</strong>.
 		</p>
 		<p class="text-sm text-muted-foreground">
-			<strong class="hl-caution"
-				>{storeName} signs in with the account already open in this browser.</strong
-			>
+			<strong class="hl-caution">{m.second_browser_warn({ store: storeName })}</strong>
 			{#if store === 'steam'}
-				Sign out of Steam on steamcommunity.com first, then sign in here with the other account.
+				{m.second_signout_steam()}
 			{:else}
-				Sign out on epicgames.com first, then sign in here with the other account.
+				{m.second_signout_epic()}
 			{/if}
 		</p>
 
@@ -85,10 +86,10 @@
 					disabled={secondAccountsStore.busy === 'steam'}
 					class="inline-flex cursor-pointer items-center justify-center overflow-hidden rounded-md border border-border bg-[#171a21] transition-opacity hover:opacity-90 disabled:opacity-60"
 				>
-					<img src="/sits_01.png" alt="Sign in with Steam" width="180" height="42" />
+					<img src="/sits_01.png" alt={m.steam_sign_in_heading()} width="180" height="42" />
 				</button>
 				{#if secondAccountsStore.busy === 'steam'}
-					<p class="text-sm text-primary">Waiting for Steam</p>
+					<p class="text-sm text-primary">{m.steam_waiting()}</p>
 				{/if}
 			</div>
 		{:else}

@@ -2,6 +2,8 @@
 	import { CircleCheckBig } from '@lucide/svelte';
 	import HelpLink from '$lib/components/help/HelpLink.svelte';
 	import Modal from '$lib/components/Modal.svelte';
+	import * as m from '$lib/paraglide/messages.js';
+	import { getLocale } from '$lib/paraglide/runtime.js';
 	import { sessionStore } from '$lib/stores/session.svelte';
 	import { steamAccessStore } from '$lib/stores/steam-access.svelte';
 	import SteamAccessForm from './SteamAccessForm.svelte';
@@ -33,30 +35,31 @@
 	let access = $derived(steamAccessStore.access);
 	let readOn = $derived(
 		access
-			? new Date(access.syncedAt).toLocaleDateString(undefined, {
+			? new Date(access.syncedAt).toLocaleDateString(getLocale(), {
 					day: 'numeric',
 					month: 'short',
 					year: 'numeric'
 				})
 			: null
 	);
-	let counts = $derived(
-		access
-			? [
-					`${access.gameCount} ${access.gameCount === 1 ? 'game' : 'games'}`,
-					access.friendCount === null
-						? null
-						: `${access.friendCount} ${access.friendCount === 1 ? 'friend' : 'friends'}`
-				]
-					.filter(Boolean)
-					.join(' and ')
-			: ''
-	);
+	let counts = $derived.by(() => {
+		if (!access) return '';
+		const games =
+			access.gameCount === 1
+				? m.access_games_one()
+				: m.access_games_many({ count: access.gameCount });
+		if (access.friendCount === null) return games;
+		const friends =
+			access.friendCount === 1
+				? m.library_friend_one()
+				: m.library_friend_many({ count: access.friendCount });
+		return m.access_counts_with_friends({ games, friends });
+	});
 	let familyNote = $derived(
 		steamAccessStore.lastFamilyRead === 'found'
-			? 'Your Steam family was updated too.'
+			? m.access_family_updated()
 			: steamAccessStore.lastFamilyRead === 'none'
-				? 'Steam lists you in no Steam family.'
+				? m.access_family_none()
 				: null
 	);
 
@@ -79,59 +82,64 @@
 			<CircleCheckBig class="h-10 w-10 text-primary" />
 			<div class="flex flex-col gap-2">
 				<h2 class="text-lg font-semibold">
-					{linkedBefore ? 'Steam account read' : 'Steam connected'}
+					{linkedBefore ? m.access_done_read_title() : m.landing_steam_connected()}
 				</h2>
 				{#if inBrowser}
 					<p class="text-sm text-muted-foreground">
-						QuickCoop saved <strong class="hl">{counts}</strong>
-						<strong class="hl-safe">in this browser only</strong>, so they count even if your
-						Steam library is private.
+						{m.access_done_browser_prefix()} <strong class="hl">{counts}</strong>
+						<strong class="hl-safe">{m.access_done_browser_hl()}</strong>{m.access_done_browser_suffix()}
 					</p>
 					{#if friendsRead}
 						<p class="text-sm text-muted-foreground">
-							The games of {friendsRead} {friendsRead === 1 ? 'friend' : 'friends'} were saved too,
-							for matching with them.
+							{friendsRead === 1
+								? m.access_done_friends_browser_one()
+								: m.access_done_friends_browser_many({ count: friendsRead })}
 						</p>
 					{/if}
 				{:else}
 					<p class="text-sm text-muted-foreground">
 						{#if !linkedBefore && steamAccessStore.profile}
-							{steamAccessStore.profile.name} is now your Steam account on QuickCoop.
+							{m.access_done_linked_profile({ name: steamAccessStore.profile.name })}
 						{/if}
-						QuickCoop saved <strong class="hl">{counts}</strong>, so they count
-						<strong class="hl-safe">even if your Steam library is private</strong>.
+						{m.access_done_browser_prefix()} <strong class="hl">{counts}</strong>{m.access_done_account_mid()}
+						<strong class="hl-safe">{m.access_done_private_hl()}</strong>{m.access_done_account_suffix()}
 						{familyNote ?? ''}
 					</p>
 					{#if friendsRead}
 						<p class="text-sm text-muted-foreground">
-							The games of {friendsRead} {friendsRead === 1 ? 'friend' : 'friends'} were saved
-							<strong class="hl-safe">in this browser only</strong>, for matching with them.
+							{friendsRead === 1
+								? m.access_done_friends_account_one_prefix()
+								: m.access_done_friends_account_many_prefix({ count: friendsRead })}
+							<strong class="hl-safe">{m.access_done_browser_hl()}</strong>{m.access_done_friends_account_suffix()}
 						</p>
 					{/if}
 				{/if}
 			</div>
-			<button type="button" onclick={() => (open = false)} class="pill-btn">Done</button>
+			<button type="button" onclick={() => (open = false)} class="pill-btn">
+				{m.access_done_btn()}
+			</button>
 		</div>
 	{:else}
 		<div class="flex flex-col gap-6 p-5 sm:p-6">
 			<div class="flex flex-col gap-3 pr-8">
-				<h2 class="text-lg font-semibold">{linked ? 'Steam access' : 'Connect Steam'}</h2>
+				<h2 class="text-lg font-semibold">
+					{linked ? m.account_steam_access() : m.steam_connect_title()}
+				</h2>
 				{#if inBrowser}
 					<p class="text-sm text-muted-foreground">
-						QuickCoop reads your games and friend list with your own access to Steam, and keeps
-						them <strong class="hl-safe">in this browser only</strong>. They then count
-						<strong class="hl">even if your Steam library is private</strong>.
+						{m.access_desc_browser_prefix()}
+						<strong class="hl-safe">{m.access_done_browser_hl()}</strong>{m.access_desc_browser_mid()}
+						<strong class="hl">{m.access_done_private_hl()}</strong>{m.access_done_account_suffix()}
 					</p>
 				{:else}
 					<p class="text-sm text-muted-foreground">
-						QuickCoop reads your games, friend list and Steam family with your own access to Steam.
-						Your games then count for you and your friends
-						<strong class="hl">even if your Steam library is private</strong>.
+						{m.access_desc_account_prefix()}
+						<strong class="hl">{m.access_done_private_hl()}</strong>{m.access_done_account_suffix()}
 					</p>
 				{/if}
-				{#if access}
+				{#if access && readOn}
 					<p class="text-sm text-muted-foreground">
-						Last read on {readOn}: {counts}. Read again to bring new games.
+						{m.access_last_read({ date: readOn, counts })}
 					</p>
 				{/if}
 			</div>
@@ -141,12 +149,11 @@
 			{#if !linked && onSignIn}
 				<div class="flex flex-col gap-2 border-t border-border/60 pt-5">
 					<p class="text-sm text-muted-foreground">
-						Or connect Steam without giving access. QuickCoop then sees only what your Steam
-						privacy settings make public.
+						{m.access_or_signin_desc()}
 						<HelpLink topic="privacy" />
 					</p>
 					<button type="button" onclick={signInInstead} class="pill-btn is-sm self-start">
-						Sign in through Steam
+						{m.access_signin_instead()}
 					</button>
 				</div>
 			{/if}
@@ -158,7 +165,7 @@
 					disabled={steamAccessStore.reading}
 					class="pill-btn is-danger is-ghost self-start"
 				>
-					Forget saved games and friends
+					{m.access_forget_btn()}
 				</button>
 			{/if}
 		</div>

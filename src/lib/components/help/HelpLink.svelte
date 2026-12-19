@@ -1,5 +1,6 @@
 <script lang="ts">
 	import Modal from '$lib/components/Modal.svelte';
+	import * as m from '$lib/paraglide/messages.js';
 	import { STEAM_GUIDES } from './steam-guides';
 	import { getGuidePanel, type SteamGuideTopic } from './steam-guide-topics';
 	import SteamGuideView from './SteamGuideView.svelte';
@@ -23,7 +24,7 @@
 </script>
 
 <button type="button" onclick={show} aria-haspopup="dialog" class="text-link whitespace-nowrap">
-	How?<span class="sr-only"> Guide: {STEAM_GUIDES[topic].title}</span>
+	{m.help_how()}<span class="sr-only"> {m.help_how_sr({ title: STEAM_GUIDES[topic].title() })}</span>
 </button>
 
 {#if !panel}

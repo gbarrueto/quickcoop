@@ -1,60 +1,45 @@
 <script lang="ts">
+	import * as m from '$lib/paraglide/messages.js';
+
 	let { level }: { level: 'h2' | 'h3' } = $props();
 </script>
 
 <p>
-	<strong class="hl">steamLoginSecure</strong> is the value that keeps you signed in to the Steam
-	store. Whoever has it
-	<strong class="hl-caution">can use your Steam account for about a day</strong>, so paste it only
-	into QuickCoop's Steam access dialog. QuickCoop
-	<strong class="hl-safe">uses it once to read your account and does not keep it</strong>.
+	<strong class="hl">steamLoginSecure</strong>
+	{m.guide_session_intro_mid1()}
+	<strong class="hl-caution">{m.guide_session_intro_caution()}</strong>{m.guide_session_intro_mid2()}
+	<strong class="hl-safe">{m.access_connector_desc_hl2()}</strong>.
 </p>
 
 <svelte:element this={level} class="pt-2 text-[15px] font-semibold text-foreground">
-	Chrome, Edge and Brave
+	{m.guide_session_chrome_heading()}
 </svelte:element>
 <ol class="flex list-decimal flex-col gap-2 pl-5">
 	<li>
-		Open
+		{m.access_session_step1_prefix()}
 		<a
 			href="https://store.steampowered.com"
 			target="_blank"
 			rel="noopener noreferrer"
-			class="text-link">the Steam store</a
-		>, signed in to your Steam account.
+			class="text-link">{m.access_session_step1_link()}</a
+		>{m.guide_session_step1_suffix()}
 	</li>
+	<li>{m.guide_session_step2_chrome({ f12: 'F12', mac: 'Cmd+Option+I' })}</li>
+	<li>{m.guide_session_step3_chrome({ tab: 'Application', more: '»' })}</li>
 	<li>
-		Press <strong class="hl">F12</strong> to open the developer tools. On a Mac, press
-		<strong class="hl">Cmd+Option+I</strong>.
+		{m.guide_session_step4_chrome({ cookies: 'Cookies', origin: 'https://store.steampowered.com' })}
 	</li>
-	<li>
-		Open the <strong class="hl">Application</strong> tab. If you do not see it, it is behind the
-		<strong class="hl">&raquo;</strong> button.
-	</li>
-	<li>
-		In the side list, open <strong class="hl">Cookies</strong>, then
-		<strong class="hl">https://store.steampowered.com</strong>.
-	</li>
-	<li>
-		Find the <strong class="hl">steamLoginSecure</strong> row, double-click its
-		<strong class="hl">Value</strong> and copy it.
-	</li>
+	<li>{m.guide_session_step5({ name: 'steamLoginSecure', value: 'Value' })}</li>
 </ol>
 
 <svelte:element this={level} class="pt-2 text-[15px] font-semibold text-foreground">
 	Firefox
 </svelte:element>
 <ol class="flex list-decimal flex-col gap-2 pl-5">
-	<li>Open the Steam store, signed in to your Steam account.</li>
+	<li>{m.guide_session_firefox_step1()}</li>
+	<li>{m.guide_session_firefox_step2({ f12: 'F12', tab: 'Storage' })}</li>
 	<li>
-		Press <strong class="hl">F12</strong> and open the <strong class="hl">Storage</strong> tab.
+		{m.guide_session_firefox_step3({ cookies: 'Cookies', origin: 'https://store.steampowered.com' })}
 	</li>
-	<li>
-		Open <strong class="hl">Cookies</strong>, then
-		<strong class="hl">https://store.steampowered.com</strong>.
-	</li>
-	<li>
-		Find the <strong class="hl">steamLoginSecure</strong> row, double-click its
-		<strong class="hl">Value</strong> and copy it.
-	</li>
+	<li>{m.guide_session_step5({ name: 'steamLoginSecure', value: 'Value' })}</li>
 </ol>
