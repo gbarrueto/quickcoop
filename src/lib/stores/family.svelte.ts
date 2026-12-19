@@ -86,18 +86,23 @@ class FamilyStore {
 
 	saving = $state(false);
 	private mutationError = $state<string | null>(null);
+	/** When the load error the player dismissed happened; a later one shows again. */
+	private dismissedLoadErrorAt = $state(0);
 
 	get error(): string | null {
+		const load = this.#ownQuery.current;
 		return (
 			this.mutationError ??
-			(this.hasAccount && this.#ownQuery.current.error
-				? errorMessage(this.#ownQuery.current.error, m.store_err_family_load())
+			(this.hasAccount && load.error && load.errorUpdatedAt > this.dismissedLoadErrorAt
+				? errorMessage(load.error, m.store_err_family_load())
 				: null)
 		);
 	}
 
+	/** Setting null also dismisses the current load error. */
 	set error(value: string | null) {
 		this.mutationError = value;
+		if (value === null) this.dismissedLoadErrorAt = this.#ownQuery.current.errorUpdatedAt;
 	}
 
 	private memberLibraries = $derived.by<Record<string, GameCard[] | null>>(() => {
@@ -222,7 +227,7 @@ class FamilyStore {
 
 	private async mutate(run: () => Promise<void>, fallback: string): Promise<boolean> {
 		this.saving = true;
-		this.mutationError = null;
+		this.error = null;
 		try {
 			await run();
 			return true;

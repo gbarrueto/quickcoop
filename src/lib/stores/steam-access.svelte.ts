@@ -69,17 +69,23 @@ class SteamAccessStore {
 	);
 	loading = $derived(Boolean(sessionStore.steamId && this.#query.current.isLoading));
 
+	/** When the load error the player dismissed happened; a later one shows again. */
+	private dismissedLoadErrorAt = $state(0);
+
 	get error(): string | null {
+		const load = this.#query.current;
 		return (
 			this.actionError ??
-			(sessionStore.steamId && this.#query.current.error
-				? errorMessage(this.#query.current.error, m.store_err_access_load())
+			(sessionStore.steamId && load.error && load.errorUpdatedAt > this.dismissedLoadErrorAt
+				? errorMessage(load.error, m.store_err_access_load())
 				: null)
 		);
 	}
 
+	/** Setting null also dismisses the current load error. */
 	set error(value: string | null) {
 		this.actionError = value;
+		if (value === null) this.dismissedLoadErrorAt = this.#query.current.errorUpdatedAt;
 	}
 
 	inBrowser = $derived(sessionStore.user === null);
@@ -197,7 +203,7 @@ class SteamAccessStore {
 	private async run(task: () => Promise<void>, fallback: string): Promise<boolean> {
 		const seq = this.seq;
 		this.reading = true;
-		this.actionError = null;
+		this.error = null;
 		try {
 			await task();
 			return true;

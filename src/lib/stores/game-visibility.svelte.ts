@@ -16,6 +16,8 @@ class GameVisibilityStore {
 		return {
 			queryKey: visibilityKey(userId ?? ''),
 			queryFn: () => apiClient.gameVisibility(),
+			// The player's own changes keep it current; a refetch could undo one still on its way.
+			staleTime: Infinity,
 			enabled: browser && Boolean(userId)
 		};
 	});
@@ -60,6 +62,8 @@ class GameVisibilityStore {
 		userId: string,
 		update: (current: GameVisibilityResponse) => GameVisibilityResponse
 	): void {
+		// A read still on its way would overwrite this change when it lands.
+		void queryClient.cancelQueries({ queryKey: visibilityKey(userId) });
 		queryClient.setQueryData<GameVisibilityResponse>(visibilityKey(userId), (current) =>
 			update(current ?? EMPTY_VISIBILITY)
 		);

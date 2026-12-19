@@ -70,7 +70,8 @@ export type AuthPopupResult<T> = { ok: true; value: T } | { ok: false; error: st
 
 export type RunningAuthPopup<T> = {
 	done: Promise<AuthPopupResult<T>>;
-	cancel(): void;
+	/** Stop waiting; with `closePopup`, also close the window. */
+	cancel(closePopup?: boolean): void;
 };
 
 /**
@@ -121,6 +122,6 @@ export function runAuthPopup<T>(
 
 	return {
 		done,
-		cancel: () => finish({ ok: false, error: null })
+		cancel: (closePopup = false) => finish({ ok: false, error: null }, closePopup)
 	};
 }

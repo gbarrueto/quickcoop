@@ -98,7 +98,7 @@ class SecondAccountsStore {
 			this.busy = null;
 			this.actionError = null;
 			this.lastAdded = null;
-			this.steamPopup?.cancel();
+			this.steamPopup?.cancel(true);
 			this.steamPopup = null;
 			queryClient.removeQueries({ queryKey: ['second-accounts', 'list'] });
 		});

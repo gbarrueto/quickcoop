@@ -1,4 +1,5 @@
 import { browser } from '$app/environment';
+import { SvelteSet } from 'svelte/reactivity';
 import { apiClient, ApiError } from '$lib/api-client';
 import { errorMessage, translateErrorCode } from '$lib/api-errors';
 import { savedFriendGames, savedFriendIds, steamReader } from '$lib/steam-read-cache';
@@ -152,10 +153,18 @@ class FriendsStore {
 		return requests;
 	});
 
+	/** Identities whose last library read came back private, also after they are deselected. */
+	private privateKeys = new SvelteSet<string>();
+
 	#identityQueries = reactiveQueries<LibraryResponse>(() =>
 		this.selectedRequests.map((req) => ({
 			queryKey: req.queryKey,
-			queryFn: req.fetch,
+			queryFn: async () => {
+				const data = await req.fetch();
+				if (data.isPrivate) this.privateKeys.add(req.key);
+				else this.privateKeys.delete(req.key);
+				return data;
+			},
 			staleTime: 10 * 60_000,
 			enabled: browser
 		}))
@@ -255,10 +264,7 @@ class FriendsStore {
 	});
 
 	friends = $derived.by<FriendProfile[]>(() => {
-		const privateKeys = new Set<string>();
-		for (const [key, snapshot] of Object.entries(this.identityLibraries)) {
-			if (snapshot.isPrivate) privateKeys.add(key);
-		}
+		const privateKeys = this.privateKeys;
 		if (privateKeys.size === 0) return this.baseFriends;
 		return this.baseFriends.map((profile) =>
 			profile.identities.some((id) => privateKeys.has(identityKey(id)))
@@ -310,6 +316,7 @@ class FriendsStore {
 			this.selectedProfileIds = new Set();
 			this.selectedAccountKeys = new Set();
 			this.mergeNotice = null;
+			this.privateKeys.clear();
 			queryClient.removeQueries({ queryKey: ['second-accounts', 'of'] });
 			queryClient.removeQueries({ queryKey: ['steam', 'friend-library'] });
 			queryClient.removeQueries({ queryKey: ['epic', 'friend-library'] });
