@@ -113,23 +113,29 @@ type ValidationErrorBody =
 	| Record<string, unknown>
 	| ((issues: ValidationIssues) => Record<string, unknown>);
 
-function zodHook(errBody: ValidationErrorBody) {
-	return (result: { success: boolean; error?: { issues: ValidationIssues } }, c: Context) => {
-		if (!result.success) {
-			return c.json(
-				typeof errBody === 'function' ? errBody(result.error?.issues ?? []) : errBody,
-				400
-			);
-		}
-	};
+function invalidBody(errBody: ValidationErrorBody, issues: ValidationIssues) {
+	return typeof errBody === 'function' ? errBody(issues) : errBody;
 }
 
+/**
+ * Validates the JSON body with `schema`, answering 400 with `errBody` when it is missing, malformed
+ * or invalid. The body is parsed whatever its Content-Type says.
+ */
 export function zodJson<T extends z.ZodType>(schema: T, errBody: ValidationErrorBody) {
-	return zValidator('json', schema, zodHook(errBody));
+	return createMiddleware<ApiEnv, string, { in: { json: z.input<T> }; out: { json: z.output<T> } }>(
+		async (c, next) => {
+			const parsed = schema.safeParse(await c.req.json().catch(() => null));
+			if (!parsed.success) return c.json(invalidBody(errBody, parsed.error.issues), 400);
+			c.req.addValidatedData('json', parsed.data as object);
+			await next();
+		}
+	);
 }
 
 export function zodQuery<T extends z.ZodType>(schema: T, errBody: ValidationErrorBody) {
-	return zValidator('query', schema, zodHook(errBody));
+	return zValidator('query', schema, (result, c) => {
+		if (!result.success) return c.json(invalidBody(errBody, result.error.issues), 400);
+	});
 }
 
 export const epicCodeSchema = z.object({

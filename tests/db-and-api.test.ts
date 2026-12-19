@@ -706,6 +706,13 @@ describe('Turso/libSQL persistence & Hono API', () => {
 			body: { authorizationCode: CODE_ALICE }
 		});
 		expect(badCt.status).toBe(415);
+		const malformed = await api.request('http://localhost:5173/api/epic/sync', {
+			method: 'POST',
+			headers: { cookie: userA.cookie, 'content-type': 'application/json' },
+			body: '{bad'
+		});
+		expect(malformed.status).toBe(400);
+		expect((await malformed.json()).code).toBe('epic_code_invalid');
 		expect((await syncEpic(CODE_EXPIRED, userA.cookie)).status).toBe(400);
 
 		expect((await syncEpic(CODE_FAIL_LIB, userA.cookie)).status).toBe(500);

@@ -271,12 +271,16 @@ export const apiClient = {
 	hideGame: (name: string) => unwrap(api.me['hidden-games'].$post({ json: { name } })),
 
 	showHiddenGame: (matchKey: string) =>
-		unwrap(api.me['hidden-games'][':matchKey'].$delete({ param: { matchKey } })),
+		unwrap(
+			api.me['hidden-games'][':matchKey'].$delete({
+				param: { matchKey: encodeURIComponent(matchKey) }
+			})
+		),
 
 	secondAccounts: () => unwrap(api['secondary-accounts'].$get()),
 
 	removeSecondAccount: (id: string) =>
-		unwrap(api['secondary-accounts'][':id'].$delete({ param: { id } })),
+		unwrap(api['secondary-accounts'][':id'].$delete({ param: { id: encodeURIComponent(id) } })),
 
 	addEpicSecondAccount: (authorizationCode: string) =>
 		unwrap(api['secondary-accounts'].epic.$post({ json: { authorizationCode } })),
@@ -291,16 +295,22 @@ export const apiClient = {
 		),
 
 	friendSecondAccounts: (userId: string) =>
-		unwrap(api['secondary-accounts'].of[':userId'].$get({ param: { userId } })),
+		unwrap(
+			api['secondary-accounts'].of[':userId'].$get({
+				param: { userId: encodeURIComponent(userId) }
+			})
+		),
 
 	resolveSteamAccount: (query: string) =>
 		unwrap(api.steam.family.resolve.$get({ query: { q: query } })),
 
 	friendSteamFamily: (userId: string) =>
-		unwrap(api.steam.family.of[':userId'].$get({ param: { userId } })),
+		unwrap(api.steam.family.of[':userId'].$get({ param: { userId: encodeURIComponent(userId) } })),
 
 	epicFriendLibrary: (userId: string) =>
-		unwrap(api.epic['friend-library'][':userId'].$get({ param: { userId } })),
+		unwrap(
+			api.epic['friend-library'][':userId'].$get({ param: { userId: encodeURIComponent(userId) } })
+		),
 
 	gamePassCatalog: () => unwrap(api.gamepass.$get()),
 
