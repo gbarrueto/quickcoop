@@ -12,7 +12,21 @@ const FRIEND_READ_CONCURRENCY = 8;
 export const MAX_FRIEND_LIBRARIES = 300;
 
 /** Steam refused the credential, or it belongs to another account. Safe to show to the user. */
-export class SteamTokenError extends Error {}
+export class SteamTokenError extends Error {
+	readonly code: 'steam_token_rejected' | 'steam_token_wrong_apikey' | 'steam_token_no_games';
+
+	constructor(
+		message: string,
+		code:
+			| 'steam_token_rejected'
+			| 'steam_token_wrong_apikey'
+			| 'steam_token_no_games' = 'steam_token_rejected'
+	) {
+		super(message);
+		this.name = 'SteamTokenError';
+		this.code = code;
+	}
+}
 
 /** Access to a user's own Steam account: their web token, or a Web API key of theirs. */
 export type SteamCredential = { kind: 'token'; token: string } | { kind: 'key'; key: string };
@@ -146,14 +160,20 @@ export async function readOwnSteamAccount(
 		}),
 		readFriendIds(deps, credential, steamId).catch(() => null)
 	]);
-	if (!owned) throw new SteamTokenError('Steam did not accept that key. Copy it again and retry.');
+	if (!owned) {
+		throw new SteamTokenError(
+			'Steam did not accept that key. Copy it again and retry.',
+			'steam_token_rejected'
+		);
+	}
 	const list = owned.response?.games;
 	if (!list && owned.response?.game_count === undefined) {
 		// A key of another account sees this library only when it is public.
 		throw new SteamTokenError(
 			credential.kind === 'key'
 				? 'Steam did not share your games with that key. Create it while signed in to this Steam account.'
-				: 'Steam did not share your games. Copy the key again and retry.'
+				: 'Steam did not share your games. Copy the key again and retry.',
+			credential.kind === 'key' ? 'steam_token_wrong_apikey' : 'steam_token_no_games'
 		);
 	}
 	const games = toAccessGames(list);

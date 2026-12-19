@@ -5,6 +5,11 @@ import { STORES, type AccountStore } from '$lib/platforms';
 import { externalAccounts, secondaryAccounts } from './schema';
 
 export class DuplicateAccountLinkError extends Error {
+	readonly provider: AccountStore;
+	readonly ownSecondAccount: boolean;
+	readonly code: 'account_duplicate_other' | 'account_duplicate_own_second';
+	readonly params: { store: string };
+
 	constructor(provider: AccountStore, ownSecondAccount = false) {
 		super(
 			ownSecondAccount
@@ -12,6 +17,10 @@ export class DuplicateAccountLinkError extends Error {
 				: `This ${STORES[provider].name} account is already linked to another user.`
 		);
 		this.name = 'DuplicateAccountLinkError';
+		this.provider = provider;
+		this.ownSecondAccount = ownSecondAccount;
+		this.code = ownSecondAccount ? 'account_duplicate_own_second' : 'account_duplicate_other';
+		this.params = { store: STORES[provider].name };
 	}
 }
 

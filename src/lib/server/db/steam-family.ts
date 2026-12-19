@@ -43,7 +43,21 @@ export type SteamFamilySync = {
 /** Rows per insert, well under SQLite's limit on bound values. */
 const INSERT_CHUNK = 200;
 
-export class SteamFamilyError extends Error {}
+export class SteamFamilyError extends Error {
+	readonly code: 'family_invalid_members' | 'family_max_members';
+	readonly params?: { max: number };
+
+	constructor(
+		message: string,
+		code: 'family_invalid_members' | 'family_max_members',
+		params?: { max: number }
+	) {
+		super(message);
+		this.name = 'SteamFamilyError';
+		this.code = code;
+		this.params = params;
+	}
+}
 
 export async function getSteamFamily(
 	deps: ServerDeps,
@@ -112,11 +126,16 @@ export async function saveManualSteamFamily(
 ): Promise<SteamFamilyRecord> {
 	const others = [...new Set(otherSteamIds)].filter((id) => id !== ownSteamId);
 	if (others.some((id) => !isSteamId64(id))) {
-		throw new SteamFamilyError('Every member needs a valid Steam account.');
+		throw new SteamFamilyError(
+			'Every member needs a valid Steam account.',
+			'family_invalid_members'
+		);
 	}
 	if (others.length + 1 > STEAM_FAMILY_MAX_MEMBERS) {
 		throw new SteamFamilyError(
-			`A Steam family has at most ${STEAM_FAMILY_MAX_MEMBERS} members, you included.`
+			`A Steam family has at most ${STEAM_FAMILY_MAX_MEMBERS} members, you included.`,
+			'family_max_members',
+			{ max: STEAM_FAMILY_MAX_MEMBERS }
 		);
 	}
 

@@ -17,7 +17,14 @@ catalog.get('/gamepass', async (c) => {
 		return c.json({ games });
 	} catch (err) {
 		console.error('[api/gamepass] failed:', err);
-		return c.json({ error: 'Failed to load Game Pass catalog', games: [] as GameCard[] }, 502);
+		return c.json(
+			{
+				error: 'Failed to load Game Pass catalog',
+				code: 'gamepass_failed',
+				games: [] as GameCard[]
+			},
+			502
+		);
 	}
 });
 
@@ -31,7 +38,10 @@ catalog.get('/trending', async (c) => {
 		return c.json(payload);
 	} catch (err) {
 		console.error('[api/trending] failed:', err);
-		return c.json({ error: 'Failed to load trending games', games: [] }, 502);
+		return c.json(
+			{ error: 'Failed to load trending games', code: 'trending_failed', games: [] },
+			502
+		);
 	}
 });
 

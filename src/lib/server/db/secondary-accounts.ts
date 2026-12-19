@@ -23,6 +23,10 @@ export type SecondaryAccountProblem = 'main-account' | 'taken' | 'limit';
 
 /** Why a store account can't be added as a second account. */
 export class SecondaryAccountError extends Error {
+	readonly provider: AccountStore;
+	readonly code: 'second_main_account' | 'second_taken' | 'second_limit';
+	readonly params: { store: string; max?: number };
+
 	constructor(
 		readonly problem: SecondaryAccountProblem,
 		provider: AccountStore
@@ -36,6 +40,14 @@ export class SecondaryAccountError extends Error {
 					: `You can add up to ${MAX_SECONDARY_ACCOUNTS} additional ${store} accounts.`
 		);
 		this.name = 'SecondaryAccountError';
+		this.provider = provider;
+		this.code =
+			problem === 'main-account'
+				? 'second_main_account'
+				: problem === 'taken'
+					? 'second_taken'
+					: 'second_limit';
+		this.params = problem === 'limit' ? { store, max: MAX_SECONDARY_ACCOUNTS } : { store };
 	}
 }
 

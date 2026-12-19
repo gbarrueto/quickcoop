@@ -60,7 +60,7 @@ export function keepSelection(previous: FriendProfile[], next: FriendProfile[]):
 
 export type LinkResult =
 	| { ok: true; friends: FriendProfile[]; merged: FriendProfile; linked: number }
-	| { ok: false; reason: string | null };
+	| { ok: false; reason: string | null; code?: string };
 
 /** Links the accounts of the source friends to the target friend, so they count as one player. */
 export function linkFriendProfiles(
@@ -76,7 +76,7 @@ export function linkFriendProfiles(
 		const source = friends.find((f) => f.profileId === sourceId);
 		if (!source) continue;
 		const check = canMergeProfiles(source, target);
-		if (!check.ok) return { ok: false, reason: check.reason };
+		if (!check.ok) return { ok: false, reason: check.reason, code: check.code };
 		target = {
 			// A QuickCoop friend keeps its id so its accounts stay recognizable.
 			profileId:
@@ -132,6 +132,7 @@ export type FriendNotice = {
 	profileId: string;
 	name: string;
 	message: string;
+	kind?: 'private' | 'unlinked';
 	/** Steam hides this friend's games from QuickCoop; the player's own access may still read them. */
 	privateSteam?: boolean;
 };
@@ -150,6 +151,7 @@ export function buildFriendNotices(
 			notices.push({
 				profileId: profile.profileId,
 				name,
+				kind: 'private',
 				message: 'Private Steam profile. Its games are hidden.',
 				privateSteam: true
 			});
@@ -157,6 +159,7 @@ export function buildFriendNotices(
 			notices.push({
 				profileId: profile.profileId,
 				name,
+				kind: 'unlinked',
 				message: 'Not on QuickCoop. Their Epic games show once they sign up and connect Epic.'
 			});
 		}

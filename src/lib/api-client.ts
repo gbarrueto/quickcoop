@@ -1,4 +1,6 @@
 import type { SteamCurrency } from './domain/currency';
+import * as m from '$lib/paraglide/messages.js';
+import { translateApiError, type ErrorParams } from './api-errors';
 import type {
 	AuthUser,
 	GameCard,
@@ -120,21 +122,31 @@ export type SecondAccountLibraries = Record<
 
 export class ApiError extends Error {
 	readonly status: number;
+	readonly code?: string;
 
-	constructor(message: string, status: number) {
+	constructor(message: string, status: number, code?: string) {
 		super(message);
 		this.name = 'ApiError';
 		this.status = status;
+		this.code = code;
 	}
 }
+
+type ErrorPayload = { error?: string; code?: string; params?: ErrorParams };
 
 async function fetchJson<T>(url: string, init?: RequestInit): Promise<T> {
 	const res = await fetch(url, init);
 	const data = await res.json().catch(() => ({}));
 	if (!res.ok) {
+		const body = data as ErrorPayload;
 		throw new ApiError(
-			(data as { error?: string }).error || `Request failed (${res.status})`,
-			res.status
+			translateApiError(
+				body.code,
+				body.error || m.api_err_request_failed({ status: res.status }),
+				body.params
+			),
+			res.status,
+			body.code
 		);
 	}
 	return data as T;
@@ -146,10 +158,15 @@ async function fetchJsonOrNdjson<T>(
 ): Promise<T> {
 	const res = await fetch(url);
 	if (!res.ok) {
-		const data = await res.json().catch(() => ({}));
+		const data = (await res.json().catch(() => ({}))) as ErrorPayload;
 		throw new ApiError(
-			(data as { error?: string }).error || `Request failed (${res.status})`,
-			res.status
+			translateApiError(
+				data.code,
+				data.error || m.api_err_request_failed({ status: res.status }),
+				data.params
+			),
+			res.status,
+			data.code
 		);
 	}
 
@@ -170,7 +187,7 @@ async function fetchJsonOrNdjson<T>(
 		const event = JSON.parse(line) as
 			| { type: 'progress'; newGames: number; batchSize: number }
 			| { type: 'done'; data: T }
-			| { type: 'error'; status?: number; error?: string };
+			| { type: 'error'; status?: number; error?: string; code?: string; params?: ErrorParams };
 
 		if (event.type === 'progress') {
 			onProgress?.({ newGames: event.newGames, batchSize: event.batchSize });
@@ -178,7 +195,16 @@ async function fetchJsonOrNdjson<T>(
 			result = event.data;
 			hasResult = true;
 		} else if (event.type === 'error') {
-			throw new ApiError(event.error || 'Request failed', event.status ?? 502);
+			const status = event.status ?? 502;
+			throw new ApiError(
+				translateApiError(
+					event.code,
+					event.error || m.api_err_request_failed({ status }),
+					event.params
+				),
+				status,
+				event.code
+			);
 		}
 	};
 
@@ -201,7 +227,7 @@ async function fetchJsonOrNdjson<T>(
 	}
 
 	if (!hasResult) {
-		throw new ApiError('Incomplete response stream', 502);
+		throw new ApiError(m.api_err_incomplete_stream(), 502);
 	}
 	return result as T;
 }

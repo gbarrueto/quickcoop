@@ -121,7 +121,12 @@ async function handleEpicSync(c: Context<ApiEnv>) {
 	}
 
 	const parsed = epicSyncSchema.safeParse(await c.req.json().catch(() => null));
-	if (!parsed.success) return c.json({ error: 'Missing or invalid authorizationCode' }, 400);
+	if (!parsed.success) {
+		return c.json(
+			{ error: 'Missing or invalid authorizationCode', code: 'epic_code_invalid' },
+			400
+		);
+	}
 
 	try {
 		const tokens: EpicTokenResponse = await exchangeEpicAuthCode(
@@ -249,16 +254,16 @@ async function handleEpicSync(c: Context<ApiEnv>) {
 		});
 	} catch (err) {
 		if (err instanceof EpicAuthCodeError) {
-			return c.json({ error: err.message }, 400);
+			return c.json({ error: err.message, code: 'epic_code_rejected' }, 400);
 		}
 		if (err instanceof DuplicateAccountLinkError) {
-			return c.json({ error: err.message }, 409);
+			return c.json({ error: err.message, code: err.code, params: err.params }, 409);
 		}
 		console.error(
 			'[api/epic/sync] failed:',
 			err instanceof Error ? `${err.name}: ${err.message}` : 'unknown error'
 		);
-		return c.json({ error: 'Failed to sync Epic Games account' }, 500);
+		return c.json({ error: 'Failed to sync Epic Games account', code: 'epic_sync_failed' }, 500);
 	}
 }
 
@@ -285,7 +290,8 @@ epic.post('/auth/migrate', async (c) => {
 		return c.json(
 			{
 				error:
-					'Guest Epic sync is too old to link automatically. Please re-sync Epic on your account.'
+					'Guest Epic sync is too old to link automatically. Please re-sync Epic on your account.',
+				code: 'epic_guest_expired'
 			},
 			409
 		);
@@ -322,13 +328,16 @@ epic.post('/auth/migrate', async (c) => {
 		});
 	} catch (err) {
 		if (err instanceof DuplicateAccountLinkError) {
-			return c.json({ error: err.message }, 409);
+			return c.json({ error: err.message, code: err.code, params: err.params }, 409);
 		}
 		console.error(
 			'[api/epic/migrate] failed:',
 			err instanceof Error ? `${err.name}: ${err.message}` : 'unknown error'
 		);
-		return c.json({ error: 'Failed to migrate Epic Games snapshot' }, 500);
+		return c.json(
+			{ error: 'Failed to migrate Epic Games snapshot', code: 'epic_migrate_failed' },
+			500
+		);
 	}
 });
 
@@ -392,14 +401,15 @@ epic.get('/library', async (c) => {
 					batchSize: Math.min(pendingCount, EPIC_LIBRARY_MAX_NEW)
 				},
 				buildPayload,
-				'Failed to load Epic library'
+				'Failed to load Epic library',
+				'epic_library_failed'
 			);
 		}
 
 		return c.json(await buildPayload());
 	} catch (err) {
 		console.error('[api/epic/library] failed:', err);
-		return c.json({ error: 'Failed to load Epic library' }, 502);
+		return c.json({ error: 'Failed to load Epic library', code: 'epic_library_failed' }, 502);
 	}
 });
 
@@ -439,7 +449,7 @@ epic.get('/friends', async (c) => {
 		});
 	} catch (err) {
 		console.error('[api/epic/friends] failed:', err);
-		return c.json({ error: 'Failed to load Epic friends' }, 502);
+		return c.json({ error: 'Failed to load Epic friends', code: 'epic_friends_failed' }, 502);
 	}
 });
 
@@ -452,14 +462,17 @@ epic.get('/friend-library/:userId', async (c) => {
 		const caller = await resolveCallerEpicSnapshot(c);
 		if (!caller) {
 			return c.json(
-				{ error: 'Sync your Epic Games account first to compare Epic libraries.' },
+				{
+					error: 'Sync your Epic Games account first to compare Epic libraries.',
+					code: 'epic_sync_first'
+				},
 				401
 			);
 		}
 
 		const target = await getEpicAccountSnapshot(deps, friendUserId);
 		if (!target) {
-			return c.json({ error: 'Forbidden' }, 403);
+			return c.json({ error: 'Forbidden', code: 'forbidden' }, 403);
 		}
 
 		const isSelf = caller.kind === 'user' && caller.userId === friendUserId;
@@ -472,7 +485,8 @@ epic.get('/friend-library/:userId', async (c) => {
 				return c.json(
 					{
 						error:
-							'Mutual Epic friendship required. Both accounts must be synced on QuickCoop to share Epic libraries.'
+							'Mutual Epic friendship required. Both accounts must be synced on QuickCoop to share Epic libraries.',
+						code: 'epic_mutual_required'
 					},
 					403
 				);
@@ -494,6 +508,9 @@ epic.get('/friend-library/:userId', async (c) => {
 		return c.json({ userId: friendUserId, games });
 	} catch (err) {
 		console.error('[api/epic/friend-library] failed:', err);
-		return c.json({ error: 'Failed to load friend Epic library' }, 502);
+		return c.json(
+			{ error: 'Failed to load friend Epic library', code: 'epic_friend_library_failed' },
+			502
+		);
 	}
 });
