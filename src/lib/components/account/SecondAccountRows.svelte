@@ -1,4 +1,6 @@
 <script lang="ts">
+	import HelpLink from '$lib/components/help/HelpLink.svelte';
+	import TimedNotice from '$lib/components/TimedNotice.svelte';
 	import type { SecondAccount } from '$lib/api-client';
 	import { MAX_SECONDARY_ACCOUNTS, STORES, type AccountStore } from '$lib/platforms';
 	import { secondAccountsStore } from '$lib/stores/second-accounts.svelte';
@@ -26,12 +28,12 @@
 		const account = accounts.find((a) => a.id === last?.id);
 		if (!last || !account) return null;
 		const name = `${last.updated ? 'Updated' : 'Added'} ${nameOf(account)}.`;
-		if (secondAccountsStore.loadingLibraries[account.id]) return { name, rest: 'Reading its games…', caution: false };
+		if (secondAccountsStore.loadingLibraries[account.id]) return { name, rest: 'Reading its games…', caution: false, done: false };
 		if (secondAccountsStore.privateAccounts.includes(account)) {
-			return { name, rest: 'Steam keeps its games private. Set Game details to Public in that account\'s Steam privacy settings so they count.', caution: true };
+			return { name, rest: 'Steam keeps its games private. Set Game details to Public in that account\'s Steam privacy settings so they count.', caution: true, done: false };
 		}
 		const count = secondAccountsStore.libraries[account.id]?.length ?? account.gamesCount ?? 0;
-		return { name, rest: `Its ${count} games now count as yours.`, caution: false };
+		return { name, rest: `Its ${count} games now count as yours.`, caution: false, done: true };
 	});
 
 	function open(account: SecondAccount | null) {
@@ -89,10 +91,21 @@
 
 {#if secondAccountsStore.error && !dialogOpen}
 	<p class="pl-10.5 text-[13px] text-red-300">{secondAccountsStore.error}</p>
+{:else if addedNotice?.done}
+	{#key secondAccountsStore.lastAdded}
+		<TimedNotice
+			onexpire={() => (secondAccountsStore.lastAdded = null)}
+			class="ml-10.5 pb-1.5 text-[13px] text-muted-foreground"
+		>
+			<strong class="hl">{addedNotice.name}</strong>
+			{addedNotice.rest}
+		</TimedNotice>
+	{/key}
 {:else if addedNotice}
 	<p class="pl-10.5 text-[13px] text-muted-foreground" role="status">
 		<strong class="hl">{addedNotice.name}</strong>
-		{#if addedNotice.caution}<strong class="hl-caution">{addedNotice.rest}</strong>{:else}{addedNotice.rest}{/if}
+		{#if addedNotice.caution}<strong class="hl-caution">{addedNotice.rest}</strong>
+			<HelpLink topic="privacy" />{:else}{addedNotice.rest}{/if}
 	</p>
 {/if}
 

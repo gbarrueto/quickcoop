@@ -1,12 +1,13 @@
+import type { SteamCurrency } from './domain/currency';
 import type {
 	AuthUser,
 	GameCard,
+	GamePrice,
 	ParsedRequirements,
 	PlayerSystemSpecs,
 	RecommendedGame,
 	TrendingGame
 } from './types';
-import type { ConnectorFamily } from './qcoop-connector';
 
 export type PendingGuestConnections = {
 	steamId: string | null;
@@ -26,6 +27,64 @@ export type SteamProfile = {
 };
 
 export type SharedFamilyApp = { appId: number; ownerSteamIds: string[]; shareable: boolean };
+
+/** The player's last read of their own Steam account, without the lists. */
+export type SteamAccessSummary = {
+	steamId: string;
+	gameCount: number;
+	/** Null when no read included the friend list. */
+	friendCount: number | null;
+	syncedAt: number;
+};
+
+/** Access to the own Steam account: the `steamLoginSecure` value, or a Web API key. */
+export type SteamAccessCredential = { sessionKey: string } | { apiKey: string };
+
+export type SteamAccessReadResponse = {
+	/** The Steam account read; linked to the player by this read when `linked`. */
+	steamId: string;
+	linked: boolean;
+	access: SteamAccessSummary;
+	/** Whether this read could include the Steam family, and whether there is one. */
+	familyRead: 'found' | 'none' | 'unavailable';
+	family: SteamFamilyResponse | null;
+	/**
+	 * Games of friends Steam showed to this access; the server does not keep them. Null when this
+	 * read could not include the friend list.
+	 */
+	friendLibraries: FriendLibraryRead[] | null;
+};
+
+/** One friend's games as Steam showed them to the player's access. */
+export type FriendLibraryRead = {
+	steamId: string;
+	games: Array<{ appId: number; name: string; playtimeMinutes: number }>;
+};
+
+/** A Steam friend as the friend list shows them. */
+export type SteamFriendListEntry = {
+	steamId: string;
+	name: string;
+	avatar: string | null;
+	isPrivate: boolean;
+	qcoopUserId: string | null;
+	qcoopUsername: string | null;
+};
+
+/** A read with the player's own Steam access when they have no QuickCoop account. */
+export type BrowserSteamReadResponse = {
+	steamId: string;
+	games: GameCard[];
+	/** Null when the access could not read the friend list. */
+	friends: SteamFriendListEntry[] | null;
+	friendLibraries: FriendLibraryRead[] | null;
+};
+
+/** A game the player hid from every library of theirs. */
+export type HiddenGame = { matchKey: string; name: string; hiddenAt: number };
+
+/** Which of the player's games count: adult games, and the games they hid. */
+export type GameVisibilityResponse = { showAdultGames: boolean; hiddenGames: HiddenGame[] };
 
 export type SteamFamilyResponse = {
 	source: 'manual' | 'steam_sync';
@@ -157,8 +216,22 @@ export const apiClient = {
 				epicNeedsResync?: boolean;
 			};
 			playerSpecs: PlayerSystemSpecs | null;
+			preferredCurrency: SteamCurrency | null;
 			pendingGuest?: PendingGuestConnections;
 		}>('/api/me'),
+
+	setPreferredCurrency: (preferredCurrency: SteamCurrency | null) =>
+		fetchJson<{ preferredCurrency: SteamCurrency | null }>('/api/me/preferred-currency', {
+			method: 'PUT',
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify({ preferredCurrency })
+		}),
+
+	/** An app absent from `prices` could not be read now; null means no price in that store. */
+	steamPrices: (currency: SteamCurrency, appIds: number[]) =>
+		fetchJson<{ currency: SteamCurrency; prices: Record<string, GamePrice | null> }>(
+			`/api/steam/prices?currency=${currency}&appids=${appIds.join(',')}`
+		),
 
 	discardGuestConnections: () =>
 		fetchJson<{ discarded: boolean }>('/api/auth/discard-guest', { method: 'POST' }),
@@ -197,17 +270,9 @@ export const apiClient = {
 	},
 
 	steamFriends: (steamId: string) =>
-		fetchJson<{
-			friends: Array<{
-				steamId: string;
-				name: string;
-				avatar: string | null;
-				isPrivate: boolean;
-				qcoopUserId: string | null;
-				qcoopUsername: string | null;
-			}>;
-			isPrivate: boolean;
-		}>(`/api/steam/friends?steamId=${encodeURIComponent(steamId)}`),
+		fetchJson<{ friends: SteamFriendListEntry[]; isPrivate: boolean }>(
+			`/api/steam/friends?steamId=${encodeURIComponent(steamId)}`
+		),
 
 	steamRequirements: (appId: number, searchName?: string) => {
 		const params = new URLSearchParams({ appId: String(appId) });
@@ -292,18 +357,55 @@ export const apiClient = {
 	deleteSteamFamily: () =>
 		fetchJson<{ success: boolean }>('/api/steam/family', { method: 'DELETE' }),
 
-	syncSteamFamily: (token: string) =>
-		fetchJson<{ family: SteamFamilyResponse }>('/api/steam/family/sync', {
+	steamAccess: () =>
+		fetchJson<{
+			access: SteamAccessSummary | null;
+			/** The linked Steam account's current name and avatar; null when Steam does not answer. */
+			profile: { name: string; avatar: string | null } | null;
+		}>('/api/steam/access'),
+
+	/** Reads the own Steam account with access the player pastes; it is used for this request only. */
+	readSteamAccess: (credential: SteamAccessCredential) =>
+		fetchJson<SteamAccessReadResponse>('/api/steam/access', {
 			method: 'POST',
 			headers: { 'Content-Type': 'application/json' },
-			body: JSON.stringify({ token })
+			body: JSON.stringify(credential)
 		}),
 
-	importSteamFamily: (family: ConnectorFamily) =>
-		fetchJson<{ family: SteamFamilyResponse }>('/api/steam/family/import', {
+	/**
+	 * Reads the Steam account this browser signed in to with access the player pastes, for a player
+	 * without a QuickCoop account. The server keeps nothing; the credential is used for this request
+	 * only.
+	 */
+	readSteamAccessInBrowser: (credential: SteamAccessCredential) =>
+		fetchJson<BrowserSteamReadResponse>('/api/steam/access/browser', {
 			method: 'POST',
 			headers: { 'Content-Type': 'application/json' },
-			body: JSON.stringify(family)
+			body: JSON.stringify(credential)
+		}),
+
+	deleteSteamAccess: () =>
+		fetchJson<{ success: boolean }>('/api/steam/access', { method: 'DELETE' }),
+
+	gameVisibility: () => fetchJson<GameVisibilityResponse>('/api/me/game-visibility'),
+
+	setShowAdultGames: (showAdultGames: boolean) =>
+		fetchJson<GameVisibilityResponse>('/api/me/game-visibility', {
+			method: 'PATCH',
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify({ showAdultGames })
+		}),
+
+	hideGame: (name: string) =>
+		fetchJson<GameVisibilityResponse>('/api/me/hidden-games', {
+			method: 'POST',
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify({ name })
+		}),
+
+	showHiddenGame: (matchKey: string) =>
+		fetchJson<GameVisibilityResponse>(`/api/me/hidden-games/${encodeURIComponent(matchKey)}`, {
+			method: 'DELETE'
 		}),
 
 	secondAccounts: () => fetchJson<{ accounts: SecondAccount[] }>('/api/secondary-accounts'),

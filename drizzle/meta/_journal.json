@@ -36,6 +36,27 @@
       "when": 1797289407991,
       "tag": "0004_secondary_accounts",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "6",
+      "when": 1797395566452,
+      "tag": "0005_steam_access",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "6",
+      "when": 1797406534734,
+      "tag": "0006_game_visibility",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "6",
+      "when": 1797651696252,
+      "tag": "0007_preferred_currency",
+      "breakpoints": true
     }
   ]
 }

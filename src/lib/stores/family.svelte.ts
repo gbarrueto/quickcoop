@@ -1,5 +1,4 @@
 import { untrack } from 'svelte';
-import { readSteamFamilyWithConnector, type ConnectorFailure } from '$lib/qcoop-connector';
 import {
 	apiClient,
 	type SharedFamilyApp,
@@ -16,6 +15,7 @@ import {
 import { queryClient, queryKeys } from '$lib/query-client';
 import { friendsStore } from '$lib/stores/friends.svelte';
 import { libraryStore } from '$lib/stores/library.svelte';
+import { gameVisibilityStore } from '$lib/stores/game-visibility.svelte';
 import { sessionStore } from '$lib/stores/session.svelte';
 import type { GameCard } from '$lib/types';
 
@@ -29,14 +29,6 @@ type MemberLibrary = GameCard[] | null;
 type FriendFamily = { memberSteamIds: string[]; apps: SharedFamilyApp[] };
 
 /** What to tell the player when QCoop Connector cannot read their family. */
-const CONNECTOR_FAILURES: Record<ConnectorFailure, string> = {
-	'signed-out': 'Sign in to the Steam store in this browser, then try again.',
-	'other-account':
-		'This browser is signed in to another Steam account. Sign in with the one linked to QuickCoop.',
-	'no-family': 'Your Steam account is not in a Steam family.',
-	failed: 'QCoop Connector could not read your family from Steam. Try again.'
-};
-
 /**
  * The player's Steam family and the families of the friends in the party.
  */
@@ -60,6 +52,7 @@ class FamilyStore {
 
 	constructor() {
 		sessionStore.registerLogoutCleanup(() => this.reset());
+		gameVisibilityStore.onServerChange(() => void this.loadOwn(this.loadedFor));
 	}
 
 	reset(): void {
@@ -122,12 +115,18 @@ class FamilyStore {
 	lendableGames = $derived.by<GameCard[]>(() => {
 		if (!this.own?.enabled || !sessionStore.steamId) return [];
 		const ownLibrary = toLibrarySnapshot(libraryStore.allUserGames);
-		if (this.own.games) return familyLendableGames([this.own.games], ownLibrary);
+		if (this.own.games) {
+			return familyLendableGames([this.own.games], ownLibrary).filter((game) =>
+				gameVisibilityStore.isVisible(game)
+			);
+		}
 		const ownSteamId = sessionStore.steamId;
 		const others = this.own.members
 			.filter((m) => m.steamId !== ownSteamId)
 			.map((m) => this.memberLibraries[m.steamId] ?? []);
-		return familyLendableGames(others, ownLibrary);
+		return familyLendableGames(others, ownLibrary).filter((game) =>
+			gameVisibilityStore.isVisible(game)
+		);
 	});
 
 	/**
@@ -176,7 +175,8 @@ class FamilyStore {
 		}
 	}
 
-	private applyOwn(family: SteamFamilyResponse | null): void {
+	/** Shows `family` as the own family, as the server last sent it. */
+	applyOwn(family: SteamFamilyResponse | null): void {
 		this.own = family;
 		// A family read from Steam brings its shared library; one set up by hand reads it from members.
 		if (family?.enabled && family.source === 'manual') {
@@ -237,31 +237,6 @@ class FamilyStore {
 			const { family } = await apiClient.saveSteamFamily(memberSteamIds);
 			this.applyOwn(family);
 		}, 'Could not save your Steam family.');
-	}
-
-	/**
-	 * Reads the family from Steam with a web token the player copied from Steam.
-	 */
-	async syncFromSteam(token: string): Promise<boolean> {
-		return this.mutate(async () => {
-			const { family } = await apiClient.syncSteamFamily(token);
-			this.applyOwn(family);
-		}, 'Could not read your family from Steam.');
-	}
-
-	/**
-	 * Reads the family with QCoop Connector, which uses the Steam session already open in this
-	 * browser.
-	 */
-	async importWithConnector(): Promise<boolean> {
-		const steamId = sessionStore.steamId;
-		if (!steamId) return false;
-		return this.mutate(async () => {
-			const result = await readSteamFamilyWithConnector(steamId);
-			if (!result.ok) throw new Error(CONNECTOR_FAILURES[result.reason]);
-			const { family } = await apiClient.importSteamFamily(result.family);
-			this.applyOwn(family);
-		}, 'Could not read your family from Steam.');
 	}
 
 	async setEnabled(enabled: boolean): Promise<boolean> {

@@ -116,6 +116,11 @@ export async function getCachedListings(
  * Upserts canonical `games` and store-specific `game_listings` without creating
  * orphan `games` rows on re-enrichment, in batched libSQL writes.
  */
+/** Only stores that rate content (Steam) set a game's flag; listings from the others keep it. */
+function nsfwArg(input: UpsertListingInput): 0 | 1 | null {
+	return input.isNsfw === undefined ? null : input.isNsfw ? 1 : 0;
+}
+
 export async function upsertListings(
 	deps: ServerDeps,
 	provider: string,
@@ -214,6 +219,7 @@ export async function upsertListings(
 							rating = COALESCE(?, rating),
 							max_players = COALESCE(?, max_players),
 							description = COALESCE(?, description),
+							is_nsfw = COALESCE(?, is_nsfw),
 							updated_at = ?
 						WHERE id = ?`,
 					args: [
@@ -222,6 +228,7 @@ export async function upsertListings(
 						mergedRating,
 						mergedMaxPlayers,
 						mergedDesc,
+						nsfwArg(input),
 						now,
 						gameId
 					]
@@ -268,6 +275,7 @@ export async function upsertListings(
 						coop_modes_json = ?,
 						rating = COALESCE(?, rating),
 						max_players = COALESCE(?, max_players),
+						is_nsfw = COALESCE(?, is_nsfw),
 						updated_at = ?
 					WHERE id = ?`,
 				args: [
@@ -277,6 +285,7 @@ export async function upsertListings(
 					JSON.stringify(combinedGameCoop),
 					mergedRating,
 					mergedMaxPlayers,
+					nsfwArg(input),
 					now,
 					gameId
 				]
@@ -460,6 +469,7 @@ export async function getCatalogRecommendations(
 
 		byGameId.set(game.id, {
 			appId: Number(listing?.storeGameId) || hashIdFromString(game.name),
+			steamAppId: listing?.provider === 'steam' ? Number(listing.storeGameId) || null : null,
 			name: game.name,
 			imageUrl: game.primaryImageUrl ?? '',
 			categories: matched.length > 0 ? matched.slice(0, 3) : gameTags.slice(0, 2),

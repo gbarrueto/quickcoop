@@ -60,7 +60,7 @@
 				{#if flow.isSyncingServer}
 					Importing your Epic games and friends.
 				{:else if flow.extensionAvailable}
-					Log in to your Epic account — we'll handle the rest.
+					Log in to your Epic account in the popup.
 				{:else}
 					Log in, copy the <code class="rounded bg-black/30 px-1">authorizationCode</code>,
 					then close the popup.

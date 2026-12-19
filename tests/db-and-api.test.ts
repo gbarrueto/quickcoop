@@ -71,11 +71,6 @@ async function signUpAndGetCookie(
 }
 
 /** A Steam web token for `sub`; Steam checks the signature, QuickCoop only reads the account. */
-/** A shared-library entry as QCoop Connector sends it. */
-function connectorApp(appId: number, owners: string[], excludeReason = 0) {
-	return { appId, name: `Game ${appId}`, ownerSteamIds: owners, excludeReason };
-}
-
 /** The reason a second account was refused, or null when it was saved. */
 function secondAccountProblem(run: Promise<unknown>) {
 	return run.then(
@@ -129,12 +124,55 @@ function steamProofCookie(steamId: string): string {
 	return `${STEAM_PROOF_COOKIE}=${signSteamProof(steamId)}`;
 }
 
+/** A Steam catalog row with only what the adult rule reads. */
+function steamListing(storeGameId: string, title: string, isNsfw: boolean) {
+	return {
+		storeGameId,
+		title,
+		description: null,
+		images: [],
+		requirements: {},
+		tags: [],
+		price: null,
+		kind: 'game' as const,
+		isNsfw,
+		providerMeta: { isNsfw, contentDescriptorIds: isNsfw ? [3] : [] }
+	};
+}
+
+/** Posts a Steam read for a player without a QuickCoop account. */
+function browserSteamRead(cookie: string | null, body: object) {
+	return api.request('/api/steam/access/browser', {
+		method: 'POST',
+		headers: { ...(cookie ? { cookie } : {}), 'content-type': 'application/json' },
+		body: JSON.stringify(body)
+	});
+}
+
+/** The names of the games `/api/steam/library` returns for `steamId`, sent with `cookie`. */
+async function steamLibraryNames(steamId: string, cookie: string): Promise<string[]> {
+	const res = await api.request(`/api/steam/library?steamId=${steamId}&enrich=false`, {
+		headers: { cookie }
+	});
+	expect(res.status).toBe(200);
+	return ((await res.json()) as { games: Array<{ name: string }> }).games.map((g) => g.name);
+}
+
 /** The status `/api/steam/library` answers for `steamId`, sent with `cookie`. */
 async function libraryStatus(steamId: string, cookie?: string): Promise<number> {
 	const res = await api.request(`/api/steam/library?steamId=${steamId}&enrich=false`, {
 		headers: cookie ? { cookie } : {}
 	});
 	return res.status;
+}
+
+/** The Steam prices `/api/steam/prices` answers for three apps in `currency`. */
+async function regionalPrices(
+	currency: string
+): Promise<Record<string, { formatted: string } | null>> {
+	const res = await api.request(`/api/steam/prices?currency=${currency}&appids=620,570,99`);
+	expect(res.status).toBe(200);
+	return ((await res.json()) as { prices: Record<string, { formatted: string } | null> }).prices;
 }
 
 function webToken(sub: string): string {
@@ -572,6 +610,75 @@ describe('Turso/libSQL persistence & Hono API', () => {
 		// GET /api/epic/friend-library/:userId must require caller Epic auth (blocks IDOR)
 		const idorRes = await api.request('/api/epic/friend-library/some-victim-user-id');
 		expect(idorRes.status).toBe(401);
+	});
+
+	it('keeps the currency a player chose, and refuses one Steam does not price in', async () => {
+		const { cookie } = await signUpAndGetCookie('Shopper', 'shopper@example.com');
+		const choose = (preferredCurrency: unknown, withCookie = cookie) =>
+			api.request('/api/me/preferred-currency', {
+				method: 'PUT',
+				headers: {
+					...(withCookie ? { cookie: withCookie } : {}),
+					'content-type': 'application/json'
+				},
+				body: JSON.stringify({ preferredCurrency })
+			});
+		const savedCurrency = async () =>
+			(
+				(await (await api.request('/api/me', { headers: { cookie } })).json()) as {
+					preferredCurrency: string | null;
+				}
+			).preferredCurrency;
+
+		expect(await savedCurrency()).toBeNull();
+		expect((await choose('clp')).status).toBe(200);
+		expect(await savedCurrency()).toBe('CLP');
+
+		expect((await choose('XXX')).status).toBe(400);
+		expect((await choose('JPY', '')).status).toBe(401);
+		expect(await savedCurrency()).toBe('CLP');
+
+		expect((await choose(null)).status).toBe(200);
+		expect(await savedCurrency()).toBeNull();
+	});
+
+	it('reads Steam prices in a currency from its store in one request and serves them again from the cache', async () => {
+		const asked: string[] = [];
+		fakeFetch = async (input) => {
+			const url = new URL(
+				typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+			);
+			asked.push(`${url.searchParams.get('cc')}:${url.searchParams.get('appids')}`);
+			const cc = url.searchParams.get('cc');
+			return jsonResponse({
+				'620': {
+					success: true,
+					data: {
+						price_overview: {
+							currency: cc === 'cl' ? 'CLP' : 'JPY',
+							initial: 649900,
+							final: 130000,
+							discount_percent: 80,
+							final_formatted: cc === 'cl' ? 'CLP$ 1.300' : '¥ 280'
+						}
+					}
+				},
+				'570': { success: true, data: [] },
+				'99': { success: false }
+			});
+		};
+
+		const pesos = await regionalPrices('CLP');
+		expect(pesos['620']?.formatted).toBe('CLP$ 1.300');
+		expect(pesos['570']).toBeNull();
+		expect(pesos['99']).toBeNull();
+		expect(asked).toEqual(['cl:620,570,99']);
+
+		expect((await regionalPrices('CLP'))['620']?.formatted).toBe('CLP$ 1.300');
+		expect(asked).toHaveLength(1);
+
+		expect((await regionalPrices('JPY'))['620']?.formatted).toBe('¥ 280');
+		expect(asked).toEqual(['cl:620,570,99', 'jp:620,570,99']);
 	});
 
 	it('GET /api/steam/library?stream=1 emits NDJSON progress only when uncached games exist', async () => {
@@ -1358,11 +1465,12 @@ describe('Turso/libSQL persistence & Hono API', () => {
 		}
 	});
 
-	it('reads a Steam family with the steamLoginSecure key of the linked account only, and never stores it', async () => {
+	it('reads the own games, friends and family with the steamLoginSecure key of the linked account only, and never stores it', async () => {
 		const originalSteamKey = process.env.STEAM_API_KEY;
 		process.env.STEAM_API_KEY = 'test-steam-key';
 		const OWNER = '76561198000000010';
 		const SISTER = '76561198000000020';
+		const FRIEND = '76561198000000030';
 		const token = webToken(OWNER);
 
 		const owner = await signUpAndGetCookie('Owner', 'owner@example.com');
@@ -1374,20 +1482,44 @@ describe('Turso/libSQL persistence & Hono API', () => {
 			createdAt: Date.now()
 		});
 
-		const sync = (value: string) =>
-			api.request('/api/steam/family/sync', {
+		const read = (body: Record<string, string>) =>
+			api.request('/api/steam/access', {
 				method: 'POST',
 				headers: { cookie: owner.cookie, 'content-type': 'application/json' },
-				body: JSON.stringify({ token: value })
+				body: JSON.stringify(body)
 			});
 
 		try {
 			// Another account's token is refused before Steam is asked (any fetch fails the test).
-			expect((await sync(webToken(SISTER))).status).toBe(403);
+			expect((await read({ sessionKey: webToken(SISTER) })).status).toBe(403);
 
 			fakeFetch = (async (input: string | URL | Request) => {
 				const url =
 					typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+				if (url.includes('GetOwnedGames') && url.includes(`access_token=${token}`)) {
+					return Response.json({
+						response: {
+							game_count: 2,
+							games: [
+								{ appid: 570, name: 'Dota 2', playtime_forever: 1200 },
+								{ appid: 440, name: 'Mine', playtime_forever: 0 }
+							]
+						}
+					});
+				}
+				if (url.includes('IFriendsListService/GetFriendsList')) {
+					return Response.json({
+						response: {
+							friendslist: {
+								friends: [
+									{ ulfriendid: FRIEND, efriendrelationship: 3 },
+									// A pending request is not a friend.
+									{ ulfriendid: SISTER, efriendrelationship: 2 }
+								]
+							}
+						}
+					});
+				}
 				if (url.includes('GetFamilyGroupForUser')) {
 					return Response.json({
 						response: {
@@ -1417,15 +1549,19 @@ describe('Turso/libSQL persistence & Hono API', () => {
 			}) as typeof fetch;
 
 			// Pasted as the steamLoginSecure cookie value: `<steamid>||<token>`, URL-encoded.
-			const res = await sync(`${OWNER}%7C%7C${token}`);
+			const res = await read({ sessionKey: `${OWNER}%7C%7C${token}` });
 			expect(res.status).toBe(200);
 			const body = (await res.json()) as {
+				access: { gameCount: number; friendCount: number };
+				familyRead: string;
 				family: {
 					source: string;
 					members: Array<{ steamId: string }>;
 					games: Array<{ appId: number; name: string }>;
 				};
 			};
+			expect(body.access).toMatchObject({ gameCount: 2, friendCount: 1 });
+			expect(body.familyRead).toBe('found');
 			expect(body.family.source).toBe('steam_sync');
 			expect(body.family.members.map((m) => m.steamId)).toEqual([OWNER, SISTER]);
 			// Only what the sister can lend: not the excluded game, not the owner's own.
@@ -1445,64 +1581,518 @@ describe('Turso/libSQL persistence & Hono API', () => {
 		}
 	});
 
-	it('imports a Steam family read by QCoop Connector only with the caller in it and member owners', async () => {
+	it('links Steam from a session key Steam confirms, never from a Web API key or a key Steam refuses, nor to an account linked elsewhere', async () => {
 		const originalSteamKey = process.env.STEAM_API_KEY;
 		process.env.STEAM_API_KEY = 'test-steam-key';
-		const OWNER = '76561198000000110';
-		const SISTER = '76561198000000120';
-		const STRANGER = '76561198000000130';
+		const NEWCOMER = '76561198000000110';
+		const TAKEN = '76561198000000120';
+		const validTokens = new Set([webToken(NEWCOMER), webToken(TAKEN)]);
 
-		const owner = await signUpAndGetCookie('Connector', 'connector@example.com');
+		const newcomer = await signUpAndGetCookie('Newcomer', 'newcomer@example.com');
+		const holder = await signUpAndGetCookie('Holder', 'holder@example.com');
 		await deps.db.insert(externalAccounts).values({
-			id: 'ext-connector',
+			id: 'ext-holder',
+			userId: holder.userId,
+			provider: 'steam',
+			providerAccountId: TAKEN,
+			createdAt: Date.now()
+		});
+
+		const read = (body: Record<string, string>) =>
+			api.request('/api/steam/access', {
+				method: 'POST',
+				headers: { cookie: newcomer.cookie, 'content-type': 'application/json' },
+				body: JSON.stringify(body)
+			});
+		const linkedSteamId = async () => {
+			const me = await api.request('/api/me', { headers: { cookie: newcomer.cookie } });
+			return ((await me.json()) as { accounts: { steamId: string | null } }).accounts.steamId;
+		};
+
+		try {
+			// A Web API key does not say whose it is: refused before Steam is asked.
+			expect((await read({ apiKey: 'A'.repeat(32) })).status).toBe(409);
+
+			fakeFetch = (async (input: string | URL | Request) => {
+				const url =
+					typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+				const token = new URL(url).searchParams.get('access_token') ?? '';
+				// A public library answers even a forged key; the friend list does not.
+				if (url.includes('GetOwnedGames')) {
+					return Response.json({ response: { game_count: 1, games: [{ appid: 570 }] } });
+				}
+				if (url.includes('IFriendsListService/GetFriendsList')) {
+					if (!validTokens.has(token)) return new Response('', { status: 401 });
+					return Response.json({ response: { friendslist: { friends: [] } } });
+				}
+				if (url.includes('GetFamilyGroupForUser')) {
+					return Response.json({ response: {} });
+				}
+				throw new Error(`Unexpected fetch in test: ${url}`);
+			}) as typeof fetch;
+
+			const forged = webToken(NEWCOMER).replace('signature-checked-by-steam', 'forged');
+			expect((await read({ sessionKey: forged })).status).toBe(400);
+			expect(await linkedSteamId()).toBeNull();
+
+			expect((await read({ sessionKey: webToken(TAKEN) })).status).toBe(409);
+			expect(await linkedSteamId()).toBeNull();
+
+			const res = await read({ sessionKey: webToken(NEWCOMER) });
+			expect(res.status).toBe(200);
+			expect(await res.json()).toMatchObject({
+				steamId: NEWCOMER,
+				linked: true,
+				access: { gameCount: 1 }
+			});
+			expect(await linkedSteamId()).toBe(NEWCOMER);
+		} finally {
+			if (originalSteamKey === undefined) delete process.env.STEAM_API_KEY;
+			else process.env.STEAM_API_KEY = originalSteamKey;
+		}
+	});
+
+	it('serves a Steam library without the games its owner hid, and with adult games only when its owner shows them', async () => {
+		const originalSteamKey = process.env.STEAM_API_KEY;
+		process.env.STEAM_API_KEY = 'test-steam-key';
+		const OWNER = '76561198000000310';
+		const STRANGER = '76561198000000320';
+		const VIEWER = '76561198000000330';
+
+		const owner = await signUpAndGetCookie('Chooser', 'chooser@example.com');
+		await deps.db.insert(externalAccounts).values({
+			id: 'ext-chooser',
 			userId: owner.userId,
 			provider: 'steam',
 			providerAccountId: OWNER,
 			createdAt: Date.now()
 		});
-		const importFamily = (body: unknown) =>
-			api.request('/api/steam/family/import', {
-				method: 'POST',
+		const adultListing = {
+			title: 'Adult Game',
+			description: null,
+			images: [],
+			requirements: {},
+			tags: [],
+			price: null,
+			kind: 'game' as const,
+			isNsfw: true,
+			providerMeta: { isNsfw: true, contentDescriptorIds: [3] }
+		};
+		await upsertListings(deps, 'steam', [{ ...adultListing, storeGameId: '9001' }]);
+
+		const library = [
+			{ appid: 620, name: 'Portal 2' },
+			{ appid: 9001, name: 'Adult Game' },
+			{ appid: 9002, name: 'Embarrassing Game' }
+		];
+		fakeFetch = (async (input: string | URL | Request) => {
+			const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+			if (url.includes('GetOwnedGames')) {
+				return Response.json({ response: { game_count: library.length, games: library } });
+			}
+			if (url.includes('ISteamUser/GetFriendList')) {
+				return Response.json({ friendslist: { friends: [{ steamid: VIEWER }] } });
+			}
+			throw new Error(`Unexpected fetch in test: ${url}`);
+		}) as typeof fetch;
+
+		const asOwner = (path: string, method: string, body?: unknown) =>
+			api.request(path, {
+				method,
 				headers: { cookie: owner.cookie, 'content-type': 'application/json' },
-				body: JSON.stringify(body)
+				body: body === undefined ? undefined : JSON.stringify(body)
 			});
 
 		try {
-			// A family the linked account is not in is refused (any fetch fails the test).
-			const foreign = await importFamily({
-				familyGroupId: '777',
-				name: 'Other',
-				memberSteamIds: [SISTER],
-				apps: [connectorApp(620, [SISTER])]
-			});
-			expect(foreign.status).toBe(403);
+			// Nobody chose for an account outside QuickCoop: adult games stay out.
+			expect(await steamLibraryNames(STRANGER, steamProofCookie(STRANGER))).toEqual([
+				'Portal 2',
+				'Embarrassing Game'
+			]);
 
-			fakeFetch = (async (input: string | URL | Request) => {
-				const url =
-					typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-				if (url.includes('GetPlayerSummaries')) return Response.json({ response: { players: [] } });
-				if (url.includes('appdetails')) return Response.json({});
-				throw new Error(`Unexpected fetch in test: ${url}`);
-			}) as typeof fetch;
+			expect(
+				(await asOwner('/api/me/hidden-games', 'POST', { name: 'Embarrassing Game™' })).status
+			).toBe(200);
+			// Hidden for the owner too, and for a friend.
+			expect(await steamLibraryNames(OWNER, owner.cookie)).toEqual(['Portal 2']);
+			expect(await steamLibraryNames(OWNER, steamProofCookie(VIEWER))).toEqual(['Portal 2']);
 
-			const res = await importFamily({
-				familyGroupId: '778',
-				name: 'Home',
-				memberSteamIds: [OWNER, SISTER],
-				apps: [
-					connectorApp(620, [SISTER]),
-					connectorApp(730, [SISTER], 3),
-					connectorApp(440, [OWNER]),
-					connectorApp(570, [STRANGER])
-				]
+			expect(
+				(await asOwner('/api/me/game-visibility', 'PATCH', { showAdultGames: true })).status
+			).toBe(200);
+			expect(await steamLibraryNames(OWNER, steamProofCookie(VIEWER))).toEqual([
+				'Portal 2',
+				'Adult Game'
+			]);
+
+			const listed = (await (await asOwner('/api/me/game-visibility', 'GET')).json()) as {
+				hiddenGames: Array<{ matchKey: string; name: string }>;
+			};
+			expect(listed.hiddenGames.map((g) => g.name)).toEqual(['Embarrassing Game™']);
+			const key = encodeURIComponent(listed.hiddenGames[0].matchKey);
+			expect((await asOwner(`/api/me/hidden-games/${key}`, 'DELETE')).status).toBe(200);
+			expect(await steamLibraryNames(OWNER, steamProofCookie(VIEWER))).toHaveLength(3);
+		} finally {
+			if (originalSteamKey === undefined) delete process.env.STEAM_API_KEY;
+			else process.env.STEAM_API_KEY = originalSteamKey;
+		}
+	});
+
+	it("returns the friends' games read with the viewer's access without what each owner hid, and keeps none of them", async () => {
+		const originalSteamKey = process.env.STEAM_API_KEY;
+		process.env.STEAM_API_KEY = 'test-steam-key';
+		const VIEWER = '76561198000000510';
+		const CHOOSER = '76561198000000520';
+		const STRANGER = '76561198000000530';
+		const CLOSED = '76561198000000540';
+		const token = webToken(VIEWER);
+
+		const viewer = await signUpAndGetCookie('Viewer', 'viewer-friends@example.com');
+		const chooser = await signUpAndGetCookie('Chooser', 'chooser-friends@example.com');
+		await deps.db.insert(externalAccounts).values([
+			{
+				id: 'ext-viewer-friends',
+				userId: viewer.userId,
+				provider: 'steam',
+				providerAccountId: VIEWER,
+				createdAt: Date.now()
+			},
+			{
+				id: 'ext-chooser-friends',
+				userId: chooser.userId,
+				provider: 'steam',
+				providerAccountId: CHOOSER,
+				createdAt: Date.now()
+			}
+		]);
+		await upsertListings(deps, 'steam', [
+			{
+				storeGameId: '9301',
+				title: 'Adult Game',
+				description: null,
+				images: [],
+				requirements: {},
+				tags: [],
+				price: null,
+				kind: 'game',
+				isNsfw: true,
+				providerMeta: { isNsfw: true, contentDescriptorIds: [3] }
+			}
+		]);
+		const hide = await api.request('/api/me/hidden-games', {
+			method: 'POST',
+			headers: { cookie: chooser.cookie, 'content-type': 'application/json' },
+			body: JSON.stringify({ name: 'Secret Game' })
+		});
+		expect(hide.status).toBe(200);
+
+		const libraries: Record<string, Array<{ appid: number; name: string }>> = {
+			[VIEWER]: [{ appid: 620, name: 'Portal 2' }],
+			[CHOOSER]: [
+				{ appid: 620, name: 'Portal 2' },
+				{ appid: 9302, name: 'Secret Game' }
+			],
+			[STRANGER]: [
+				{ appid: 440, name: 'Team Fortress 2' },
+				{ appid: 9301, name: 'Adult Game' }
+			]
+		};
+		fakeFetch = (async (input: string | URL | Request) => {
+			const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+			if (url.includes('GetOwnedGames') && url.includes(`access_token=${token}`)) {
+				const steamId = new URL(url).searchParams.get('steamid') ?? '';
+				const owned = libraries[steamId];
+				// Steam answers an empty response for a library it does not show to this viewer.
+				return Response.json({ response: owned ? { game_count: owned.length, games: owned } : {} });
+			}
+			if (url.includes('IFriendsListService/GetFriendsList')) {
+				return Response.json({
+					response: {
+						friendslist: {
+							friends: [CHOOSER, STRANGER, CLOSED].map((id) => ({
+								ulfriendid: id,
+								efriendrelationship: 3
+							}))
+						}
+					}
+				});
+			}
+			if (url.includes('GetFamilyGroupForUser')) return Response.json({ response: {} });
+			if (url.includes('GetPlayerSummaries')) return Response.json({ response: { players: [] } });
+			throw new Error(`Unexpected fetch in test: ${url}`);
+		}) as typeof fetch;
+
+		try {
+			const res = await api.request('/api/steam/access', {
+				method: 'POST',
+				headers: { cookie: viewer.cookie, 'content-type': 'application/json' },
+				body: JSON.stringify({ sessionKey: token })
 			});
 			expect(res.status).toBe(200);
 			const body = (await res.json()) as {
-				family: { source: string; games: Array<{ appId: number }> };
+				friendLibraries: Array<{ steamId: string; games: Array<{ name: string }> }>;
 			};
-			expect(body.family.source).toBe('steam_sync');
-			// Not the excluded game, not the caller's own, and not one only a non-member owns.
-			expect(body.family.games.map((g) => g.appId)).toEqual([620]);
+			const byFriend = Object.fromEntries(
+				body.friendLibraries.map((f) => [f.steamId, f.games.map((g) => g.name)])
+			);
+			// What a QuickCoop friend hid, and adult games of someone who never chose, stay out.
+			expect(byFriend).toEqual({ [CHOOSER]: ['Portal 2'], [STRANGER]: ['Team Fortress 2'] });
+
+			const tables = await client.execute(
+				"SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'"
+			);
+			for (const row of tables.rows) {
+				const rows = await client.execute(`SELECT * FROM "${String(row.name)}"`);
+				expect(JSON.stringify(rows.rows)).not.toContain('Team Fortress 2');
+			}
+		} finally {
+			if (originalSteamKey === undefined) delete process.env.STEAM_API_KEY;
+			else process.env.STEAM_API_KEY = originalSteamKey;
+		}
+	});
+
+	it('reads the games of a player without an account and of their friends with their own key, for their browser only', async () => {
+		const originalSteamKey = process.env.STEAM_API_KEY;
+		process.env.STEAM_API_KEY = 'test-steam-key';
+		const PLAYER = '76561198000000610';
+		const FRIEND = '76561198000000620';
+		const OTHER = '76561198000000630';
+		const userKey = 'ABCDEF0123456789ABCDEF0123456789';
+		await upsertListings(deps, 'steam', [
+			steamListing('620', 'Portal 2', false),
+			steamListing('9401', 'Adult Game', true)
+		]);
+
+		const libraries: Record<string, Array<{ appid: number; name: string }>> = {
+			[PLAYER]: [
+				{ appid: 620, name: 'Portal 2' },
+				{ appid: 9401, name: 'Adult Game' }
+			],
+			[FRIEND]: [{ appid: 440, name: 'Team Fortress 2' }]
+		};
+		fakeFetch = (async (input: string | URL | Request) => {
+			const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+			const params = new URL(url).searchParams;
+			if (url.includes('GetOwnedGames') && params.get('key') === userKey) {
+				const owned = libraries[params.get('steamid') ?? ''];
+				return Response.json({ response: owned ? { game_count: owned.length, games: owned } : {} });
+			}
+			if (url.includes('ISteamUser/GetFriendList') && params.get('key') === userKey) {
+				return Response.json({ friendslist: { friends: [{ steamid: FRIEND }] } });
+			}
+			if (url.includes('GetPlayerSummaries')) {
+				return Response.json({
+					response: {
+						players: [{ steamid: FRIEND, personaname: 'Friend', communityvisibilitystate: 1 }]
+					}
+				});
+			}
+			throw new Error(`Unexpected fetch in test: ${url}`);
+		}) as typeof fetch;
+
+		try {
+			// The account read is the one this browser signed in to through Steam.
+			expect((await browserSteamRead(null, { apiKey: userKey })).status).toBe(401);
+			expect(
+				(await browserSteamRead(steamProofCookie(PLAYER), { sessionKey: webToken(OTHER) })).status
+			).toBe(403);
+
+			const res = await browserSteamRead(steamProofCookie(PLAYER), { apiKey: userKey });
+			expect(res.status).toBe(200);
+			const body = (await res.json()) as {
+				games: Array<{ name: string }>;
+				friends: Array<{ steamId: string }>;
+				friendLibraries: Array<{ steamId: string; games: Array<{ name: string }> }>;
+			};
+			// Adult games stay out for someone who never chose to show them.
+			expect(body.games.map((g) => g.name)).toEqual(['Portal 2']);
+			expect(body.friends.map((f) => f.steamId)).toEqual([FRIEND]);
+			expect(body.friendLibraries).toEqual([
+				{ steamId: FRIEND, games: [expect.objectContaining({ name: 'Team Fortress 2' })] }
+			]);
+
+			const tables = await client.execute(
+				"SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'"
+			);
+			for (const row of tables.rows) {
+				const rows = JSON.stringify(
+					(await client.execute(`SELECT * FROM "${String(row.name)}"`)).rows
+				);
+				expect(rows).not.toContain('Team Fortress 2');
+				expect(rows).not.toContain(userKey);
+				expect(rows).not.toContain(PLAYER);
+			}
+		} finally {
+			if (originalSteamKey === undefined) delete process.env.STEAM_API_KEY;
+			else process.env.STEAM_API_KEY = originalSteamKey;
+		}
+	});
+
+	it('reads again from Steam a game flagged as adult for its age rating alone, and counts it', async () => {
+		const originalSteamKey = process.env.STEAM_API_KEY;
+		process.env.STEAM_API_KEY = 'test-steam-key';
+		const PLAYER = '76561198000000410';
+		// Saved by the earlier rule: an 18+ rating made it adult, and no descriptors were kept.
+		await upsertListings(deps, 'steam', [
+			{
+				storeGameId: '9100',
+				title: 'Gory Shooter',
+				description: null,
+				images: [],
+				requirements: {},
+				tags: [],
+				price: null,
+				kind: 'game',
+				isNsfw: true,
+				providerMeta: { appId: 9100, isNsfw: true }
+			}
+		]);
+		fakeFetch = (async (input: string | URL | Request) => {
+			const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+			if (url.includes('GetOwnedGames')) {
+				return Response.json({
+					response: { game_count: 1, games: [{ appid: 9100, name: 'Gory Shooter' }] }
+				});
+			}
+			if (url.includes('appdetails')) {
+				return Response.json({
+					'9100': {
+						success: true,
+						data: {
+							type: 'game',
+							name: 'Gory Shooter',
+							required_age: 18,
+							content_descriptors: { ids: [2, 5] },
+							categories: [{ id: 9, description: 'Co-op' }]
+						}
+					}
+				});
+			}
+			throw new Error(`Unexpected fetch in test: ${url}`);
+		}) as typeof fetch;
+
+		try {
+			const res = await api.request(`/api/steam/library?steamId=${PLAYER}`, {
+				headers: { cookie: steamProofCookie(PLAYER) }
+			});
+			expect(res.status).toBe(200);
+			const body = (await res.json()) as { games: Array<{ name: string }> };
+			expect(body.games.map((g) => g.name)).toEqual(['Gory Shooter']);
+			const [row] = await deps.db.select().from(games).where(eq(games.name, 'Gory Shooter'));
+			expect(row.isNsfw).toBe(false);
+		} finally {
+			if (originalSteamKey === undefined) delete process.env.STEAM_API_KEY;
+			else process.env.STEAM_API_KEY = originalSteamKey;
+		}
+	});
+
+	it('serves saved games and friends when Steam keeps them private, and refuses a key that cannot see the library', async () => {
+		const originalSteamKey = process.env.STEAM_API_KEY;
+		process.env.STEAM_API_KEY = 'test-steam-key';
+		const OWNER = '76561198000000210';
+		const VIEWER = '76561198000000220';
+		const USER_KEY = 'ABCDEF0123456789ABCDEF0123456789';
+		let keyReadsLibrary = true;
+
+		const owner = await signUpAndGetCookie('Saver', 'saver@example.com');
+		await deps.db.insert(externalAccounts).values({
+			id: 'ext-saver',
+			userId: owner.userId,
+			provider: 'steam',
+			providerAccountId: OWNER,
+			createdAt: Date.now()
+		});
+
+		fakeFetch = (async (input: string | URL | Request) => {
+			const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+			const withUserKey = url.includes(`key=${USER_KEY}`);
+			if (url.includes('GetOwnedGames')) {
+				if (withUserKey && keyReadsLibrary) {
+					return Response.json({
+						response: {
+							game_count: 1,
+							games: [{ appid: 570, name: 'Dota 2', playtime_forever: 90 }]
+						}
+					});
+				}
+				// The server's key, or a key of another account, sees nothing of a private library.
+				return Response.json({ response: {} });
+			}
+			if (url.includes('ISteamUser/GetFriendList')) {
+				if (withUserKey) return Response.json({ friendslist: { friends: [{ steamid: VIEWER }] } });
+				return new Response('', { status: 401 });
+			}
+			if (url.includes('GetPlayerSummaries')) {
+				const asked = new URL(url).searchParams.get('steamids')?.split(',') ?? [];
+				return Response.json({
+					response: {
+						players: asked.map((steamid) => ({
+							steamid,
+							personaname: steamid,
+							communityvisibilitystate: 1
+						}))
+					}
+				});
+			}
+			throw new Error(`Unexpected fetch in test: ${url}`);
+		}) as typeof fetch;
+
+		const readWithKey = () =>
+			api.request('/api/steam/access', {
+				method: 'POST',
+				headers: { cookie: owner.cookie, 'content-type': 'application/json' },
+				body: JSON.stringify({ apiKey: USER_KEY.toLowerCase() })
+			});
+
+		try {
+			// Nothing saved yet: Steam keeps the viewer's friend list private, so OWNER is a stranger.
+			expect(await libraryStatus(OWNER, steamProofCookie(VIEWER))).toBe(403);
+
+			const saved = await readWithKey();
+			expect(saved.status).toBe(200);
+			const access = (
+				(await saved.json()) as { access: { gameCount: number; friendCount: number } }
+			).access;
+			expect(access).toMatchObject({ gameCount: 1, friendCount: 1 });
+
+			// OWNER's saved friend list now makes VIEWER their friend, and the saved games answer.
+			const res = await api.request(`/api/steam/library?steamId=${OWNER}&enrich=false`, {
+				headers: { cookie: steamProofCookie(VIEWER) }
+			});
+			expect(res.status).toBe(200);
+			const library = (await res.json()) as {
+				isPrivate: boolean;
+				savedAt: number | null;
+				games: Array<{ appId: number; playtimeMinutes: number }>;
+			};
+			expect(library.isPrivate).toBe(false);
+			expect(library.savedAt).not.toBeNull();
+			expect(library.games).toEqual([expect.objectContaining({ appId: 570, playtimeMinutes: 90 })]);
+
+			// The owner's private friend list still loads, from the saved read.
+			const friends = await api.request(`/api/steam/friends?steamId=${OWNER}`, {
+				headers: { cookie: owner.cookie }
+			});
+			expect(friends.status).toBe(200);
+			const friendList = (await friends.json()) as {
+				isPrivate: boolean;
+				friends: Array<{ steamId: string }>;
+			};
+			expect(friendList.isPrivate).toBe(false);
+			expect(friendList.friends.map((f) => f.steamId)).toEqual([VIEWER]);
+
+			// A key of another account cannot see the library, and the saved read stays.
+			keyReadsLibrary = false;
+			expect((await readWithKey()).status).toBe(400);
+			expect(await libraryStatus(OWNER, steamProofCookie(VIEWER))).toBe(200);
+
+			// Disconnecting Steam drops the saved read.
+			await api.request('/api/steam/disconnect', {
+				method: 'POST',
+				headers: { cookie: owner.cookie }
+			});
+			deps.memoryCache.clear();
+			expect(await libraryStatus(OWNER, steamProofCookie(VIEWER))).toBe(403);
 		} finally {
 			if (originalSteamKey === undefined) delete process.env.STEAM_API_KEY;
 			else process.env.STEAM_API_KEY = originalSteamKey;

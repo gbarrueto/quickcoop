@@ -1,5 +1,6 @@
 import type { ServerDeps } from '../deps';
 import type { SharedFamilyApp, SteamFamilySync } from '../db/steam-family';
+import { SteamTokenError } from './steam-access';
 
 /**
  * Reads a Steam family with a web token the user pasted. Steam only serves family data to the
@@ -8,40 +9,6 @@ import type { SharedFamilyApp, SteamFamilySync } from '../db/steam-family';
 
 const FAMILY_API = 'https://api.steampowered.com/IFamilyGroupsService';
 const FETCH_TIMEOUT_MS = 15_000;
-
-/** Steam refused the token, or it belongs to another account. Safe to show to the user. */
-export class SteamTokenError extends Error {}
-
-/**
- * The Steam web token inside what the user pasted: the value of Steam's `steamLoginSecure` cookie
- * (`<steamid>||<token>`, URL-encoded or not) or the token alone. Null when it holds no token.
- */
-export function webTokenFromPaste(value: string): string | null {
-	let text = value.trim().replace(/^steamLoginSecure=/, '');
-	try {
-		text = decodeURIComponent(text);
-	} catch {
-		// Not URL-encoded.
-	}
-	const token = text.split('||').at(-1)?.trim() ?? '';
-	return token.split('.').length === 3 ? token : null;
-}
-
-/**
- * The SteamID64 a Steam web token was issued to, read from its payload. The signature is not
- * checked here: Steam checks it on every request, this only stops a token of another account.
- */
-export function steamIdFromWebToken(token: string): string | null {
-	const parts = token.split('.');
-	if (parts.length !== 3) return null;
-	try {
-		const payload: unknown = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8'));
-		const sub = (payload as { sub?: unknown }).sub;
-		return typeof sub === 'string' && /^\d{17}$/.test(sub) ? sub : null;
-	} catch {
-		return null;
-	}
-}
 
 type FamilyGroupResponse = {
 	response?: {

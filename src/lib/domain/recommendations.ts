@@ -47,6 +47,7 @@ function toOwnedRecommendation(game: GameCard): RecommendedGame {
 
 	return {
 		appId: game.appId,
+		steamAppId: game.platform === 'steam' ? game.appId : null,
 		name: game.name,
 		imageUrl: game.imageUrl,
 		categories,

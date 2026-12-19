@@ -2,8 +2,10 @@
 	import { goto } from '$app/navigation';
 	import { Gamepad2, Link2, Loader2 } from '@lucide/svelte';
 	import Modal from '$lib/components/Modal.svelte';
-	import type { PendingGuestConnections } from '$lib/api-client';
+	import { apiClient, type PendingGuestConnections } from '$lib/api-client';
 	import { getAuthClient } from '$lib/auth-client';
+	import CurrencySelect from '$lib/components/account/CurrencySelect.svelte';
+	import type { SteamCurrency } from '$lib/domain/currency';
 	import { sessionStore } from '$lib/stores/session.svelte';
 
 	let { open = $bindable(false) }: { open: boolean } = $props();
@@ -12,6 +14,7 @@
 	let name = $state('');
 	let email = $state('');
 	let password = $state('');
+	let preferredCurrency = $state<SteamCurrency | null>(null);
 	let loading = $state(false);
 	let error = $state<string | null>(null);
 
@@ -66,11 +69,15 @@
 					: await authClient.signUp.email({ email: cleanEmail, password, name: cleanName });
 
 			if (res.error) {
-				error = res.error.message || 'Authentication failed. Please check your credentials.';
+				error = res.error.message || 'Could not sign in. Check your email and password.';
 				return;
 			}
 
 			password = '';
+			if (mode === 'signup' && preferredCurrency) {
+				// The account exists by now, so a failed save does not undo the sign-up.
+				await apiClient.setPreferredCurrency(preferredCurrency).catch(() => {});
+			}
 			const pending = await sessionStore.onAuthSuccess();
 			if (pending && (pending.steamId || pending.epic)) {
 				pendingGuest = pending;
@@ -81,7 +88,7 @@
 
 			finishSignIn();
 		} catch (err) {
-			error = err instanceof Error ? err.message : 'Authentication failed.';
+			error = err instanceof Error ? err.message : 'Could not sign in.';
 		} finally {
 			loading = false;
 		}
@@ -117,7 +124,7 @@
 			pendingGuest = null;
 			finishSignIn();
 		} catch (err) {
-			error = err instanceof Error ? err.message : 'Could not clear temporary connections.';
+			error = err instanceof Error ? err.message : 'Could not discard the accounts connected in this browser.';
 		} finally {
 			confirming = false;
 		}
@@ -289,6 +296,23 @@
 						class="w-full rounded-lg border border-border bg-input px-3 py-2 text-sm text-foreground outline-none focus:border-primary focus:ring-2 focus:ring-primary/30"
 					/>
 				</div>
+
+				{#if mode === 'signup'}
+					<div class="space-y-1.5">
+						<label for="auth-currency" class="text-xs font-medium text-muted-foreground">
+							Preferred currency (optional)
+						</label>
+						<CurrencySelect
+							id="auth-currency"
+							value={preferredCurrency}
+							onchange={(currency) => (preferredCurrency = currency)}
+							class="w-full"
+						/>
+						<p class="text-xs text-muted-foreground">
+							Steam prices show in this currency. You can change it in your account.
+						</p>
+					</div>
+				{/if}
 
 				{#if error}
 					<p class="rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-red-300">

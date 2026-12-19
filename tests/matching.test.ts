@@ -156,6 +156,20 @@ describe('matching domain logic', () => {
 			).toEqual(['Portal 2']);
 		});
 
+		it("counts a friend Steam marks private once their games were read with the player's access", () => {
+			const friend = makeProfile({ identities: [privateSteam], selected: true });
+			const libraries = {
+				[identityKey(privateSteam)]: toLibrarySnapshot([makeGame({ appId: 620, name: 'Portal 2' })])
+			};
+
+			expect(getFriendStatus(friend, libraries)).toBe('ready');
+			expect(
+				filterSharedGames(userGames, buildSelectedLibrarySets([friend], libraries)).map(
+					(g) => g.name
+				)
+			).toEqual(['Portal 2']);
+		});
+
 		it('marks a friend private only when none of their accounts can be read', () => {
 			const friend = makeProfile({ identities: [privateSteam, epicOffQcoop] });
 			expect(getFriendStatus(friend, {})).toBe('private');

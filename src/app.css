@@ -150,6 +150,20 @@
 		font-weight: 500;
 	}
 
+	/* Countdown along the bottom edge of a notice that closes by itself. */
+	.timed-notice-bar {
+		position: absolute;
+		inset-inline: 0;
+		bottom: 0;
+		height: 2px;
+		background: currentColor;
+		opacity: 0.35;
+		transform-origin: left;
+		animation-name: timed-notice-countdown;
+		animation-timing-function: linear;
+		animation-fill-mode: forwards;
+	}
+
 	/* Tonal pill button. Default 40px; is-sm 34px for dense panels; is-icon a 36px round icon. */
 	.pill-btn {
 		display: inline-flex;
@@ -277,5 +291,42 @@
 
 	.nav-link:active {
 		color: color-mix(in oklch, var(--foreground) 65%, transparent);
+	}
+
+	/* A link or link-styled button inside running text. */
+	.text-link {
+		cursor: pointer;
+		color: var(--foreground);
+		text-decoration-line: underline;
+		text-underline-offset: 2px;
+		transition: color 150ms ease;
+	}
+
+	.text-link:hover {
+		color: var(--secondary);
+	}
+}
+
+@keyframes timed-notice-countdown {
+	from {
+		transform: scaleX(1);
+	}
+	to {
+		transform: scaleX(0);
+	}
+}
+
+@keyframes timed-notice-fade {
+	from {
+		opacity: 0.35;
+	}
+	to {
+		opacity: 0.05;
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.timed-notice-bar {
+		animation-name: timed-notice-fade;
 	}
 }

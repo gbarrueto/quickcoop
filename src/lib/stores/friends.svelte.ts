@@ -1,4 +1,5 @@
 import { apiClient, ApiError } from '$lib/api-client';
+import { savedFriendGames, savedFriendIds, steamReader } from '$lib/steam-read-cache';
 import {
 	buildFriendNotices,
 	getProfileDisplayName,
@@ -31,12 +32,33 @@ type LibraryRequest = {
 	unauthorizedError?: string;
 };
 
+/** Who the saved reads of this browser belong to right now. */
+function currentSteamReader(): string | null {
+	return steamReader(sessionStore.user?.id ?? null, sessionStore.steamId);
+}
+
 /** How to load the library behind one of a friend's accounts, or null when it can't be read. */
 function libraryRequest(identity: IdentityRef): LibraryRequest | null {
 	if (identity.platform === 'steam') {
 		return {
 			queryKey: queryKeys.steamFriendLibrary(identity.accountId),
-			fetch: () => apiClient.steamLibrary(identity.accountId, { enrich: false }),
+			fetch: async () => {
+				const reader = currentSteamReader();
+				// Steam hides these games from QuickCoop, or QuickCoop cannot tell the two are friends,
+				// but Steam showed them to the player's own access.
+				const saved = () =>
+					reader ? savedFriendGames(reader, identity.accountId) : Promise.resolve(null);
+				try {
+					const res = await apiClient.steamLibrary(identity.accountId, { enrich: false });
+					if (!res.isPrivate) return res;
+					return (await saved()) ?? res;
+				} catch (err) {
+					const refused = err instanceof ApiError && (err.status === 401 || err.status === 403);
+					const found = refused ? await saved() : null;
+					if (found) return found;
+					throw err;
+				}
+			},
 			fallbackError: 'Could not load Steam library.'
 		};
 	}
@@ -68,11 +90,14 @@ class FriendsStore {
 	loadingSecondOwners = $state<Record<string, boolean>>({});
 	loadingFriendIds = $state<Record<string, boolean>>({});
 	friendNotices = $state<Record<string, string>>({});
-	mergeNotice = $state<string | null>(null);
+	/** The outcome of the last link or unlink; `done` when it went through. */
+	mergeNotice = $state<{ text: string; done: boolean } | null>(null);
 
 	private incoming: Record<AccountStore, FriendProfile[]> = { steam: [], epic: [] };
 	/** The player's own second accounts, which their main account may list as friends. */
 	private ownAccounts = new Set<string>();
+	/** Steam friends whose games the player's own access read, saved in this browser. */
+	private savedSteamFriends = new Set<string>();
 
 	constructor() {
 		sessionStore.registerLogoutCleanup(() => this.reset());
@@ -85,6 +110,7 @@ class FriendsStore {
 		this.secondLibraries = {};
 		this.loadingSecondOwners = {};
 		this.ownAccounts = new Set();
+		this.savedSteamFriends = new Set();
 		this.loadingFriendIds = {};
 		this.friendNotices = {};
 		this.mergeNotice = null;
@@ -127,6 +153,23 @@ class FriendsStore {
 	setStoreFriends(store: AccountStore, profiles: FriendProfile[]): void {
 		this.incoming = { ...this.incoming, [store]: profiles };
 		this.rebuild();
+		if (store === 'steam') void this.refreshSavedSteamFriends();
+	}
+
+	/** Reads which Steam friends have games saved in this browser, so they no longer show as private. */
+	async refreshSavedSteamFriends(): Promise<void> {
+		const reader = currentSteamReader();
+		const ids = reader ? await savedFriendIds(reader) : [];
+		if (reader !== currentSteamReader()) return;
+		const next = new Set(ids);
+		if (
+			next.size === this.savedSteamFriends.size &&
+			ids.every((id) => this.savedSteamFriends.has(id))
+		) {
+			return;
+		}
+		this.savedSteamFriends = next;
+		this.rebuild();
 	}
 
 	/**
@@ -142,9 +185,9 @@ class FriendsStore {
 	}
 
 	private rebuild(): void {
-		const incoming = [...this.incoming.steam, ...this.incoming.epic].filter(
-			(profile) => !profile.identities.some((id) => this.ownAccounts.has(identityKey(id)))
-		);
+		const incoming = [...this.incoming.steam, ...this.incoming.epic]
+			.filter((profile) => !profile.identities.some((id) => this.ownAccounts.has(identityKey(id))))
+			.map((profile) => this.withSavedGamesReadable(profile));
 		// Links made by hand; accounts that are no longer loaded are skipped when combining.
 		const restoredGroups = loadLocalState().mergedFriendGroups;
 		// Keep the party picked so far as providers arrive and reload.
@@ -152,6 +195,21 @@ class FriendsStore {
 		for (const profile of this.friends) {
 			if (profile.selected) void this.ensureFriendLibrariesLoaded(profile);
 		}
+	}
+
+	private withSavedGamesReadable(profile: FriendProfile): FriendProfile {
+		if (!profile.identities.some((id) => id.isPrivate && this.isSavedSteamFriend(id)))
+			return profile;
+		return {
+			...profile,
+			identities: profile.identities.map((id) =>
+				id.isPrivate && this.isSavedSteamFriend(id) ? { ...id, isPrivate: false } : id
+			)
+		};
+	}
+
+	private isSavedSteamFriend(identity: IdentityRef): boolean {
+		return identity.platform === 'steam' && this.savedSteamFriends.has(identity.accountId);
 	}
 
 	hasStoreFriends(store: AccountStore): boolean {
@@ -169,6 +227,14 @@ class FriendsStore {
 		this.identityLibraries = Object.fromEntries(
 			Object.entries(this.identityLibraries).filter(([key]) => !key.startsWith(`${store}:`))
 		);
+	}
+
+	/** Loads the Steam libraries of the party again, after a read saved new friends' games. */
+	async reloadSteamLibraries(): Promise<void> {
+		await queryClient.invalidateQueries({ queryKey: ['steam', 'friend-library'] });
+		this.forgetLibraries('steam');
+		await this.refreshSavedSteamFriends();
+		for (const profile of this.selectedProfiles) void this.ensureFriendLibrariesLoaded(profile);
 	}
 
 	toggleFriend(profileId: string): void {
@@ -272,12 +338,15 @@ class FriendsStore {
 	linkAccounts(targetProfileId: string, sourceProfileIds: string[]): boolean {
 		const result = linkFriendProfiles(this.friends, targetProfileId, sourceProfileIds);
 		if (!result.ok) {
-			if (result.reason) this.mergeNotice = result.reason;
+			if (result.reason) this.mergeNotice = { text: result.reason, done: false };
 			return false;
 		}
 		this.friends = result.friends;
 		this.persistMergedGroups();
-		this.mergeNotice = `Linked ${result.linked} ${result.linked === 1 ? 'account' : 'accounts'} to ${getProfileDisplayName(result.merged)}.`;
+		this.mergeNotice = {
+			text: `Linked ${result.linked} ${result.linked === 1 ? 'account' : 'accounts'} to ${getProfileDisplayName(result.merged)}.`,
+			done: true
+		};
 		if (result.merged.selected) void this.ensureFriendLibrariesLoaded(result.merged);
 		return true;
 	}
@@ -288,7 +357,10 @@ class FriendsStore {
 		if (!result) return;
 		this.friends = result.friends;
 		this.persistMergedGroups();
-		this.mergeNotice = `Unlinked ${result.account.displayName} from ${getProfileDisplayName(result.kept)}.`;
+		this.mergeNotice = {
+			text: `Unlinked ${result.account.displayName} from ${getProfileDisplayName(result.kept)}.`,
+			done: true
+		};
 	}
 
 	clearMergeNotice(): void {

@@ -29,6 +29,19 @@ export async function viewerSteamIds(c: Context<ApiEnv>): Promise<string[]> {
 	return [...ids];
 }
 
+/**
+ * True when `steamId` is a Steam friend of one of `own`. Steam friendship goes both ways, so a
+ * private list on one side is answered by the other side's list.
+ */
+async function areSteamFriends(deps: ServerDeps, own: string[], steamId: string): Promise<boolean> {
+	const listOf = (id: string) => fetchSteamFriendIds(deps, id).catch(() => new Set<string>());
+	for (const id of own) {
+		if ((await listOf(id)).has(steamId)) return true;
+	}
+	const theirs = await listOf(steamId);
+	return own.some((id) => theirs.has(id));
+}
+
 /** True when the two QuickCoop users are friends on Steam, or friends on Epic both ways. */
 export async function areQcoopFriends(
 	deps: ServerDeps,
@@ -39,10 +52,7 @@ export async function areQcoopFriends(
 		getLinkedAccountId(deps, userId, 'steam'),
 		getLinkedAccountId(deps, otherId, 'steam')
 	]);
-	if (ownSteam && otherSteam) {
-		const friends = await fetchSteamFriendIds(deps, ownSteam).catch(() => new Set<string>());
-		if (friends.has(otherSteam)) return true;
-	}
+	if (ownSteam && otherSteam && (await areSteamFriends(deps, [ownSteam], otherSteam))) return true;
 	const [ownEpic, otherEpic] = await Promise.all([
 		getEpicAccountSnapshot(deps, userId),
 		getEpicAccountSnapshot(deps, otherId)
@@ -75,10 +85,7 @@ export async function canSeeSteamLibrary(c: Context<ApiEnv>, steamId: string): P
 		if (family?.memberSteamIds.includes(steamId)) return true;
 	}
 
-	for (const own of viewer) {
-		const friends = await fetchSteamFriendIds(deps, own).catch(() => new Set<string>());
-		if (friends.has(steamId)) return true;
-	}
+	if (viewer.length > 0 && (await areSteamFriends(deps, viewer, steamId))) return true;
 
 	if (userId) {
 		const owner = (await findQcoopUsersByAccount(deps, 'steam', [steamId])).get(steamId);

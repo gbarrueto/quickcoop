@@ -11,6 +11,7 @@
 	import type { LibrarySource } from '$lib/domain/matching';
 	import { getInitials, getProfileAvatar, getProfileDisplayName } from '$lib/domain/friends';
 	import { familyStore } from '$lib/stores/family.svelte';
+	import { gameVisibilityStore } from '$lib/stores/game-visibility.svelte';
 	import { secondAccountsStore } from '$lib/stores/second-accounts.svelte';
 	import { friendsStore } from '$lib/stores/friends.svelte';
 	import { libraryStore } from '$lib/stores/library.svelte';
@@ -21,6 +22,7 @@
 	let epicModalOpen = $state(false);
 
 	$effect(() => libraryStore.followSession());
+	$effect(() => gameVisibilityStore.followSession());
 	$effect(() => familyStore.followSession());
 	$effect(() => secondAccountsStore.followSession());
 

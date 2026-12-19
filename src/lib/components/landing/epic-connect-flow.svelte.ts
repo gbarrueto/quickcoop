@@ -16,7 +16,7 @@ const syncMainAccount: SubmitCode = async (code) => {
 	});
 	return res.friendsSynced
 		? `Synced ${res.gamesCount} games and ${res.friendsCount} friends.`
-		: `Synced ${res.gamesCount} games. Epic friends could not be fetched right now — you can re-sync later.`;
+		: `Synced ${res.gamesCount} games. Epic friends did not load. Update Epic later to get them.`;
 };
 
 /**

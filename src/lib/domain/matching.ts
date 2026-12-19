@@ -415,12 +415,17 @@ export function buildSelectedLibrarySets(
 
 export type FriendStatus = 'loading' | 'private' | 'unlinked' | 'ready';
 
-/** An account counts unless its library is hidden or it is an Epic account of someone not on QuickCoop. */
+/**
+ * An account counts unless its library is hidden or it is an Epic account of someone not on
+ * QuickCoop. A loaded library decides over the account's private mark, which only says what Steam
+ * shows to QuickCoop: the player's own access may have read it.
+ */
 function isIdentityReadable(
 	identity: IdentityRef,
 	identityLibraries: Record<string, FriendLibrarySnapshot>
 ): boolean {
-	if (identity.isPrivate || identityLibraries[identityKey(identity)]?.isPrivate) return false;
+	const library = identityLibraries[identityKey(identity)];
+	if (library ? library.isPrivate : identity.isPrivate) return false;
 	return !(identity.platform === 'epic' && !identity.qcoopUserId);
 }
 

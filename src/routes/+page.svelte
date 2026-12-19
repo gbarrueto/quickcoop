@@ -150,12 +150,11 @@
 								<div class="flex flex-col items-center gap-3">
 									{#if sessionStore.hasGamePass && !sessionStore.steamId && !sessionStore.epicAccountId}
 										<p class="text-center text-xs text-muted-foreground">
-											Game Pass alone won't find matches —
-											<strong class="hl">connect Steam or Epic too</strong> so we can compare
-											libraries with your friends.
+											Game Pass alone can't find matches.
+											<strong class="hl">Connect Steam or Epic too</strong> to compare libraries with
+											your friends.
 										</p>
-									{/if}
-									{#if !sessionStore.canBeginMatching}
+									{:else if !sessionStore.canBeginMatching}
 										<p class="text-center text-xs text-muted-foreground">
 											Import games or connect at least one account to begin.
 										</p>

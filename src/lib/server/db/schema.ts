@@ -17,6 +17,10 @@ export const user = sqliteTable('user', {
 	emailVerified: integer('email_verified', { mode: 'boolean' }).notNull().default(false),
 	image: text('image'),
 	playerSpecsJson: text('player_specs_json'),
+	/** Games with sexual content count in this player's libraries, for them and their friends. */
+	showAdultGames: integer('show_adult_games', { mode: 'boolean' }).notNull().default(false),
+	/** Currency code (`SteamCurrency`) this player sees Steam prices in, or null when not chosen. */
+	preferredCurrency: text('preferred_currency'),
 	createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
 	updatedAt: integer('updated_at', { mode: 'timestamp_ms' }).notNull()
 });
@@ -232,6 +236,61 @@ export const secondaryAccountGames = sqliteTable(
 			.references(() => gameListings.id, { onDelete: 'cascade' })
 	},
 	(t) => [primaryKey({ columns: [t.accountId, t.listingId] })]
+);
+
+/**
+ * A user's own Steam library and friend list, read with access to Steam they gave and kept until
+ * their next read. `steamId` is their linked main account at the time of the read.
+ */
+export const steamAccess = sqliteTable('steam_access', {
+	userId: text('user_id')
+		.primaryKey()
+		.references(() => user.id, { onDelete: 'cascade' }),
+	steamId: text('steam_id').notNull().unique(),
+	/** When the friend list was read; null when that read did not include it. */
+	friendsReadAt: integer('friends_read_at'),
+	syncedAt: integer('synced_at').notNull()
+});
+
+/** Games in a `steam_access` read. */
+export const steamAccessGames = sqliteTable(
+	'steam_access_games',
+	{
+		userId: text('user_id')
+			.notNull()
+			.references(() => steamAccess.userId, { onDelete: 'cascade' }),
+		appId: integer('app_id').notNull(),
+		name: text('name'),
+		playtimeMinutes: integer('playtime_minutes').notNull().default(0)
+	},
+	(t) => [primaryKey({ columns: [t.userId, t.appId] })]
+);
+
+/** Steam friends in a `steam_access` read, by SteamID64. */
+export const steamAccessFriends = sqliteTable(
+	'steam_access_friends',
+	{
+		userId: text('user_id')
+			.notNull()
+			.references(() => steamAccess.userId, { onDelete: 'cascade' }),
+		friendSteamId: text('friend_steam_id').notNull()
+	},
+	(t) => [primaryKey({ columns: [t.userId, t.friendSteamId] })]
+);
+
+/** Games a player left out of every library counted as theirs, by `gameMatchKey`. */
+export const hiddenGames = sqliteTable(
+	'hidden_games',
+	{
+		userId: text('user_id')
+			.notNull()
+			.references(() => user.id, { onDelete: 'cascade' }),
+		matchKey: text('match_key').notNull(),
+		/** The name shown in the list of hidden games. */
+		name: text('name').notNull(),
+		createdAt: integer('created_at').notNull()
+	},
+	(t) => [primaryKey({ columns: [t.userId, t.matchKey] })]
 );
 
 /** Key-value cache with an expiry time. */
