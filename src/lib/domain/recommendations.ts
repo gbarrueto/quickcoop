@@ -1,56 +1,31 @@
-import type { GameCard, RecommendedGame } from '../types';
-import { formatGamePrice, gameMatchKey, normalizeGameName } from './matching';
+import type { FriendLibrarySnapshot, GameCard, RecommendedGame } from '../types';
+import {
+	formatGamePrice,
+	libraryHasGame,
+	mergeUniqueStrings,
+	normalizeGameName,
+	rankGameLabels,
+	toLibrarySnapshot
+} from './matching';
 
 export function getTopPlayedTags(userGames: GameCard[], limit = 6): string[] {
-	if (limit <= 0 || userGames.length === 0) return [];
-
-	const tagScores = new Map<string, { label: string; score: number }>();
-
-	for (const game of userGames) {
-		const minutes = Math.max(0, game.playtimeMinutes ?? 0);
-		const weight = minutes > 0 ? 1 + Math.log2(1 + minutes) : 1;
-		const seenInGame = new Set<string>();
-
-		for (const raw of [...game.tags, ...(game.coopModes ?? [])]) {
-			const label = raw.trim();
-			if (!label) continue;
-			const key = label.toLowerCase();
-			if (seenInGame.has(key)) continue;
-			seenInGame.add(key);
-
-			const entry = tagScores.get(key);
-			if (entry) {
-				entry.score += weight;
-			} else {
-				tagScores.set(key, { label, score: weight });
-			}
-		}
-	}
-
-	return Array.from(tagScores.values())
-		.toSorted((a, b) => b.score - a.score || a.label.localeCompare(b.label))
-		.slice(0, limit)
-		.map((entry) => entry.label);
+	return rankGameLabels(
+		userGames,
+		(game) => {
+			const minutes = Math.max(0, game.playtimeMinutes ?? 0);
+			return minutes > 0 ? 1 + Math.log2(1 + minutes) : 1;
+		},
+		limit
+	);
 }
 
 function toOwnedRecommendation(game: GameCard): RecommendedGame {
-	const seen = new Set<string>();
-	const categories: string[] = [];
-	for (const raw of [...game.tags, ...(game.coopModes ?? [])]) {
-		const label = raw.trim();
-		if (!label) continue;
-		const key = label.toLowerCase();
-		if (seen.has(key)) continue;
-		seen.add(key);
-		categories.push(label);
-	}
-
 	return {
 		appId: game.appId,
 		steamAppId: game.platform === 'steam' ? game.appId : null,
 		name: game.name,
 		imageUrl: game.imageUrl,
-		categories,
+		categories: mergeUniqueStrings(game.tags, game.coopModes),
 		rating: game.rating,
 		description: game.description?.trim() ?? '',
 		price: formatGamePrice(game.price) ?? 'Owned'
@@ -61,14 +36,7 @@ export function buildUserRecommendations(
 	userGames: GameCard[],
 	catalogCandidates: RecommendedGame[]
 ): RecommendedGame[] {
-	const ownedAppIds = new Set<number>();
-	const ownedNameKeys = new Set<string>();
-
-	for (const game of userGames) {
-		if (game.appId > 0) ownedAppIds.add(game.appId);
-		const key = gameMatchKey(game);
-		if (key) ownedNameKeys.add(key);
-	}
+	const owned = toLibrarySnapshot(userGames);
 
 	const ownedPicks = [...userGames]
 		.toSorted(
@@ -86,38 +54,24 @@ export function buildUserRecommendations(
 		tagWeights.set(tag.toLowerCase(), Math.max(0.4, 1 - index * 0.05));
 	});
 
-	const seenCandidateAppIds = new Set<number>();
-	const seenCandidateNames = new Set<string>();
-
+	const seen: FriendLibrarySnapshot = { appIds: new Set(), nameKeys: new Set() };
 	const scoredCandidates: Array<{ candidate: RecommendedGame; score: number }> = [];
 
 	for (const candidate of catalogCandidates) {
 		const nameKey = normalizeGameName(candidate.name);
-		if (
-			(candidate.appId > 0 &&
-				(ownedAppIds.has(candidate.appId) || seenCandidateAppIds.has(candidate.appId))) ||
-			(nameKey && (ownedNameKeys.has(nameKey) || seenCandidateNames.has(nameKey)))
-		) {
+		if (libraryHasGame(owned, candidate, nameKey) || libraryHasGame(seen, candidate, nameKey)) {
 			continue;
 		}
+		if (candidate.appId > 0) seen.appIds.add(candidate.appId);
+		if (nameKey) seen.nameKeys.add(nameKey);
 
-		if (candidate.appId > 0) seenCandidateAppIds.add(candidate.appId);
-		if (nameKey) seenCandidateNames.add(nameKey);
-
-		const matchedTags = new Set<string>();
 		let tagScore = 0;
-		for (const raw of candidate.categories) {
-			const key = raw.trim().toLowerCase();
-			if (!key || matchedTags.has(key)) continue;
-			matchedTags.add(key);
-			tagScore += tagWeights.get(key) ?? 0;
+		for (const tag of mergeUniqueStrings(candidate.categories)) {
+			tagScore += tagWeights.get(tag.toLowerCase()) ?? 0;
 		}
 
 		const ratingBonus = typeof candidate.rating === 'number' ? (candidate.rating / 100) * 2 : 0;
-		scoredCandidates.push({
-			candidate,
-			score: tagScore + ratingBonus
-		});
+		scoredCandidates.push({ candidate, score: tagScore + ratingBonus });
 	}
 
 	const candidatePicks = scoredCandidates

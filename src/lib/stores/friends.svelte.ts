@@ -1,5 +1,5 @@
 import { apiClient, ApiError } from '$lib/api-client';
-import { translateApiError } from '$lib/api-errors';
+import { translateErrorCode } from '$lib/api-errors';
 import { savedFriendGames, savedFriendIds, steamReader } from '$lib/steam-read-cache';
 import {
 	buildFriendNotices,
@@ -340,9 +340,8 @@ class FriendsStore {
 	linkAccounts(targetProfileId: string, sourceProfileIds: string[]): boolean {
 		const result = linkFriendProfiles(this.friends, targetProfileId, sourceProfileIds);
 		if (!result.ok) {
-			if (result.reason) {
-				this.mergeNotice = { text: translateApiError(result.code, result.reason), done: false };
-			}
+			const text = translateErrorCode(result.code);
+			if (text) this.mergeNotice = { text, done: false };
 			return false;
 		}
 		this.friends = result.friends;

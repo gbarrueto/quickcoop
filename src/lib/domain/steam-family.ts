@@ -2,7 +2,7 @@ import { dedupeGameCards, libraryHasGame } from './matching';
 import type { FriendLibrarySnapshot, GameCard } from '../types';
 
 /** A game in a Steam family's shared library. */
-export type FamilyApp = {
+type FamilyApp = {
 	/** Family members with a Steam license; each license is one copy the family can play at once. */
 	ownerSteamIds: string[];
 	/** False when the game cannot be lent through Family Sharing; each player then needs their own license. */
@@ -27,7 +27,7 @@ export type MatchPlayer = {
 	family?: SteamFamily;
 };
 
-export type PlayTogetherCheck =
+type PlayTogetherCheck =
 	/** Every player can play the game at the same time. */
 	| 'ok'
 	/** At least one player has no way to play it. */
@@ -90,16 +90,12 @@ export function checkPlayTogether(game: GameCard, players: MatchPlayer[]): PlayT
 }
 
 /** One member's Steam library, or null when Steam keeps it private. */
-export type FamilyMemberLibrary = {
+type FamilyMemberLibrary = {
 	steamId: string;
 	games: Array<Pick<GameCard, 'appId' | 'familySharing'>> | null;
 };
 
-/**
- * A family's shared library from its members' Steam libraries. A game counts as shareable unless
- * one of its cards says Family Sharing excludes it; listings saved before Steam's flag was read
- * don't say, and are treated as shareable.
- */
+/** A family's shared library from its members' Steam libraries; games without `familySharing: false` count as shareable. */
 export function buildSteamFamily(id: string, members: FamilyMemberLibrary[]): SteamFamily {
 	const apps = new Map<number, FamilyApp>();
 	for (const member of members) {
