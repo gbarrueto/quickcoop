@@ -1,6 +1,6 @@
 // Uploads a QCoop Connector package to the Chrome Web Store and submits it for review.
 // Usage: node addon/publish.mjs <package.zip>
-// Env: CWS_CLIENT_ID, CWS_CLIENT_SECRET, CWS_REFRESH_TOKEN, CWS_PUBLISHER_ID, CWS_ITEM_ID
+// Env: CWS_ACCESS_TOKEN (scope chromewebstore), CWS_PUBLISHER_ID, CWS_ITEM_ID
 
 import { readFileSync } from 'node:fs';
 
@@ -10,13 +10,7 @@ const POLL_TRIES = 24;
 
 const zipPath = process.argv[2];
 const env = Object.fromEntries(
-	[
-		'CWS_CLIENT_ID',
-		'CWS_CLIENT_SECRET',
-		'CWS_REFRESH_TOKEN',
-		'CWS_PUBLISHER_ID',
-		'CWS_ITEM_ID'
-	].map((name) => [name, process.env[name]])
+	['CWS_ACCESS_TOKEN', 'CWS_PUBLISHER_ID', 'CWS_ITEM_ID'].map((name) => [name, process.env[name]])
 );
 const missing = Object.keys(env).filter((name) => !env[name]);
 if (!zipPath || missing.length > 0) {
@@ -39,16 +33,7 @@ async function call(url, init) {
 	return body;
 }
 
-const { access_token: token } = await call('https://oauth2.googleapis.com/token', {
-	method: 'POST',
-	body: new URLSearchParams({
-		client_id: env.CWS_CLIENT_ID,
-		client_secret: env.CWS_CLIENT_SECRET,
-		refresh_token: env.CWS_REFRESH_TOKEN,
-		grant_type: 'refresh_token'
-	})
-});
-const auth = { Authorization: `Bearer ${token}` };
+const auth = { Authorization: `Bearer ${env.CWS_ACCESS_TOKEN}` };
 
 const upload = await call(`${API}/upload/v2/${item}:upload`, {
 	method: 'POST',
