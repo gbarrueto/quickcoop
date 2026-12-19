@@ -1,8 +1,10 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
 	import { Gamepad2 } from '@lucide/svelte';
+	import LanguageSelect from '$lib/components/LanguageSelect.svelte';
 	import AuthDialog from '$lib/components/landing/AuthDialog.svelte';
 	import { getInitials } from '$lib/domain/friends';
+	import * as m from '$lib/paraglide/messages.js';
 	import { sessionStore } from '$lib/stores/session.svelte';
 
 	let { actions }: { actions?: Snippet } = $props();
@@ -24,16 +26,19 @@
 		<span class="text-xl font-bold tracking-tight">QCoop</span>
 	</a>
 
-	<nav aria-label="Primary" class="flex items-center gap-1 sm:gap-2">
+	<nav aria-label={m.nav_primary()} class="flex items-center gap-1 sm:gap-2">
 		{@render actions?.()}
+		<LanguageSelect />
 		{#if sessionStore.user}
-			<a href="/account" class="nav-link">Account</a>
+			<a href="/account" class="nav-link">{m.nav_account()}</a>
 		{/if}
 		{#if !sessionStore.hydrated}
 			<!-- Until the session answers, show neither state: no "Sign in" flash for signed-in users. -->
 			<span class="ml-2 h-9 w-9" aria-hidden="true"></span>
 		{:else if sessionStore.user}
-			<button type="button" onclick={() => void sessionStore.logout()} class="nav-link">Sign out</button>
+			<button type="button" onclick={() => void sessionStore.logout()} class="nav-link">
+				{m.nav_sign_out()}
+			</button>
 			<span
 				title={sessionStore.user.name}
 				aria-hidden="true"
@@ -47,7 +52,7 @@
 				onclick={() => (authOpen = true)}
 				class="ml-2 h-9 cursor-pointer rounded-full bg-foreground/10 px-4 text-sm font-medium whitespace-nowrap transition-colors hover:bg-foreground/15 active:bg-foreground/20"
 			>
-				Sign in
+				{m.nav_sign_in()}
 			</button>
 		{/if}
 	</nav>

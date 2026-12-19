@@ -15,6 +15,8 @@
 		"scripts/**",
 		"supabase/**",
 		"node_modules/**",
-		"pnpm-lock.yaml"
+		"pnpm-lock.yaml",
+		"src/lib/paraglide/**",
+		"project.inlang/cache/**"
 	]
 }

@@ -27,3 +27,7 @@ supabase/
 
 # Hallmark audit output
 .hallmark/
+
+# Paraglide generated output & inlang plugin cache
+src/lib/paraglide/
+project.inlang/cache/

@@ -1,3 +1,4 @@
+import { paraglideVitePlugin } from '@inlang/paraglide-js';
 import { sveltekit } from '@sveltejs/kit/vite';
 import tailwindcss from '@tailwindcss/vite';
 import { loadEnv } from 'vite';
@@ -14,7 +15,7 @@ export default defineConfig(({ mode }) => {
 	}
 
 	return {
-		plugins: [tailwindcss(), sveltekit()],
+		plugins: [paraglideVitePlugin({ project: './project.inlang' }), tailwindcss(), sveltekit()],
 		test: {
 			environment: 'node',
 			include: ['tests/**/*.test.ts']

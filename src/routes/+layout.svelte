@@ -5,6 +5,7 @@
 	import { navigating } from '$app/state';
 	import { QueryClientProvider } from '@tanstack/svelte-query';
 	import '../app.css';
+	import * as m from '$lib/paraglide/messages.js';
 	import { queryClient } from '$lib/query-client';
 	import { sessionStore } from '$lib/stores/session.svelte';
 
@@ -24,11 +25,16 @@
 	});
 </script>
 
+<svelte:head>
+	<title>{m.app_title()}</title>
+	<meta name="description" content={m.app_description()} />
+</svelte:head>
+
 {#if navigating.to}
 	<div
 		class="pointer-events-none fixed top-0 left-0 z-50 h-0.5 w-full animate-pulse bg-primary"
 		role="progressbar"
-		aria-label="Loading page"
+		aria-label={m.app_loading_page()}
 	></div>
 {/if}
 

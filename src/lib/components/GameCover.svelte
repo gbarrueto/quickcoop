@@ -9,6 +9,7 @@
 	import type { Snippet } from 'svelte';
 	import { Gamepad2, Star } from '@lucide/svelte';
 	import { coverImageUrl, coverSrcset } from '$lib/domain/covers';
+	import * as m from '$lib/paraglide/messages.js';
 
 	let {
 		url,
@@ -76,7 +77,7 @@
 {#if rating !== null}
 	<span
 		class="absolute top-2 right-2 inline-flex items-center gap-1 rounded-full border border-secondary/40 bg-black/80 px-1.5 py-0.5 font-semibold text-secondary {chipText}"
-		title="Review score"
+		title={m.common_review_score()}
 	>
 		<Star class="{chipSize === 'sm' ? 'h-2.5 w-2.5' : 'h-3 w-3'} fill-secondary text-secondary" />
 		{Math.round(rating)}%
