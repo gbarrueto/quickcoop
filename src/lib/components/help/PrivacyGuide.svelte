@@ -1,5 +1,6 @@
 <script lang="ts">
 	import GuideLink from './GuideLink.svelte';
+	import GuideShot from './GuideShot.svelte';
 
 	let { level }: { level: 'h2' | 'h3' } = $props();
 </script>
@@ -32,6 +33,13 @@
 	</li>
 	<li>Come back to QuickCoop and refresh. Steam can take a few minutes to apply the change.</li>
 </ol>
+
+<GuideShot
+	src="/help/steam/privacy-settings.webp"
+	alt="Steam privacy settings with the My profile, Game details and Friends List menus marked."
+	width={978}
+	height={605}
+/>
 
 <svelte:element this={level} class="pt-2 text-[15px] font-semibold text-foreground">
 	Keep your profile private

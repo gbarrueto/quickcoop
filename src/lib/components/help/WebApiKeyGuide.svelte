@@ -1,4 +1,6 @@
 <script lang="ts">
+	import GuideShot from './GuideShot.svelte';
+
 	let { level }: { level: 'h2' | 'h3' } = $props();
 
 	const API_KEY_PAGE = 'https://steamcommunity.com/dev/apikey';
@@ -39,6 +41,13 @@
 	<li>Approve the confirmation in the Steam app on your phone.</li>
 	<li>Copy the <strong class="hl">Key</strong> and paste it into QuickCoop.</li>
 </ol>
+
+<GuideShot
+	src="/help/steam/web-api-key.webp"
+	alt="Steam's Web API key page with a registered key, its domain name and the Revoke My Steam Web API Key button."
+	width={958}
+	height={290}
+/>
 
 <svelte:element this={level} class="pt-2 text-[15px] font-semibold text-foreground">
 	Revoke the key
