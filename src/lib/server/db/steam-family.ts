@@ -1,11 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import type { ServerDeps } from '../deps';
+import { safeParse } from './catalog';
+import { chunk } from './chunk';
 import { steamFamilyApps, steamFamilyGroups, steamFamilyMembers } from './schema';
 
-/** Steam Families holds up to six accounts, the user's own included. */
-export const STEAM_FAMILY_MAX_MEMBERS = 6;
-
+const STEAM_FAMILY_MAX_MEMBERS = 6;
 const STEAM_ID64 = /^7656119\d{10}$/;
 
 export function isSteamId64(value: string): boolean {
@@ -39,9 +39,6 @@ export type SteamFamilySync = {
 	memberSteamIds: string[];
 	apps: SharedFamilyApp[];
 };
-
-/** Rows per insert, well under SQLite's limit on bound values. */
-const INSERT_CHUNK = 200;
 
 export class SteamFamilyError extends Error {
 	readonly code: 'family_invalid_members' | 'family_max_members';
@@ -97,27 +94,86 @@ export async function getSteamFamilyApps(
 		.select()
 		.from(steamFamilyApps)
 		.where(eq(steamFamilyApps.groupId, groupId));
-	return rows.map((row) => ({
-		appId: row.appId,
-		name: row.name,
-		ownerSteamIds: parseOwners(row.ownerSteamIdsJson),
-		shareable: row.shareable
-	}));
+	return rows.map((row) => {
+		const parsed = safeParse<unknown>(row.ownerSteamIdsJson, []);
+		return {
+			appId: row.appId,
+			name: row.name,
+			ownerSteamIds: Array.isArray(parsed)
+				? parsed.filter((id): id is string => typeof id === 'string')
+				: [],
+			shareable: row.shareable
+		};
+	});
 }
 
-function parseOwners(json: string): string[] {
-	try {
-		const value: unknown = JSON.parse(json);
-		return Array.isArray(value) ? value.filter((id): id is string => typeof id === 'string') : [];
-	} catch {
-		return [];
+async function writeSteamFamily(
+	deps: ServerDeps,
+	userId: string,
+	ownSteamId: string,
+	opts: {
+		source: 'manual' | 'steam_sync';
+		otherSteamIds: string[];
+		steamFamilyGroupId: string | null;
+		name: string | null;
+		apps?: SharedFamilyApp[];
 	}
+): Promise<SteamFamilyRecord> {
+	await deps.ready();
+	const db = deps.db;
+	const now = Date.now();
+	const existing = await db
+		.select({ id: steamFamilyGroups.id, enabled: steamFamilyGroups.enabled })
+		.from(steamFamilyGroups)
+		.where(eq(steamFamilyGroups.ownerUserId, userId))
+		.get();
+	const groupId = existing?.id ?? randomUUID();
+	const memberIds = [ownSteamId, ...new Set(opts.otherSteamIds.filter((id) => id !== ownSteamId))];
+	const syncedAt = opts.source === 'steam_sync' ? now : null;
+	const fields = {
+		source: opts.source,
+		steamFamilyGroupId: opts.steamFamilyGroupId,
+		name: opts.name,
+		syncedAt,
+		updatedAt: now
+	};
+	const appRows = (opts.apps ?? []).map((app) => ({
+		groupId,
+		appId: app.appId,
+		name: app.name,
+		ownerSteamIdsJson: JSON.stringify(app.ownerSteamIds),
+		shareable: app.shareable
+	}));
+
+	await db.batch([
+		existing
+			? db.update(steamFamilyGroups).set(fields).where(eq(steamFamilyGroups.id, groupId))
+			: db.insert(steamFamilyGroups).values({
+					id: groupId,
+					ownerUserId: userId,
+					enabled: true,
+					createdAt: now,
+					...fields
+				}),
+		db.delete(steamFamilyApps).where(eq(steamFamilyApps.groupId, groupId)),
+		db.delete(steamFamilyMembers).where(eq(steamFamilyMembers.groupId, groupId)),
+		db
+			.insert(steamFamilyMembers)
+			.values(memberIds.map((steamId, i) => ({ groupId, steamId, addedAt: now + i }))),
+		...chunk(appRows).map((batch) => db.insert(steamFamilyApps).values(batch))
+	]);
+
+	return {
+		id: groupId,
+		source: opts.source,
+		enabled: existing?.enabled ?? true,
+		memberSteamIds: memberIds,
+		name: opts.name,
+		syncedAt
+	};
 }
 
-/**
- * Saves the members the user picked by hand, replacing any earlier group. The user's own Steam
- * account is always a member and counts toward Steam's limit of six.
- */
+/** Saves the members the user picked by hand, replacing any earlier group. */
 export async function saveManualSteamFamily(
 	deps: ServerDeps,
 	userId: string,
@@ -138,119 +194,28 @@ export async function saveManualSteamFamily(
 			{ max: STEAM_FAMILY_MAX_MEMBERS }
 		);
 	}
-
-	await deps.ready();
-	const now = Date.now();
-	const existing = await deps.db
-		.select({ id: steamFamilyGroups.id, enabled: steamFamilyGroups.enabled })
-		.from(steamFamilyGroups)
-		.where(eq(steamFamilyGroups.ownerUserId, userId))
-		.get();
-	const groupId = existing?.id ?? randomUUID();
-	const memberIds = [ownSteamId, ...others];
-
-	await deps.db.batch([
-		existing
-			? deps.db
-					.update(steamFamilyGroups)
-					.set({
-						source: 'manual',
-						steamFamilyGroupId: null,
-						name: null,
-						syncedAt: null,
-						updatedAt: now
-					})
-					.where(eq(steamFamilyGroups.id, groupId))
-			: deps.db.insert(steamFamilyGroups).values({
-					id: groupId,
-					ownerUserId: userId,
-					source: 'manual',
-					enabled: true,
-					createdAt: now,
-					updatedAt: now
-				}),
-		deps.db.delete(steamFamilyApps).where(eq(steamFamilyApps.groupId, groupId)),
-		deps.db.delete(steamFamilyMembers).where(eq(steamFamilyMembers.groupId, groupId)),
-		deps.db
-			.insert(steamFamilyMembers)
-			.values(memberIds.map((steamId, i) => ({ groupId, steamId, addedAt: now + i })))
-	]);
-
-	return {
-		id: groupId,
+	return writeSteamFamily(deps, userId, ownSteamId, {
 		source: 'manual',
-		enabled: existing?.enabled ?? true,
-		memberSteamIds: memberIds,
-		name: null,
-		syncedAt: null
-	};
+		otherSteamIds: others,
+		steamFamilyGroupId: null,
+		name: null
+	});
 }
 
-/**
- * Saves the family as Steam reported it, replacing any earlier group with its members and shared
- * library. The user's own account comes first.
- */
+/** Saves the family as Steam reported it, replacing any earlier group, members, and shared apps. */
 export async function saveSyncedSteamFamily(
 	deps: ServerDeps,
 	userId: string,
 	ownSteamId: string,
 	sync: SteamFamilySync
 ): Promise<SteamFamilyRecord> {
-	await deps.ready();
-	const now = Date.now();
-	const existing = await deps.db
-		.select({ id: steamFamilyGroups.id, enabled: steamFamilyGroups.enabled })
-		.from(steamFamilyGroups)
-		.where(eq(steamFamilyGroups.ownerUserId, userId))
-		.get();
-	const groupId = existing?.id ?? randomUUID();
-	const memberIds = [ownSteamId, ...new Set(sync.memberSteamIds.filter((id) => id !== ownSteamId))];
-	const fields = {
+	return writeSteamFamily(deps, userId, ownSteamId, {
 		source: 'steam_sync',
+		otherSteamIds: sync.memberSteamIds,
 		steamFamilyGroupId: sync.steamFamilyGroupId,
 		name: sync.name,
-		syncedAt: now,
-		updatedAt: now
-	};
-
-	const appRows = sync.apps.map((app) => ({
-		groupId,
-		appId: app.appId,
-		name: app.name,
-		ownerSteamIdsJson: JSON.stringify(app.ownerSteamIds),
-		shareable: app.shareable
-	}));
-	const appInserts = [];
-	for (let i = 0; i < appRows.length; i += INSERT_CHUNK) {
-		appInserts.push(deps.db.insert(steamFamilyApps).values(appRows.slice(i, i + INSERT_CHUNK)));
-	}
-
-	await deps.db.batch([
-		existing
-			? deps.db.update(steamFamilyGroups).set(fields).where(eq(steamFamilyGroups.id, groupId))
-			: deps.db.insert(steamFamilyGroups).values({
-					id: groupId,
-					ownerUserId: userId,
-					enabled: true,
-					createdAt: now,
-					...fields
-				}),
-		deps.db.delete(steamFamilyApps).where(eq(steamFamilyApps.groupId, groupId)),
-		deps.db.delete(steamFamilyMembers).where(eq(steamFamilyMembers.groupId, groupId)),
-		deps.db
-			.insert(steamFamilyMembers)
-			.values(memberIds.map((steamId, i) => ({ groupId, steamId, addedAt: now + i }))),
-		...appInserts
-	]);
-
-	return {
-		id: groupId,
-		source: 'steam_sync',
-		enabled: existing?.enabled ?? true,
-		memberSteamIds: memberIds,
-		name: sync.name,
-		syncedAt: now
-	};
+		apps: sync.apps
+	});
 }
 
 export async function setSteamFamilyEnabled(

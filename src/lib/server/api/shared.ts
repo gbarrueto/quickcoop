@@ -8,7 +8,7 @@ import type { GameCard } from '$lib/types';
 import { getAuthSecret } from '../auth';
 import { deleteCache, getCache } from '../db/kv-cache';
 import { externalAccounts, user as userTable } from '../db/schema';
-import type { EpicFriend } from '../db/epic-accounts';
+import type { EpicFriend } from '../db/external-accounts';
 import { buildSteamOpenIdUrl, verifySteamOpenIdCallback } from '../providers/steam';
 
 export const EPIC_SESSION_COOKIE = 'qcoop_epic_session';

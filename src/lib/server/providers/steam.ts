@@ -892,8 +892,7 @@ export async function fetchTrendingMultiplayer(deps: ServerDeps): Promise<{
 		},
 		{
 			ttlSeconds: TRENDING_TTL_SECONDS,
-			isValidCached: (payload) => payload.games.length > 0,
-			shouldCache: (payload) => payload.games.length > 0
+			isValid: (payload) => payload.games.length > 0
 		}
 	);
 	return { ...value, cached };

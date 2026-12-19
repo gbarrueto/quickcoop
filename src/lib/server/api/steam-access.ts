@@ -1,8 +1,7 @@
 import type { Context } from 'hono';
 import { getCookie } from 'hono/cookie';
 import type { ServerDeps } from '../deps';
-import { getEpicAccountSnapshot } from '../db/epic-accounts';
-import { getLinkedAccountId } from '../db/external-accounts';
+import { getEpicAccountSnapshot, getLinkedAccountId } from '../db/external-accounts';
 import { listSecondaryAccounts } from '../db/secondary-accounts';
 import { getSteamFamily } from '../db/steam-family';
 import { fetchSteamFriendIds } from '../providers/steam';

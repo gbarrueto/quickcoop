@@ -9,16 +9,16 @@ import {
 	getUserLibraryByProvider,
 	replaceUserGamesByProvider
 } from '../db/catalog';
-import { DuplicateAccountLinkError } from '../db/external-accounts';
-import { applyOwnerVisibility } from '../db/game-visibility';
-import { deleteCache, setCache } from '../db/kv-cache';
 import {
-	assertEpicAccountAvailable,
-	deleteEpicAccount,
+	DuplicateAccountLinkError,
+	assertExternalAccountAvailable,
+	deleteExternalAccount,
 	getEpicAccountSnapshot,
 	saveEpicSnapshot,
 	type EpicFriend
-} from '../db/epic-accounts';
+} from '../db/external-accounts';
+import { applyOwnerVisibility } from '../db/game-visibility';
+import { deleteCache, setCache } from '../db/kv-cache';
 import {
 	countPendingEpicPublicEnrichment,
 	isEpicDlc,
@@ -142,7 +142,7 @@ async function handleEpicSync(c: Context<ApiEnv>) {
 
 		try {
 			if (userId) {
-				await assertEpicAccountAvailable(deps, userId, tokens.account_id);
+				await assertExternalAccountAvailable(deps, userId, 'epic', tokens.account_id);
 			}
 
 			[libraryResult, friendsResult] = await Promise.all([
@@ -345,7 +345,7 @@ epic.post('/auth/disconnect', async (c) => {
 	const deps = c.var.deps;
 	const userId = c.get('userId');
 	if (userId) {
-		await deleteEpicAccount(deps, userId);
+		await deleteExternalAccount(deps, userId, 'epic');
 	}
 	await clearGuestEpicSnapshot(c);
 	return c.json({ success: true });

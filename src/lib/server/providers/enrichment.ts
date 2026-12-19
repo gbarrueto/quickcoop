@@ -123,8 +123,7 @@ async function getIgdbAccessToken(
 		},
 		{
 			ttlSeconds: () => ttlSeconds,
-			isValidCached: (token) => Boolean(token),
-			shouldCache: (token) => Boolean(token),
+			isValid: (token) => Boolean(token),
 			ignoreCacheErrors: true
 		}
 	);

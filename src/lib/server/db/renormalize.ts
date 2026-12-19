@@ -1,6 +1,6 @@
 import type { Client } from '@libsql/client';
 
-export type RenormalizeReport = {
+type RenormalizeReport = {
 	updated: number;
 	/** Normalized names that more than one base game now shares. */
 	collisions: string[];

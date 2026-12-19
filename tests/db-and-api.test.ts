@@ -10,9 +10,9 @@ import { renormalizeGameNames } from '../src/lib/server/db/renormalize';
 import { normalizeGameName } from '../src/lib/domain/matching';
 import {
 	DuplicateAccountLinkError,
+	saveEpicSnapshot,
 	saveExternalAccount
 } from '../src/lib/server/db/external-accounts';
-import { saveEpicSnapshot } from '../src/lib/server/db/epic-accounts';
 import { deleteCache, getCache, setCache } from '../src/lib/server/db/kv-cache';
 import {
 	SecondaryAccountError,

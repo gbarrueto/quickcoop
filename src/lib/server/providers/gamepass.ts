@@ -173,8 +173,7 @@ export async function fetchGamePassCatalog(deps: ServerDeps): Promise<GameCard[]
 		},
 		{
 			ttlSeconds: GAMEPASS_TTL_SECONDS,
-			isValidCached: (games) => games.length > 0,
-			shouldCache: (games) => games.length > 0
+			isValid: (games) => games.length > 0
 		}
 	);
 	return value;

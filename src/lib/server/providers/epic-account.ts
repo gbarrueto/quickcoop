@@ -2,7 +2,7 @@ import type { ServerDeps } from '../deps';
 import { getCachedListings, type CachedListing } from '../db/catalog';
 import { mapWithConcurrency } from './utils';
 import { EPIC_USER_AGENT, FETCH_TIMEOUT_MS } from './epic-auth';
-import type { EpicFriend } from '../db/epic-accounts';
+import type { EpicFriend } from '../db/external-accounts';
 
 const EPIC_ACCOUNT_URL =
 	'https://account-public-service-prod03.ol.epicgames.com/account/api/public/account';
