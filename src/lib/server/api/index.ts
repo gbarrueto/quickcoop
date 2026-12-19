@@ -18,6 +18,7 @@ const PUBLIC_API_PREFIXES = [
 	'/api/gamepass',
 	'/api/steam/search',
 	'/api/steam/requirements',
+	'/api/steam/prices',
 	'/api/catalog/',
 	'/api/admin/'
 ];

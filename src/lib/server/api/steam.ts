@@ -2,7 +2,8 @@ import type { ServerDeps } from '../deps';
 import { Hono } from 'hono';
 import { getCookie, setCookie, deleteCookie } from 'hono/cookie';
 import { and, eq } from 'drizzle-orm';
-import type { GameCard } from '$lib/types';
+import { parseStoreCountry } from '$lib/domain/store-country';
+import type { GameCard, GamePrice } from '$lib/types';
 import { getCachedListings } from '../db/catalog';
 import { DuplicateAccountLinkError, saveExternalAccount } from '../db/external-accounts';
 import {
@@ -18,7 +19,9 @@ import {
 	buildSteamGameDetails,
 	fetchSteamFriends,
 	fetchSteamOwnedGames,
+	fetchSteamRegionalPrices,
 	getSteamGameRequirements,
+	STEAM_PRICE_BATCH,
 	searchSteamGames,
 	steamHeaderImageUrl,
 	type SteamFriend,
@@ -372,6 +375,25 @@ steam.get('/requirements', async (c) => {
 		console.error('[api/steam/requirements] failed:', err);
 		return c.json({ error: 'Failed to fetch game requirements' }, 502);
 	}
+});
+
+/** Prices in the Steam store of `cc` for the apps in `appids` (comma-separated). */
+steam.get('/prices', async (c) => {
+	const country = parseStoreCountry(c.req.query('cc'));
+	if (!country) return c.json({ error: 'Unknown store country' }, 400);
+	const appIds = (c.req.query('appids') ?? '')
+		.split(',')
+		.map((raw) => Number(raw))
+		.filter((id) => Number.isSafeInteger(id) && id > 0);
+	if (appIds.length === 0 || appIds.length > STEAM_PRICE_BATCH) {
+		return c.json({ error: `Ask for 1 to ${STEAM_PRICE_BATCH} Steam apps` }, 400);
+	}
+
+	const prices = await fetchSteamRegionalPrices(c.var.deps, country, appIds);
+	return c.json({
+		country,
+		prices: Object.fromEntries(prices) as Record<string, GamePrice | null>
+	});
 });
 
 steam.get('/search', async (c) => {

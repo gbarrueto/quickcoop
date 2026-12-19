@@ -166,6 +166,13 @@ async function libraryStatus(steamId: string, cookie?: string): Promise<number> 
 	return res.status;
 }
 
+/** The Steam prices `/api/steam/prices` answers for three apps in the store of `cc`. */
+async function regionalPrices(cc: string): Promise<Record<string, { formatted: string } | null>> {
+	const res = await api.request(`/api/steam/prices?cc=${cc}&appids=620,570,99`);
+	expect(res.status).toBe(200);
+	return ((await res.json()) as { prices: Record<string, { formatted: string } | null> }).prices;
+}
+
 function webToken(sub: string): string {
 	return [
 		Buffer.from('{"alg":"EdDSA"}').toString('base64url'),
@@ -601,6 +608,75 @@ describe('Turso/libSQL persistence & Hono API', () => {
 		// GET /api/epic/friend-library/:userId must require caller Epic auth (blocks IDOR)
 		const idorRes = await api.request('/api/epic/friend-library/some-victim-user-id');
 		expect(idorRes.status).toBe(401);
+	});
+
+	it('keeps the store country a player chose, and refuses one that is not a country', async () => {
+		const { cookie } = await signUpAndGetCookie('Shopper', 'shopper@example.com');
+		const choose = (storeCountry: unknown, withCookie = cookie) =>
+			api.request('/api/me/store-country', {
+				method: 'PUT',
+				headers: {
+					...(withCookie ? { cookie: withCookie } : {}),
+					'content-type': 'application/json'
+				},
+				body: JSON.stringify({ storeCountry })
+			});
+		const savedCountry = async () =>
+			(
+				(await (await api.request('/api/me', { headers: { cookie } })).json()) as {
+					storeCountry: string | null;
+				}
+			).storeCountry;
+
+		expect(await savedCountry()).toBeNull();
+		expect((await choose('cl')).status).toBe(200);
+		expect(await savedCountry()).toBe('CL');
+
+		expect((await choose('XX')).status).toBe(400);
+		expect((await choose('JP', '')).status).toBe(401);
+		expect(await savedCountry()).toBe('CL');
+
+		expect((await choose(null)).status).toBe(200);
+		expect(await savedCountry()).toBeNull();
+	});
+
+	it('reads Steam prices of a store country in one request and serves them again from the cache', async () => {
+		const asked: string[] = [];
+		fakeFetch = async (input) => {
+			const url = new URL(
+				typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+			);
+			asked.push(`${url.searchParams.get('cc')}:${url.searchParams.get('appids')}`);
+			const cc = url.searchParams.get('cc');
+			return jsonResponse({
+				'620': {
+					success: true,
+					data: {
+						price_overview: {
+							currency: cc === 'cl' ? 'CLP' : 'JPY',
+							initial: 649900,
+							final: 130000,
+							discount_percent: 80,
+							final_formatted: cc === 'cl' ? 'CLP$ 1.300' : '¥ 280'
+						}
+					}
+				},
+				'570': { success: true, data: [] },
+				'99': { success: false }
+			});
+		};
+
+		const chile = await regionalPrices('CL');
+		expect(chile['620']?.formatted).toBe('CLP$ 1.300');
+		expect(chile['570']).toBeNull();
+		expect(chile['99']).toBeNull();
+		expect(asked).toEqual(['cl:620,570,99']);
+
+		expect((await regionalPrices('CL'))['620']?.formatted).toBe('CLP$ 1.300');
+		expect(asked).toHaveLength(1);
+
+		expect((await regionalPrices('JP'))['620']?.formatted).toBe('¥ 280');
+		expect(asked).toEqual(['cl:620,570,99', 'jp:620,570,99']);
 	});
 
 	it('GET /api/steam/library?stream=1 emits NDJSON progress only when uncached games exist', async () => {

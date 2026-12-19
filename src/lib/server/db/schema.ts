@@ -19,6 +19,8 @@ export const user = sqliteTable('user', {
 	playerSpecsJson: text('player_specs_json'),
 	/** Games with sexual content count in this player's libraries, for them and their friends. */
 	showAdultGames: integer('show_adult_games', { mode: 'boolean' }).notNull().default(false),
+	/** ISO country code of the Steam store whose prices this player sees, or null when not chosen. */
+	storeCountry: text('store_country'),
 	createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
 	updatedAt: integer('updated_at', { mode: 'timestamp_ms' }).notNull()
 });

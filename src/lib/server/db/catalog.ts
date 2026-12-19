@@ -469,6 +469,7 @@ export async function getCatalogRecommendations(
 
 		byGameId.set(game.id, {
 			appId: Number(listing?.storeGameId) || hashIdFromString(game.name),
+			steamAppId: listing?.provider === 'steam' ? Number(listing.storeGameId) || null : null,
 			name: game.name,
 			imageUrl: game.primaryImageUrl ?? '',
 			categories: matched.length > 0 ? matched.slice(0, 3) : gameTags.slice(0, 2),

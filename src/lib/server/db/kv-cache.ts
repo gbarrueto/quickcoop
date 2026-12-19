@@ -1,4 +1,4 @@
-import { eq } from 'drizzle-orm';
+import { eq, inArray, sql } from 'drizzle-orm';
 import type { ServerDeps } from '../deps';
 import { kvCache } from './schema';
 
@@ -96,6 +96,54 @@ export async function setCache<T>(
 	} else {
 		setL1(deps, key, value, Math.min(expiresAt, now + L1_MAX_TTL_MS));
 	}
+}
+
+/** The live entries among `keys`, in one database read; expired and unreadable ones are absent. */
+export async function getCacheMany<T>(deps: ServerDeps, keys: string[]): Promise<Map<string, T>> {
+	const found = new Map<string, T>();
+	if (keys.length === 0) return found;
+	await deps.ready();
+	const now = Date.now();
+	const rows = await deps.db.select().from(kvCache).where(inArray(kvCache.key, keys));
+	for (const row of rows) {
+		if (now > row.expiresAt) continue;
+		try {
+			found.set(row.key, JSON.parse(row.valueJson) as T);
+		} catch {
+			// An unreadable entry counts as missing and is written again.
+		}
+	}
+	return found;
+}
+
+/** Writes every entry with the same TTL in one statement. */
+export async function setCacheMany<T>(
+	deps: ServerDeps,
+	entries: Array<[key: string, value: T]>,
+	ttlSeconds: number
+): Promise<void> {
+	if (entries.length === 0) return;
+	await deps.ready();
+	const now = Date.now();
+	const expiresAt = now + ttlSeconds * 1000;
+	await deps.db
+		.insert(kvCache)
+		.values(
+			entries.map(([key, value]) => ({
+				key,
+				valueJson: JSON.stringify(value),
+				expiresAt,
+				updatedAt: now
+			}))
+		)
+		.onConflictDoUpdate({
+			target: kvCache.key,
+			set: {
+				valueJson: sql`excluded.value_json`,
+				expiresAt: sql`excluded.expires_at`,
+				updatedAt: sql`excluded.updated_at`
+			}
+		});
 }
 
 export async function deleteCache(deps: ServerDeps, key: string): Promise<void> {
