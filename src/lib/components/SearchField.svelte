@@ -19,20 +19,22 @@
 		clearable?: boolean;
 		onkeydown?: (event: KeyboardEvent) => void;
 	} = $props();
+	const id = $props.id();
 </script>
 
-<label class="relative flex">
-	<span class="sr-only">{label}</span>
+<div class="relative flex">
+	<label for={id} class="sr-only">{label}</label>
 	<Search
 		class="pointer-events-none absolute top-1/2 left-4 h-4 w-4 -translate-y-1/2 text-muted-foreground"
 	/>
 	<input
+		{id}
 		type="search"
 		bind:this={input}
 		bind:value
 		{placeholder}
 		{onkeydown}
-		class="h-11 flex-1 rounded-full bg-background/70 pl-10 text-sm text-foreground shadow-inset-well placeholder:text-muted-foreground focus:ring-2 focus:ring-ring/50 focus:outline-none {loading ||
+		class="h-11 flex-1 rounded-full bg-background/70 pl-10 text-sm text-foreground shadow-inset-well placeholder:text-muted-foreground [&::-webkit-search-cancel-button]:appearance-none focus:ring-2 focus:ring-ring/50 focus:outline-none {loading ||
 		(clearable && value)
 			? 'pr-10'
 			: 'pr-4'}"
@@ -51,4 +53,4 @@
 			<X class="h-4 w-4" />
 		</button>
 	{/if}
-</label>
+</div>

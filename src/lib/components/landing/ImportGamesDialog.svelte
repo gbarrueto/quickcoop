@@ -42,7 +42,10 @@
 	}));
 
 	let results = $derived(debouncedTerm.length >= 2 ? (searchQuery.data?.results ?? []) : []);
-	let searching = $derived(debouncedTerm.length >= 2 && searchQuery.isFetching);
+	let searching = $derived(
+		(query.trim().length >= 2 && debouncedTerm !== query.trim()) ||
+			(debouncedTerm.length >= 2 && searchQuery.isFetching)
+	);
 	let searchError = $derived(
 		searchQuery.error instanceof Error
 			? searchQuery.error.message
@@ -159,7 +162,7 @@
 							</li>
 						{/each}
 					</ul>
-				{:else if !searching && debouncedTerm === query.trim()}
+				{:else if !searching}
 					<p class="text-xs text-muted-foreground">
 						{m.import_no_matches({ query: query.trim() })}
 					</p>
