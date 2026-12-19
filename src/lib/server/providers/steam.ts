@@ -10,7 +10,7 @@ import {
 	type UpsertListingInput
 } from '../db/catalog';
 import { getCacheMany, getOrFetchCached, setCacheMany } from '../db/kv-cache';
-import type { StoreCountry } from '$lib/domain/store-country';
+import { STEAM_CURRENCY_COUNTRIES, type SteamCurrency } from '$lib/domain/currency';
 import { fetchIgdbMetadata, hasIgdbConfig, mergeEnrichedMetadata } from './enrichment';
 import {
 	assignRequirementField,
@@ -516,7 +516,7 @@ async function fetchSteamAppDetails(
 	};
 }
 
-/** Sales change store prices, so a country's price is read again after this long. */
+/** Sales change store prices, so a price is read again after this long. */
 const STEAM_REGIONAL_PRICE_TTL_SECONDS = 6 * 60 * 60;
 /** Most apps one price request asks Steam for. */
 export const STEAM_PRICE_BATCH = 100;
@@ -532,18 +532,19 @@ type SteamPriceOverview = {
 /** A cached answer: `price` is null when the store sells no edition of the app at a price. */
 type RegionalPriceEntry = { price: GamePrice | null };
 
-function regionalPriceKey(country: StoreCountry, appId: number): string {
-	return `steam:price:${country}:${appId}`;
+function regionalPriceKey(currency: SteamCurrency, appId: number): string {
+	return `steam:price:${currency}:${appId}`;
 }
 
 /** One request for up to `STEAM_PRICE_BATCH` apps; null when Steam did not answer. */
 async function fetchRegionalPriceBatch(
 	deps: ServerDeps,
-	country: StoreCountry,
+	currency: SteamCurrency,
 	appIds: number[]
 ): Promise<Map<number, GamePrice | null> | null> {
+	const country = STEAM_CURRENCY_COUNTRIES[currency].toLowerCase();
 	// `appdetails` takes several apps at once only with `filters=price_overview`.
-	const url = `${STEAM_STORE_BASE}/appdetails?appids=${appIds.join(',')}&filters=price_overview&cc=${country.toLowerCase()}`;
+	const url = `${STEAM_STORE_BASE}/appdetails?appids=${appIds.join(',')}&filters=price_overview&cc=${country}`;
 	let json: Record<
 		string,
 		{ success?: boolean; data?: { price_overview?: SteamPriceOverview } | [] }
@@ -579,23 +580,23 @@ async function fetchRegionalPriceBatch(
 }
 
 /**
- * The price of each app in the Steam store of `country`. An app Steam sells at no price there
- * maps to null; an app missing from the result could not be read now.
+ * The price of each app in the Steam store that sells in `currency`. An app Steam sells at no
+ * price there maps to null; an app missing from the result could not be read now.
  */
 export async function fetchSteamRegionalPrices(
 	deps: ServerDeps,
-	country: StoreCountry,
+	currency: SteamCurrency,
 	appIds: number[]
 ): Promise<Map<number, GamePrice | null>> {
 	const ids = [...new Set(appIds)];
 	const cached = await getCacheMany<RegionalPriceEntry>(
 		deps,
-		ids.map((id) => regionalPriceKey(country, id))
+		ids.map((id) => regionalPriceKey(currency, id))
 	);
 	const prices = new Map<number, GamePrice | null>();
 	const missing: number[] = [];
 	for (const id of ids) {
-		const entry = cached.get(regionalPriceKey(country, id));
+		const entry = cached.get(regionalPriceKey(currency, id));
 		if (entry) prices.set(id, entry.price);
 		else missing.push(id);
 	}
@@ -603,14 +604,14 @@ export async function fetchSteamRegionalPrices(
 	for (let start = 0; start < missing.length; start += STEAM_PRICE_BATCH) {
 		const batch = await fetchRegionalPriceBatch(
 			deps,
-			country,
+			currency,
 			missing.slice(start, start + STEAM_PRICE_BATCH)
 		);
 		if (!batch) continue;
 		for (const [id, price] of batch) prices.set(id, price);
 		await setCacheMany<RegionalPriceEntry>(
 			deps,
-			[...batch].map(([id, price]) => [regionalPriceKey(country, id), { price }]),
+			[...batch].map(([id, price]) => [regionalPriceKey(currency, id), { price }]),
 			STEAM_REGIONAL_PRICE_TTL_SECONDS
 		);
 	}

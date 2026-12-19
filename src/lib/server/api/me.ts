@@ -2,7 +2,7 @@ import { Hono, type Context } from 'hono';
 import { getCookie } from 'hono/cookie';
 import { eq } from 'drizzle-orm';
 import { sanitizePlayerSpecs } from '$lib/domain/specs';
-import { parseStoreCountry } from '$lib/domain/store-country';
+import { parseSteamCurrency } from '$lib/domain/currency';
 import { z } from 'zod';
 import { gameMatchKey } from '$lib/domain/matching';
 import {
@@ -42,7 +42,7 @@ me.get('/', async (c) => {
 		epicNeedsResync: false
 	};
 	let playerSpecs = null;
-	let storeCountry = null;
+	let preferredCurrency = null;
 
 	if (currentUser) {
 		await deps.ready();
@@ -61,7 +61,7 @@ me.get('/', async (c) => {
 				accounts.epicNeedsResync = row.friendsJson === null;
 			}
 		}
-		storeCountry = parseStoreCountry(userRow?.storeCountry);
+		preferredCurrency = parseSteamCurrency(userRow?.preferredCurrency);
 		if (userRow?.playerSpecsJson) {
 			try {
 				playerSpecs = JSON.parse(userRow.playerSpecsJson);
@@ -99,7 +99,7 @@ me.get('/', async (c) => {
 				: null
 	};
 
-	return c.json({ user: currentUser, accounts, playerSpecs, storeCountry, pendingGuest });
+	return c.json({ user: currentUser, accounts, playerSpecs, preferredCurrency, pendingGuest });
 });
 
 me.patch('/specs', async (c) => {
@@ -119,23 +119,24 @@ me.patch('/specs', async (c) => {
 	return c.json({ saved: true });
 });
 
-/** Saves the country of the caller's Steam store; null clears it. */
-me.put('/store-country', async (c) => {
+/** Saves the currency the caller sees Steam prices in; null clears it. */
+me.put('/preferred-currency', async (c) => {
 	const userId = c.get('userId');
-	if (!userId) return c.json({ error: 'Sign in to choose a store country.' }, 401);
-	const body = (await c.req.json().catch(() => null)) as { storeCountry?: unknown } | null;
-	const storeCountry = body?.storeCountry === null ? null : parseStoreCountry(body?.storeCountry);
-	if (storeCountry === null && body?.storeCountry !== null) {
-		return c.json({ error: 'Choose a country from the list.' }, 400);
+	if (!userId) return c.json({ error: 'Sign in to choose a currency.' }, 401);
+	const body = (await c.req.json().catch(() => null)) as { preferredCurrency?: unknown } | null;
+	const preferredCurrency =
+		body?.preferredCurrency === null ? null : parseSteamCurrency(body?.preferredCurrency);
+	if (preferredCurrency === null && body?.preferredCurrency !== null) {
+		return c.json({ error: 'Choose a currency from the list.' }, 400);
 	}
 
 	const deps = c.var.deps;
 	await deps.ready();
 	await deps.db
 		.update(userTable)
-		.set({ storeCountry, updatedAt: new Date() })
+		.set({ preferredCurrency, updatedAt: new Date() })
 		.where(eq(userTable.id, userId));
-	return c.json({ storeCountry });
+	return c.json({ preferredCurrency });
 });
 
 const SIGN_IN_TO_CHOOSE = 'Sign in to choose which of your games count.';

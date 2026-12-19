@@ -166,9 +166,11 @@ async function libraryStatus(steamId: string, cookie?: string): Promise<number> 
 	return res.status;
 }
 
-/** The Steam prices `/api/steam/prices` answers for three apps in the store of `cc`. */
-async function regionalPrices(cc: string): Promise<Record<string, { formatted: string } | null>> {
-	const res = await api.request(`/api/steam/prices?cc=${cc}&appids=620,570,99`);
+/** The Steam prices `/api/steam/prices` answers for three apps in `currency`. */
+async function regionalPrices(
+	currency: string
+): Promise<Record<string, { formatted: string } | null>> {
+	const res = await api.request(`/api/steam/prices?currency=${currency}&appids=620,570,99`);
 	expect(res.status).toBe(200);
 	return ((await res.json()) as { prices: Record<string, { formatted: string } | null> }).prices;
 }
@@ -610,37 +612,37 @@ describe('Turso/libSQL persistence & Hono API', () => {
 		expect(idorRes.status).toBe(401);
 	});
 
-	it('keeps the store country a player chose, and refuses one that is not a country', async () => {
+	it('keeps the currency a player chose, and refuses one Steam does not price in', async () => {
 		const { cookie } = await signUpAndGetCookie('Shopper', 'shopper@example.com');
-		const choose = (storeCountry: unknown, withCookie = cookie) =>
-			api.request('/api/me/store-country', {
+		const choose = (preferredCurrency: unknown, withCookie = cookie) =>
+			api.request('/api/me/preferred-currency', {
 				method: 'PUT',
 				headers: {
 					...(withCookie ? { cookie: withCookie } : {}),
 					'content-type': 'application/json'
 				},
-				body: JSON.stringify({ storeCountry })
+				body: JSON.stringify({ preferredCurrency })
 			});
-		const savedCountry = async () =>
+		const savedCurrency = async () =>
 			(
 				(await (await api.request('/api/me', { headers: { cookie } })).json()) as {
-					storeCountry: string | null;
+					preferredCurrency: string | null;
 				}
-			).storeCountry;
+			).preferredCurrency;
 
-		expect(await savedCountry()).toBeNull();
-		expect((await choose('cl')).status).toBe(200);
-		expect(await savedCountry()).toBe('CL');
+		expect(await savedCurrency()).toBeNull();
+		expect((await choose('clp')).status).toBe(200);
+		expect(await savedCurrency()).toBe('CLP');
 
-		expect((await choose('XX')).status).toBe(400);
-		expect((await choose('JP', '')).status).toBe(401);
-		expect(await savedCountry()).toBe('CL');
+		expect((await choose('XXX')).status).toBe(400);
+		expect((await choose('JPY', '')).status).toBe(401);
+		expect(await savedCurrency()).toBe('CLP');
 
 		expect((await choose(null)).status).toBe(200);
-		expect(await savedCountry()).toBeNull();
+		expect(await savedCurrency()).toBeNull();
 	});
 
-	it('reads Steam prices of a store country in one request and serves them again from the cache', async () => {
+	it('reads Steam prices in a currency from its store in one request and serves them again from the cache', async () => {
 		const asked: string[] = [];
 		fakeFetch = async (input) => {
 			const url = new URL(
@@ -666,16 +668,16 @@ describe('Turso/libSQL persistence & Hono API', () => {
 			});
 		};
 
-		const chile = await regionalPrices('CL');
-		expect(chile['620']?.formatted).toBe('CLP$ 1.300');
-		expect(chile['570']).toBeNull();
-		expect(chile['99']).toBeNull();
+		const pesos = await regionalPrices('CLP');
+		expect(pesos['620']?.formatted).toBe('CLP$ 1.300');
+		expect(pesos['570']).toBeNull();
+		expect(pesos['99']).toBeNull();
 		expect(asked).toEqual(['cl:620,570,99']);
 
-		expect((await regionalPrices('CL'))['620']?.formatted).toBe('CLP$ 1.300');
+		expect((await regionalPrices('CLP'))['620']?.formatted).toBe('CLP$ 1.300');
 		expect(asked).toHaveLength(1);
 
-		expect((await regionalPrices('JP'))['620']?.formatted).toBe('¥ 280');
+		expect((await regionalPrices('JPY'))['620']?.formatted).toBe('¥ 280');
 		expect(asked).toEqual(['cl:620,570,99', 'jp:620,570,99']);
 	});
 

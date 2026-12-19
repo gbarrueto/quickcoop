@@ -1,7 +1,7 @@
 import { clearSteamReads, steamReader } from '$lib/steam-read-cache';
 import { goto } from '$app/navigation';
 import { sanitizePlayerSpecs } from '$lib/domain/specs';
-import type { StoreCountry } from '$lib/domain/store-country';
+import type { SteamCurrency } from '$lib/domain/currency';
 import { browser } from '$app/environment';
 import { apiClient, type PendingGuestConnections } from '$lib/api-client';
 import { getAuthClient } from '$lib/auth-client';
@@ -27,8 +27,8 @@ class SessionStore {
 	hasGamePass = $state(false);
 	importedGames = $state<ImportedGame[]>([]);
 	playerSpecs = $state<PlayerSystemSpecs | null>(null);
-	/** The Steam store whose prices the signed-in player sees, or null when not chosen. */
-	storeCountry = $state<StoreCountry | null>(null);
+	/** The currency the signed-in player sees Steam prices in, or null when not chosen. */
+	preferredCurrency = $state<SteamCurrency | null>(null);
 	localReady = $state(false);
 	hydrated = $state(false);
 	/** Whether the server answered who is signed in; false while it could not be reached. */
@@ -97,7 +97,7 @@ class SessionStore {
 			this.epicLastSyncedAt = me.accounts.epicLastSyncedAt ?? null;
 			this.epicNeedsResync = Boolean(me.accounts.epicNeedsResync);
 			if (me.user) this.steamId = me.accounts.steamId;
-			this.storeCountry = me.user ? me.storeCountry : null;
+			this.preferredCurrency = me.user ? me.preferredCurrency : null;
 			const specs = sanitizePlayerSpecs(me.playerSpecs);
 			if (specs) this.playerSpecs = specs;
 
@@ -176,15 +176,15 @@ class SessionStore {
 		}, 400);
 	}
 
-	/** Saves the store country; on failure it keeps the previous one and rejects. */
-	async setStoreCountry(country: StoreCountry | null): Promise<void> {
-		const previous = this.storeCountry;
-		this.storeCountry = country;
+	/** Saves the preferred currency; on failure it keeps the previous one and rejects. */
+	async setPreferredCurrency(currency: SteamCurrency | null): Promise<void> {
+		const previous = this.preferredCurrency;
+		this.preferredCurrency = currency;
 		try {
-			const saved = await apiClient.setStoreCountry(country);
-			this.storeCountry = saved.storeCountry;
+			const saved = await apiClient.setPreferredCurrency(currency);
+			this.preferredCurrency = saved.preferredCurrency;
 		} catch (err) {
-			this.storeCountry = previous;
+			this.preferredCurrency = previous;
 			throw err;
 		}
 	}
@@ -221,7 +221,7 @@ class SessionStore {
 		this.hasGamePass = false;
 		this.importedGames = [];
 		this.playerSpecs = null;
-		this.storeCountry = null;
+		this.preferredCurrency = null;
 		this.pendingGuest = null;
 		clearLocalState();
 		for (const cleanup of this.logoutCleanups) {

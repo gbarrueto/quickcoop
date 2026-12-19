@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { parseStoreCountry, storeCountryOptions, type StoreCountry } from '$lib/domain/store-country';
+	import { parseSteamCurrency, steamCurrencyOptions, type SteamCurrency } from '$lib/domain/currency';
 
 	let {
 		value,
@@ -8,25 +8,25 @@
 		disabled = false,
 		class: className = ''
 	}: {
-		value: StoreCountry | null;
-		onchange: (country: StoreCountry | null) => void;
+		value: SteamCurrency | null;
+		onchange: (currency: SteamCurrency | null) => void;
 		id?: string;
 		disabled?: boolean;
 		class?: string;
 	} = $props();
 
-	const options = storeCountryOptions();
+	const options = steamCurrencyOptions();
 </script>
 
 <select
 	{id}
 	{disabled}
 	value={value ?? ''}
-	onchange={(event) => onchange(parseStoreCountry(event.currentTarget.value))}
+	onchange={(event) => onchange(parseSteamCurrency(event.currentTarget.value))}
 	class="rounded-lg border border-border bg-input px-3 py-2 text-sm text-foreground focus:border-primary focus:outline-none disabled:opacity-50 {className}"
 >
-	<option value="">Not chosen (United States prices)</option>
+	<option value="">Not chosen (US Dollar)</option>
 	{#each options as option (option.code)}
-		<option value={option.code}>{option.name}</option>
+		<option value={option.code}>{option.label}</option>
 	{/each}
 </select>

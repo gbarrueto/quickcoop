@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "594a23a1-390a-451f-8306-a8bcf0c21afa",
+  "id": "64645c30-9e68-4a3c-8ea1-80b64c02f78a",
   "prevId": "98c87f17-12e2-4ad2-9d25-3c9486d0cd1a",
   "tables": {
     "account": {
@@ -1234,8 +1234,8 @@
           "autoincrement": false,
           "default": false
         },
-        "store_country": {
-          "name": "store_country",
+        "preferred_currency": {
+          "name": "preferred_currency",
           "type": "text",
           "primaryKey": false,
           "notNull": false,

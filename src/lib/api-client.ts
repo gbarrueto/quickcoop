@@ -1,4 +1,4 @@
-import type { StoreCountry } from './domain/store-country';
+import type { SteamCurrency } from './domain/currency';
 import type {
 	AuthUser,
 	GameCard,
@@ -216,21 +216,21 @@ export const apiClient = {
 				epicNeedsResync?: boolean;
 			};
 			playerSpecs: PlayerSystemSpecs | null;
-			storeCountry: StoreCountry | null;
+			preferredCurrency: SteamCurrency | null;
 			pendingGuest?: PendingGuestConnections;
 		}>('/api/me'),
 
-	setStoreCountry: (storeCountry: StoreCountry | null) =>
-		fetchJson<{ storeCountry: StoreCountry | null }>('/api/me/store-country', {
+	setPreferredCurrency: (preferredCurrency: SteamCurrency | null) =>
+		fetchJson<{ preferredCurrency: SteamCurrency | null }>('/api/me/preferred-currency', {
 			method: 'PUT',
 			headers: { 'Content-Type': 'application/json' },
-			body: JSON.stringify({ storeCountry })
+			body: JSON.stringify({ preferredCurrency })
 		}),
 
 	/** An app absent from `prices` could not be read now; null means no price in that store. */
-	steamPrices: (country: StoreCountry, appIds: number[]) =>
-		fetchJson<{ country: StoreCountry; prices: Record<string, GamePrice | null> }>(
-			`/api/steam/prices?cc=${country}&appids=${appIds.join(',')}`
+	steamPrices: (currency: SteamCurrency, appIds: number[]) =>
+		fetchJson<{ currency: SteamCurrency; prices: Record<string, GamePrice | null> }>(
+			`/api/steam/prices?currency=${currency}&appids=${appIds.join(',')}`
 		),
 
 	discardGuestConnections: () =>

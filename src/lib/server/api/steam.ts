@@ -2,7 +2,7 @@ import type { ServerDeps } from '../deps';
 import { Hono } from 'hono';
 import { getCookie, setCookie, deleteCookie } from 'hono/cookie';
 import { and, eq } from 'drizzle-orm';
-import { parseStoreCountry } from '$lib/domain/store-country';
+import { parseSteamCurrency } from '$lib/domain/currency';
 import type { GameCard, GamePrice } from '$lib/types';
 import { getCachedListings } from '../db/catalog';
 import { DuplicateAccountLinkError, saveExternalAccount } from '../db/external-accounts';
@@ -377,10 +377,10 @@ steam.get('/requirements', async (c) => {
 	}
 });
 
-/** Prices in the Steam store of `cc` for the apps in `appids` (comma-separated). */
+/** Steam prices in `currency` for the apps in `appids` (comma-separated). */
 steam.get('/prices', async (c) => {
-	const country = parseStoreCountry(c.req.query('cc'));
-	if (!country) return c.json({ error: 'Unknown store country' }, 400);
+	const currency = parseSteamCurrency(c.req.query('currency'));
+	if (!currency) return c.json({ error: 'Steam does not price in that currency' }, 400);
 	const appIds = (c.req.query('appids') ?? '')
 		.split(',')
 		.map((raw) => Number(raw))
@@ -389,9 +389,9 @@ steam.get('/prices', async (c) => {
 		return c.json({ error: `Ask for 1 to ${STEAM_PRICE_BATCH} Steam apps` }, 400);
 	}
 
-	const prices = await fetchSteamRegionalPrices(c.var.deps, country, appIds);
+	const prices = await fetchSteamRegionalPrices(c.var.deps, currency, appIds);
 	return c.json({
-		country,
+		currency,
 		prices: Object.fromEntries(prices) as Record<string, GamePrice | null>
 	});
 });

@@ -4,8 +4,8 @@
 	import Modal from '$lib/components/Modal.svelte';
 	import { apiClient, type PendingGuestConnections } from '$lib/api-client';
 	import { getAuthClient } from '$lib/auth-client';
-	import StoreCountrySelect from '$lib/components/account/StoreCountrySelect.svelte';
-	import type { StoreCountry } from '$lib/domain/store-country';
+	import CurrencySelect from '$lib/components/account/CurrencySelect.svelte';
+	import type { SteamCurrency } from '$lib/domain/currency';
 	import { sessionStore } from '$lib/stores/session.svelte';
 
 	let { open = $bindable(false) }: { open: boolean } = $props();
@@ -14,7 +14,7 @@
 	let name = $state('');
 	let email = $state('');
 	let password = $state('');
-	let storeCountry = $state<StoreCountry | null>(null);
+	let preferredCurrency = $state<SteamCurrency | null>(null);
 	let loading = $state(false);
 	let error = $state<string | null>(null);
 
@@ -74,9 +74,9 @@
 			}
 
 			password = '';
-			if (mode === 'signup' && storeCountry) {
+			if (mode === 'signup' && preferredCurrency) {
 				// The account exists by now, so a failed save does not undo the sign-up.
-				await apiClient.setStoreCountry(storeCountry).catch(() => {});
+				await apiClient.setPreferredCurrency(preferredCurrency).catch(() => {});
 			}
 			const pending = await sessionStore.onAuthSuccess();
 			if (pending && (pending.steamId || pending.epic)) {
@@ -299,17 +299,17 @@
 
 				{#if mode === 'signup'}
 					<div class="space-y-1.5">
-						<label for="auth-store-country" class="text-xs font-medium text-muted-foreground">
-							Steam store country (optional)
+						<label for="auth-currency" class="text-xs font-medium text-muted-foreground">
+							Preferred currency (optional)
 						</label>
-						<StoreCountrySelect
-							id="auth-store-country"
-							value={storeCountry}
-							onchange={(country) => (storeCountry = country)}
+						<CurrencySelect
+							id="auth-currency"
+							value={preferredCurrency}
+							onchange={(currency) => (preferredCurrency = currency)}
 							class="w-full"
 						/>
 						<p class="text-xs text-muted-foreground">
-							Steam prices show in that store's currency. You can change it in your account.
+							Steam prices show in this currency. You can change it in your account.
 						</p>
 					</div>
 				{/if}

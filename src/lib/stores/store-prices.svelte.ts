@@ -1,13 +1,13 @@
 import { SvelteMap } from 'svelte/reactivity';
 import { apiClient } from '$lib/api-client';
-import type { StoreCountry } from '$lib/domain/store-country';
+import type { SteamCurrency } from '$lib/domain/currency';
 import type { GamePrice } from '$lib/types';
 import { sessionStore } from './session.svelte';
 
 /** Most apps one request asks the server for, as `/api/steam/prices` accepts. */
 const PRICES_PER_REQUEST = 100;
 
-/** A Steam app's price in the player's store: still loading, read, or not available. */
+/** A Steam app's price in the player's currency: still loading, read, or not available. */
 export type RegionalPrice =
 	| { state: 'loading' }
 	| { state: 'read'; price: GamePrice | null }
@@ -18,28 +18,28 @@ function isFree(price: GamePrice | null | undefined): boolean {
 }
 
 class StorePricesStore {
-	/** Keyed by `country:appId`; 'failed' when the server could not read it. */
+	/** Keyed by `currency:appId`; 'failed' when the server could not read it. */
 	#prices = new SvelteMap<string, GamePrice | null | 'failed'>();
-	/** Apps asked for and not yet sent, by country. Not reactive: it is filled while rendering. */
-	#queued = new Map<StoreCountry, Set<number>>();
+	/** Apps asked for and not yet sent, by currency. Not reactive: it is filled while rendering. */
+	#queued = new Map<SteamCurrency, Set<number>>();
 	#sent = new Set<string>();
 	#flushScheduled = false;
 
-	/** The price of a Steam app in the player's store; asks the server the first time. */
+	/** The price of a Steam app in the player's currency; asks the server the first time. */
 	lookup(steamAppId: number): RegionalPrice {
-		const country = sessionStore.storeCountry;
-		if (!country) return { state: 'unavailable' };
-		const key = `${country}:${steamAppId}`;
+		const currency = sessionStore.preferredCurrency;
+		if (!currency) return { state: 'unavailable' };
+		const key = `${currency}:${steamAppId}`;
 		const known = this.#prices.get(key);
 		if (known === 'failed') return { state: 'unavailable' };
 		if (known !== undefined) return { state: 'read', price: known };
-		this.#enqueue(country, steamAppId, key);
+		this.#enqueue(currency, steamAppId, key);
 		return { state: 'loading' };
 	}
 
 	/**
-	 * The price to show for a game: for a Steam game with a chosen store country, the price in that
-	 * store (null while it loads or when that store has none); otherwise the catalog price.
+	 * The price to show for a game: for a Steam game with a preferred currency, the price in it
+	 * (null while it loads or when Steam has none there); otherwise the catalog price.
 	 */
 	priceFor(
 		steamAppId: number | null,
@@ -52,11 +52,11 @@ class StorePricesStore {
 		return regional.state === 'loading' ? null : fallback;
 	}
 
-	#enqueue(country: StoreCountry, appId: number, key: string): void {
+	#enqueue(currency: SteamCurrency, appId: number, key: string): void {
 		if (this.#sent.has(key)) return;
 		this.#sent.add(key);
-		let ids = this.#queued.get(country);
-		if (!ids) this.#queued.set(country, (ids = new Set()));
+		let ids = this.#queued.get(currency);
+		if (!ids) this.#queued.set(currency, (ids = new Set()));
 		ids.add(appId);
 		if (this.#flushScheduled) return;
 		this.#flushScheduled = true;
@@ -68,24 +68,24 @@ class StorePricesStore {
 		this.#flushScheduled = false;
 		const queued = [...this.#queued];
 		this.#queued.clear();
-		for (const [country, set] of queued) {
+		for (const [currency, set] of queued) {
 			const ids = [...set];
 			for (let start = 0; start < ids.length; start += PRICES_PER_REQUEST) {
-				await this.#read(country, ids.slice(start, start + PRICES_PER_REQUEST));
+				await this.#read(currency, ids.slice(start, start + PRICES_PER_REQUEST));
 			}
 		}
 	}
 
-	async #read(country: StoreCountry, ids: number[]): Promise<void> {
+	async #read(currency: SteamCurrency, ids: number[]): Promise<void> {
 		let prices: Record<string, GamePrice | null> = {};
 		try {
-			prices = (await apiClient.steamPrices(country, ids)).prices;
+			prices = (await apiClient.steamPrices(currency, ids)).prices;
 		} catch {
 			// Each app below then counts as failed.
 		}
 		for (const id of ids) {
 			const price = prices[String(id)];
-			this.#prices.set(`${country}:${id}`, price === undefined ? 'failed' : price);
+			this.#prices.set(`${currency}:${id}`, price === undefined ? 'failed' : price);
 		}
 	}
 }

@@ -14,7 +14,7 @@
 		open: boolean;
 	} = $props();
 
-	/** The price label: from the player's Steam store once read, otherwise the catalog label. */
+	/** The price label: in the player's currency once read, otherwise the catalog label. */
 	function priceLabel(game: RecommendedGame): string | null {
 		const catalog = game.price && game.price !== '—' ? game.price : null;
 		if (!game.steamAppId || catalog === 'Free' || catalog === 'Owned') return catalog;

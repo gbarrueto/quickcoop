@@ -45,7 +45,7 @@ export type GameCard = {
 
 export type RecommendedGame = {
 	appId: number;
-	/** The Steam app id when the game is sold on Steam, for its price in the player's store. */
+	/** The Steam app id when the game is sold on Steam, for its price in the player's currency. */
 	steamAppId?: number | null;
 	name: string;
 	imageUrl: string;
