@@ -1,7 +1,7 @@
 {
 	"manifest_version": 3,
 	"name": "QCoop Connector",
-	"version": "0.4.0",
+	"version": "0.4.1",
 	"description": "Connects your Epic Games and Steam accounts to QuickCoop.",
 	"action": {
 		"default_popup": "popup.html",
