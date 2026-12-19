@@ -6,6 +6,7 @@
 	import PcSection from '$lib/components/account/PcSection.svelte';
 	import ProfileSection from '$lib/components/account/ProfileSection.svelte';
 	import GamesSection from '$lib/components/account/GamesSection.svelte';
+	import StorePricesSection from '$lib/components/account/StorePricesSection.svelte';
 	import StoresSection from '$lib/components/account/StoresSection.svelte';
 	import { familyStore } from '$lib/stores/family.svelte';
 	import { gameVisibilityStore } from '$lib/stores/game-visibility.svelte';
@@ -49,6 +50,7 @@
 				<ProfileSection />
 				<StoresSection />
 				<GamesSection />
+				<StorePricesSection />
 				<PcSection />
 				<LeaveSection />
 			{:else if sessionStore.hydrated && !sessionStore.serverAnswered}

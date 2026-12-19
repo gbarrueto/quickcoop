@@ -2,8 +2,10 @@
 	import { goto } from '$app/navigation';
 	import { Gamepad2, Link2, Loader2 } from '@lucide/svelte';
 	import Modal from '$lib/components/Modal.svelte';
-	import type { PendingGuestConnections } from '$lib/api-client';
+	import { apiClient, type PendingGuestConnections } from '$lib/api-client';
 	import { getAuthClient } from '$lib/auth-client';
+	import StoreCountrySelect from '$lib/components/account/StoreCountrySelect.svelte';
+	import type { StoreCountry } from '$lib/domain/store-country';
 	import { sessionStore } from '$lib/stores/session.svelte';
 
 	let { open = $bindable(false) }: { open: boolean } = $props();
@@ -12,6 +14,7 @@
 	let name = $state('');
 	let email = $state('');
 	let password = $state('');
+	let storeCountry = $state<StoreCountry | null>(null);
 	let loading = $state(false);
 	let error = $state<string | null>(null);
 
@@ -71,6 +74,10 @@
 			}
 
 			password = '';
+			if (mode === 'signup' && storeCountry) {
+				// The account exists by now, so a failed save does not undo the sign-up.
+				await apiClient.setStoreCountry(storeCountry).catch(() => {});
+			}
 			const pending = await sessionStore.onAuthSuccess();
 			if (pending && (pending.steamId || pending.epic)) {
 				pendingGuest = pending;
@@ -289,6 +296,23 @@
 						class="w-full rounded-lg border border-border bg-input px-3 py-2 text-sm text-foreground outline-none focus:border-primary focus:ring-2 focus:ring-primary/30"
 					/>
 				</div>
+
+				{#if mode === 'signup'}
+					<div class="space-y-1.5">
+						<label for="auth-store-country" class="text-xs font-medium text-muted-foreground">
+							Steam store country (optional)
+						</label>
+						<StoreCountrySelect
+							id="auth-store-country"
+							value={storeCountry}
+							onchange={(country) => (storeCountry = country)}
+							class="w-full"
+						/>
+						<p class="text-xs text-muted-foreground">
+							Steam prices show in that store's currency. You can change it in your account.
+						</p>
+					</div>
+				{/if}
 
 				{#if error}
 					<p class="rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-red-300">
