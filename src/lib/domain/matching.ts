@@ -48,7 +48,7 @@ export function hashIdFromString(value: string): number {
 	return 1_000_000_000 + ((hash >>> 0) % 1_000_000_000);
 }
 
-function mergeUniqueStrings(primary: string[] = [], secondary: string[] = []): string[] {
+export function mergeUniqueStrings(primary: string[] = [], secondary: string[] = []): string[] {
 	const seen = new Set<string>();
 	const result: string[] = [];
 	for (const raw of [...primary, ...secondary]) {
@@ -195,7 +195,7 @@ export function isLocalIdentity(
 	return !owner || identity.qcoopUserId !== owner;
 }
 
-/** True when the friend has accounts linked by hand, which are kept in the browser. */
+/** True when the friend has accounts linked by hand. */
 export function hasLocalLinks(profile: Pick<FriendProfile, 'identities'>): boolean {
 	return (
 		profile.identities.length > 1 && profile.identities.some((id) => isLocalIdentity(profile, id))
@@ -317,36 +317,20 @@ export function canMergeProfiles(
 	target: FriendProfile
 ):
 	| { ok: true }
-	| {
-			ok: false;
-			reason: string;
-			code: 'merge_self' | 'merge_different_users' | 'merge_already_linked';
-	  } {
+	| { ok: false; code: 'merge_self' | 'merge_different_users' | 'merge_already_linked' } {
 	if (source.profileId === target.profileId) {
-		return {
-			ok: false,
-			reason: 'Cannot link a friend with themselves.',
-			code: 'merge_self'
-		};
+		return { ok: false, code: 'merge_self' };
 	}
 
 	const sourceOwner = profileOwner(source);
 	const targetOwner = profileOwner(target);
 	if (sourceOwner && targetOwner && sourceOwner !== targetOwner) {
-		return {
-			ok: false,
-			reason: 'These accounts belong to two different QuickCoop users.',
-			code: 'merge_different_users'
-		};
+		return { ok: false, code: 'merge_different_users' };
 	}
 
 	const targetKeys = new Set(target.identities.map(identityKey));
 	if (source.identities.every((id) => targetKeys.has(identityKey(id)))) {
-		return {
-			ok: false,
-			reason: 'These accounts are already linked.',
-			code: 'merge_already_linked'
-		};
+		return { ok: false, code: 'merge_already_linked' };
 	}
 
 	return { ok: true };
@@ -412,32 +396,23 @@ export function buildSelectedLibrarySets(
 	secondLibraries: SecondLibraries = {}
 ): FriendLibrarySnapshot[] {
 	return selectedProfiles.map((profile) => {
-		const appIds = new Set<number>();
-		const nameKeys = new Set<string>();
-		const add = (snapshot: FriendLibrarySnapshot) => {
-			for (const id of snapshot.appIds) appIds.add(id);
-			for (const key of snapshot.nameKeys) nameKeys.add(key);
-		};
-
-		for (const identity of profile.identities) {
-			const snapshot = identityLibraries[identityKey(identity)];
-			if (snapshot && isIdentityReadable(identity, identityLibraries)) add(snapshot);
-		}
-		for (const { library } of friendSecondLibraries(profile, secondLibraries)) add(library);
-
+		const libs = [
+			...profile.identities.flatMap((id) => {
+				const snap = identityLibraries[identityKey(id)];
+				return snap && isIdentityReadable(id, identityLibraries) ? [snap] : [];
+			}),
+			...friendSecondLibraries(profile, secondLibraries).map((entry) => entry.library)
+		];
+		const merged = mergeLibrarySnapshots(libs);
 		return isFriendExcluded(profile, identityLibraries, secondLibraries)
-			? { appIds, nameKeys, isPrivate: true }
-			: { appIds, nameKeys };
+			? { ...merged, isPrivate: true }
+			: merged;
 	});
 }
 
 export type FriendStatus = 'loading' | 'private' | 'unlinked' | 'ready';
 
-/**
- * An account counts unless its library is hidden or it is an Epic account of someone not on
- * QuickCoop. A loaded library decides over the account's private mark, which only says what Steam
- * shows to QuickCoop: the player's own access may have read it.
- */
+/** Whether this account's library can be read; a loaded library overrides `identity.isPrivate`. */
 function isIdentityReadable(
 	identity: IdentityRef,
 	identityLibraries: Record<string, FriendLibrarySnapshot>
@@ -485,7 +460,7 @@ export function getFriendStatus(
 
 export function libraryHasGame(
 	library: FriendLibrarySnapshot,
-	game: GameCard,
+	game: Pick<GameCard, 'appId' | 'name'>,
 	nameKey = gameMatchKey(game)
 ): boolean {
 	return (
@@ -546,30 +521,32 @@ function isCoopOrMultiplayerGame(game: Pick<GameCard, 'tags' | 'coopModes'>): bo
 	return labels.some(isCoopOrMultiplayerLabel);
 }
 
-export function getAvailableCategories(games: GameCard[]): string[] {
-	const counts = new Map<string, { label: string; count: number }>();
+export function rankGameLabels(
+	games: GameCard[],
+	weightOf: (game: GameCard) => number = () => 1,
+	limit?: number
+): string[] {
+	if ((limit !== undefined && limit <= 0) || games.length === 0) return [];
+	const scores = new Map<string, { label: string; score: number }>();
 
 	for (const game of games) {
-		const seenInGame = new Set<string>();
-		for (const raw of [...game.tags, ...(game.coopModes ?? [])]) {
-			const label = raw.trim();
-			if (!label) continue;
+		const weight = weightOf(game);
+		for (const label of mergeUniqueStrings(game.tags, game.coopModes)) {
 			const key = label.toLowerCase();
-			if (seenInGame.has(key)) continue;
-			seenInGame.add(key);
-
-			const entry = counts.get(key);
-			if (entry) {
-				entry.count += 1;
-			} else {
-				counts.set(key, { label, count: 1 });
-			}
+			const entry = scores.get(key);
+			if (entry) entry.score += weight;
+			else scores.set(key, { label, score: weight });
 		}
 	}
 
-	return Array.from(counts.values())
-		.toSorted((a, b) => b.count - a.count || a.label.localeCompare(b.label))
+	const sorted = Array.from(scores.values())
+		.toSorted((a, b) => b.score - a.score || a.label.localeCompare(b.label))
 		.map((entry) => entry.label);
+	return limit === undefined ? sorted : sorted.slice(0, limit);
+}
+
+export function getAvailableCategories(games: GameCard[]): string[] {
+	return rankGameLabels(games);
 }
 
 export function filterGamesByCategories(
@@ -578,9 +555,7 @@ export function filterGamesByCategories(
 	mode: CategoryFilterMode,
 	coopOnly = false
 ): GameCard[] {
-	const normalizedSelected = selectedCategories
-		.map((category) => category.trim().toLowerCase())
-		.filter((category) => category.length > 0);
+	const normalizedSelected = mergeUniqueStrings(selectedCategories).map((c) => c.toLowerCase());
 
 	return games.filter((game) => {
 		if (coopOnly && !isCoopOrMultiplayerGame(game)) {
@@ -591,9 +566,7 @@ export function filterGamesByCategories(
 		}
 
 		const gameCategories = new Set(
-			[...game.tags, ...(game.coopModes ?? [])]
-				.map((label) => label.trim().toLowerCase())
-				.filter((label) => label.length > 0)
+			mergeUniqueStrings(game.tags, game.coopModes).map((label) => label.toLowerCase())
 		);
 
 		return mode === 'and'

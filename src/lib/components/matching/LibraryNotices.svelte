@@ -12,7 +12,7 @@
 
 	let accessOpen = $state(false);
 	let privateFriends = $derived(
-		friendsStore.selectedFriendNotices.some((notice) => notice.privateSteam)
+		friendsStore.selectedFriendNotices.some((notice) => notice.kind === 'private')
 	);
 
 	const LINK_COPIED_MS = 2500;
@@ -122,7 +122,7 @@
 		>
 			<Info class="mt-0.5 h-4 w-4 shrink-0 text-sky-300" />
 			<div class="space-y-0.5">
-				{#each friendsStore.selectedFriendNotices as notice (`${notice.profileId}-${notice.message}`)}
+				{#each friendsStore.selectedFriendNotices as notice (`${notice.profileId}-${notice.kind ?? notice.message}`)}
 					<p>
 						<span class="font-semibold">{notice.name}:</span>
 						{#if notice.kind === 'private'}

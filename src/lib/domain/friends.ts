@@ -23,13 +23,10 @@ export function getInitials(name: string): string {
 }
 
 export function getProfileAvatar(profile: Pick<FriendProfile, 'identities'>): string | null {
-	for (const id of profile.identities) {
-		if (id.avatar) return id.avatar;
-	}
-	return null;
+	return profile.identities.find((id) => id.avatar)?.avatar ?? null;
 }
 
-/** A friend made of one store account, as the friend lists of Steam and Epic return them. */
+/** A friend made of one store account. */
 export function singleAccountProfile(identity: IdentityRef): FriendProfile {
 	return {
 		profileId: `${identity.platform}:${identity.accountId}`,
@@ -58,9 +55,9 @@ export function keepSelection(previous: FriendProfile[], next: FriendProfile[]):
 	}));
 }
 
-export type LinkResult =
+type LinkResult =
 	| { ok: true; friends: FriendProfile[]; merged: FriendProfile; linked: number }
-	| { ok: false; reason: string | null; code?: string };
+	| { ok: false; code?: string };
 
 /** Links the accounts of the source friends to the target friend, so they count as one player. */
 export function linkFriendProfiles(
@@ -69,14 +66,14 @@ export function linkFriendProfiles(
 	sourceProfileIds: string[]
 ): LinkResult {
 	let target = friends.find((f) => f.profileId === targetProfileId);
-	if (!target) return { ok: false, reason: null };
+	if (!target) return { ok: false };
 
 	const linkedIds = new Set<string>();
 	for (const sourceId of sourceProfileIds) {
 		const source = friends.find((f) => f.profileId === sourceId);
 		if (!source) continue;
 		const check = canMergeProfiles(source, target);
-		if (!check.ok) return { ok: false, reason: check.reason, code: check.code };
+		if (!check.ok) return { ok: false, code: check.code };
 		target = {
 			// A QuickCoop friend keeps its id so its accounts stay recognizable.
 			profileId:
@@ -86,7 +83,7 @@ export function linkFriendProfiles(
 		};
 		linkedIds.add(sourceId);
 	}
-	if (linkedIds.size === 0) return { ok: false, reason: null };
+	if (linkedIds.size === 0) return { ok: false };
 
 	const merged = target;
 	const next: FriendProfile[] = [];
@@ -131,10 +128,8 @@ export function unlinkFriendAccount(
 export type FriendNotice = {
 	profileId: string;
 	name: string;
-	message: string;
 	kind?: 'private' | 'unlinked';
-	/** Steam hides this friend's games from QuickCoop; the player's own access may still read them. */
-	privateSteam?: boolean;
+	message?: string;
 };
 
 /** One line per party member whose games can't be compared, plus any load error per account. */
@@ -147,21 +142,8 @@ export function buildFriendNotices(
 	for (const profile of selected) {
 		const name = getProfileDisplayName(profile);
 		const status = statuses.get(profile.profileId);
-		if (status === 'private') {
-			notices.push({
-				profileId: profile.profileId,
-				name,
-				kind: 'private',
-				message: 'Private Steam profile. Its games are hidden.',
-				privateSteam: true
-			});
-		} else if (status === 'unlinked') {
-			notices.push({
-				profileId: profile.profileId,
-				name,
-				kind: 'unlinked',
-				message: 'Not on QuickCoop. Their Epic games show once they sign up and connect Epic.'
-			});
+		if (status === 'private' || status === 'unlinked') {
+			notices.push({ profileId: profile.profileId, name, kind: status });
 		}
 		for (const id of profile.identities) {
 			const error = errors[identityKey(id)];

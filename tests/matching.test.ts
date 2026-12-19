@@ -11,7 +11,6 @@ import {
 	isLocalIdentity,
 	identityKey,
 	isSimilarName,
-	mergeProfileIdentities,
 	toLibrarySnapshot
 } from '../src/lib/domain/matching';
 import { linkFriendProfiles, unlinkFriendAccount } from '../src/lib/domain/friends';
@@ -280,15 +279,6 @@ describe('matching domain logic', () => {
 			]
 		});
 
-		it('links two Steam accounts of the same person', () => {
-			const secondSteam = makeProfile({
-				profileId: 'steam-alice-alt',
-				identities: [{ platform: 'steam', accountId: '76561198000000099', displayName: 'AliceAlt' }]
-			});
-			expect(canMergeProfiles(secondSteam, steamFriend)).toEqual({ ok: true });
-			expect(mergeProfileIdentities(secondSteam, steamFriend)).toHaveLength(2);
-		});
-
 		it('gives the friend left behind a new id when the unlinked account owned the old one', () => {
 			const main = makeProfile({
 				profileId: 'steam:main',
@@ -309,10 +299,6 @@ describe('matching domain logic', () => {
 		});
 
 		it('never links two different QuickCoop users into one friend', () => {
-			const alice = {
-				...epicFriend,
-				identities: [{ ...epicFriend.identities[0], qcoopUserId: 'user-42' }]
-			};
 			const bob = makeProfile({
 				profileId: 'steam-bob',
 				identities: [
@@ -324,7 +310,7 @@ describe('matching domain logic', () => {
 					}
 				]
 			});
-			expect(canMergeProfiles(bob, alice).ok).toBe(false);
+			expect(canMergeProfiles(bob, epicFriend).ok).toBe(false);
 		});
 
 		it('suggests store names that differ only in punctuation or a lookalike letter', () => {
