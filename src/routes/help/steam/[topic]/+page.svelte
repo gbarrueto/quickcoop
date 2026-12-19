@@ -3,13 +3,13 @@
 	import AppHeader from '$lib/components/AppHeader.svelte';
 	import BackgroundEffects from '$lib/components/landing/BackgroundEffects.svelte';
 	import SiteFooter from '$lib/components/landing/SiteFooter.svelte';
-	import { STEAM_GUIDES } from '$lib/components/help/steam-guides';
+	import SteamGuideBody from '$lib/components/help/SteamGuideBody.svelte';
+	import { STEAM_GUIDES } from '$lib/components/help/steam-guide-topics';
 	import * as m from '$lib/paraglide/messages.js';
 
 	let { data } = $props();
 
 	let guide = $derived(STEAM_GUIDES[data.topic]);
-	let Body = $derived(guide.body);
 </script>
 
 <svelte:head>
@@ -31,7 +31,7 @@
 		</a>
 		<h1 class="text-3xl font-bold tracking-tight md:text-4xl">{guide.title()}</h1>
 		<div class="flex flex-col gap-3 text-[15px] leading-relaxed text-muted-foreground">
-			<Body level="h2" />
+			<SteamGuideBody topic={data.topic} level="h2" />
 		</div>
 	</main>
 

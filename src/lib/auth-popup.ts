@@ -1,3 +1,6 @@
+import { translateApiError, type ErrorParams } from '$lib/api-errors';
+import * as m from '$lib/paraglide/messages.js';
+
 /** Same-origin channel a sign-in popup also answers on, for when it lost the link to its opener. */
 export const AUTH_POPUP_CHANNEL = 'qcoop-auth-popup';
 
@@ -52,5 +55,72 @@ export function openAuthPopup(url: string, name: string, onClosed: () => void): 
 			stop();
 			if (!popup.closed) popup.close();
 		}
+	};
+}
+
+export type PopupMessage = {
+	type?: string;
+	error?: string;
+	code?: string;
+	params?: ErrorParams;
+	[key: string]: unknown;
+};
+
+export type AuthPopupResult<T> = { ok: true; value: T } | { ok: false; error: string | null };
+
+export type RunningAuthPopup<T> = {
+	done: Promise<AuthPopupResult<T>>;
+	cancel(): void;
+};
+
+/**
+ * Opens an auth popup, accepts the first matching answer from opener or BroadcastChannel,
+ * and cleans up on answer, close, or `cancel()`.
+ */
+export function runAuthPopup<T>(
+	url: string,
+	name: string,
+	parse: (msg: PopupMessage) => { ok: true; value: T } | { ok: false; fallback: string } | null
+): RunningAuthPopup<T> {
+	let settled = false;
+	let stopListening: (() => void) | null = null;
+	let popup: AuthPopup | null = null;
+	let resolveDone!: (result: AuthPopupResult<T>) => void;
+
+	const finish = (result: AuthPopupResult<T>, closePopup = false) => {
+		if (settled) return;
+		settled = true;
+		stopListening?.();
+		if (closePopup) popup?.close();
+		else popup?.stop();
+		resolveDone(result);
+	};
+
+	const done = new Promise<AuthPopupResult<T>>((resolve) => {
+		resolveDone = resolve;
+		stopListening = listenForPopupAnswers((data) => {
+			if (!data || typeof data !== 'object') return;
+			const msg = data as PopupMessage;
+			const parsed = parse(msg);
+			if (!parsed) return;
+			if (parsed.ok) {
+				finish({ ok: true, value: parsed.value }, true);
+			} else {
+				finish(
+					{
+						ok: false,
+						error: translateApiError(msg.code, msg.error || parsed.fallback, msg.params)
+					},
+					true
+				);
+			}
+		});
+		popup = openAuthPopup(url, name, () => finish({ ok: false, error: null }));
+		if (!popup) finish({ ok: false, error: m.steam_popup_blocked() });
+	});
+
+	return {
+		done,
+		cancel: () => finish({ ok: false, error: null })
 	};
 }

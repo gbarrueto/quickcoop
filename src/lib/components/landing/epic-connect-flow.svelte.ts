@@ -6,7 +6,6 @@ import { sessionStore } from '$lib/stores/session.svelte';
 /** Sends an Epic authorization code to QuickCoop and returns what to tell the player. */
 type SubmitCode = (authorizationCode: string) => Promise<string>;
 
-/** Syncs the player's main Epic account. */
 const syncMainAccount: SubmitCode = async (code) => {
 	const res = await apiClient.epicSync(code);
 	sessionStore.setEpicSync({
@@ -20,19 +19,10 @@ const syncMainAccount: SubmitCode = async (code) => {
 		: m.epic_synced_no_friends({ gamesCount: res.gamesCount });
 };
 
-/**
- * State of an Epic sign-in dialog: the login popup, the browser extension that captures the
- * authorization code, the manual code fallback and the server sync. By default it syncs the main
- * Epic account; a second account passes its own `submit` and is never shown as connected.
- *
- * Every async step carries a sequence number; a step whose number is no longer current (the
- * dialog was reset or closed meanwhile) does not write its result.
- */
+/** State machine for Epic popup sign-in, extension code capture, and server sync. */
 export class EpicConnectFlow {
-	/** The QCoop extension answered the ping and will hand the code over by `postMessage`. */
 	extensionAvailable = $state(false);
-	isWaiting = $state(false);
-	isSyncingServer = $state(false);
+	phase = $state<'idle' | 'popup' | 'syncing'>('idle');
 	resyncing = $state(false);
 	popupClosed = $state(false);
 	manualFallback = $state(false);
@@ -58,7 +48,6 @@ export class EpicConnectFlow {
 		this.#connected = options.connected ?? (() => Boolean(sessionStore.epicAccountId));
 	}
 
-	/** True while the user is connecting or re-syncing; false shows the synced account. */
 	get inSyncFlow(): boolean {
 		return !this.#connected() || this.resyncing;
 	}
@@ -69,13 +58,16 @@ export class EpicConnectFlow {
 		);
 	}
 
-	reset = () => {
-		this.#flowSeq += 1;
+	#clearTransient() {
 		this.error = null;
 		this.retryNotice = null;
 		this.syncNotice = null;
-		this.isWaiting = false;
-		this.isSyncingServer = false;
+	}
+
+	reset = () => {
+		this.#flowSeq += 1;
+		this.#clearTransient();
+		this.phase = 'idle';
 		this.resyncing = false;
 		this.popupClosed = false;
 		this.manualFallback = false;
@@ -92,11 +84,8 @@ export class EpicConnectFlow {
 		}
 
 		const reqSeq = ++this.#flowSeq;
-		this.error = null;
-		this.retryNotice = null;
-		this.syncNotice = null;
-		this.isWaiting = true;
-		this.isSyncingServer = true;
+		this.#clearTransient();
+		this.phase = 'syncing';
 		try {
 			const notice = await this.#submit(trimmed);
 			if (reqSeq === this.#flowSeq) {
@@ -110,19 +99,13 @@ export class EpicConnectFlow {
 			if (!this.#isOpen() || reqSeq !== this.#flowSeq) return;
 			this.error = err instanceof Error ? err.message : m.epic_err_sync_failed();
 		} finally {
-			if (reqSeq === this.#flowSeq) {
-				this.isWaiting = false;
-				this.isSyncingServer = false;
-			}
+			if (reqSeq === this.#flowSeq) this.phase = 'idle';
 		}
 	};
 
 	startPopupAuth = () => {
-		this.error = null;
-		this.retryNotice = null;
-		this.syncNotice = null;
-		this.isWaiting = true;
-		this.isSyncingServer = false;
+		this.#clearTransient();
+		this.phase = 'popup';
 		this.popupClosed = false;
 		this.manualFallback = false;
 		this.#codeReceived = false;
@@ -130,7 +113,7 @@ export class EpicConnectFlow {
 		this.#popup?.stop();
 		this.#popup = openAuthPopup('/api/epic/auth/login', 'epic-oauth-popup', () => {
 			if (this.#codeReceived) return;
-			this.isWaiting = false;
+			this.phase = 'idle';
 			if (this.extensionAvailable) {
 				this.popupClosed = false;
 				this.retryNotice = m.epic_err_popup_closed_early();
@@ -139,7 +122,7 @@ export class EpicConnectFlow {
 			}
 		});
 		if (!this.#popup) {
-			this.isWaiting = false;
+			this.phase = 'idle';
 			this.error = m.epic_err_popup_blocked();
 		}
 	};
@@ -178,7 +161,7 @@ export class EpicConnectFlow {
 		}
 
 		if (data.type === 'epic-auth-code' && data.code) {
-			if (!this.#isOpen() || !this.isWaiting || this.#codeReceived) return;
+			if (!this.#isOpen() || this.phase !== 'popup' || this.#codeReceived) return;
 			this.#codeReceived = true;
 			this.#popup?.close();
 			this.popupClosed = false;
