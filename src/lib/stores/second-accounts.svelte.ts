@@ -1,8 +1,10 @@
 import { untrack } from 'svelte';
 import { apiClient, type SecondAccount } from '$lib/api-client';
+import { translateApiError, type ErrorParams } from '$lib/api-errors';
 import { listenForPopupAnswers, openAuthPopup, type AuthPopup } from '$lib/auth-popup';
 import { identityKey } from '$lib/domain/matching';
 import { MAX_SECONDARY_ACCOUNTS, type AccountStore } from '$lib/platforms';
+import * as m from '$lib/paraglide/messages.js';
 import { queryClient, queryKeys } from '$lib/query-client';
 import { friendsStore } from '$lib/stores/friends.svelte';
 import { gameVisibilityStore } from '$lib/stores/game-visibility.svelte';
@@ -113,7 +115,7 @@ class SecondAccountsStore {
 			const { accounts } = await apiClient.secondAccounts();
 			if (seq === this.seq) this.apply(accounts);
 		} catch (err: unknown) {
-			if (seq === this.seq) this.error = messageOf(err, 'Could not load your additional accounts.');
+			if (seq === this.seq) this.error = messageOf(err, m.store_err_second_load());
 		} finally {
 			if (seq === this.seq) this.loadingList = false;
 		}
@@ -196,17 +198,24 @@ class SecondAccountsStore {
 						if (added) this.lastAdded = { id: added.id, updated: false };
 						finish(null, Boolean(added));
 					},
-					(err: unknown) => finish(messageOf(err, 'Could not load your additional accounts.'))
+					(err: unknown) => finish(messageOf(err, m.store_err_second_load()))
 				);
 			stopListening = listenForPopupAnswers((message) => {
 				if (done) return;
-				const data = message as { type?: string; error?: string } | null;
+				const data = message as {
+					type?: string;
+					error?: string;
+					code?: string;
+					params?: ErrorParams;
+				} | null;
 				if (data?.type === 'steam-second-success') {
 					// The popup closes itself; wait for the new account instead of its closing.
 					this.steamPopup?.stop();
 					void confirmNew();
 				} else if (data?.type === 'steam-second-error') {
-					finish(data.error || 'Could not add the Steam account.');
+					finish(
+						translateApiError(data.code, data.error || m.store_err_second_add_steam(), data.params)
+					);
 				}
 			});
 			this.steamPopup = openAuthPopup(
@@ -215,7 +224,7 @@ class SecondAccountsStore {
 				// No answer reached this page: Steam may still have added the account.
 				() => void confirmNew()
 			);
-			if (!this.steamPopup) finish('Popup blocked. Allow popups for QuickCoop and try again.');
+			if (!this.steamPopup) finish(m.steam_popup_blocked());
 		});
 	}
 
@@ -233,7 +242,10 @@ class SecondAccountsStore {
 			this.libraries = libraries;
 			await this.refresh();
 			this.lastAdded = { id: account.id, updated };
-			return `Added ${gamesCount} games from ${account.displayName ?? 'this Epic account'}.`;
+			return m.store_second_epic_added({
+				count: gamesCount,
+				name: account.displayName ?? m.store_second_epic_fallback_name()
+			});
 		} finally {
 			this.busy = null;
 		}
@@ -247,7 +259,7 @@ class SecondAccountsStore {
 			await apiClient.removeSecondAccount(id);
 			this.apply(this.accounts.filter((a) => a.id !== id));
 		} catch (err: unknown) {
-			this.error = messageOf(err, 'Could not remove the account.');
+			this.error = messageOf(err, m.store_err_second_remove());
 		} finally {
 			this.busy = null;
 		}

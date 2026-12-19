@@ -1,5 +1,6 @@
 <script lang="ts">
 	import type { SteamCurrency } from '$lib/domain/currency';
+	import * as m from '$lib/paraglide/messages.js';
 	import { sessionStore } from '$lib/stores/session.svelte';
 	import AccountSection from './AccountSection.svelte';
 	import CurrencySelect from './CurrencySelect.svelte';
@@ -13,7 +14,7 @@
 		try {
 			await sessionStore.setPreferredCurrency(currency);
 		} catch {
-			error = 'Could not save the currency.';
+			error = m.account_currency_error();
 		} finally {
 			saving = false;
 		}
@@ -21,11 +22,13 @@
 </script>
 
 <AccountSection
-	title="Prices"
-	description="Steam prices show in this currency."
+	title={m.account_prices_title()}
+	description={m.account_prices_desc()}
 	bodyClass="flex flex-col gap-2"
 >
-	<label for="preferred-currency" class="text-[15px] font-semibold">Preferred currency</label>
+	<label for="preferred-currency" class="text-[15px] font-semibold">
+		{m.account_currency_label()}
+	</label>
 	<CurrencySelect
 		id="preferred-currency"
 		value={sessionStore.preferredCurrency}

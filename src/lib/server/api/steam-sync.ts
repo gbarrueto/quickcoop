@@ -39,9 +39,9 @@ async function requireSteamUser(
 	c: Context<ApiEnv>
 ): Promise<{ userId: string; steamId: string } | Response> {
 	const userId = c.get('userId');
-	if (!userId) return c.json({ error: SIGN_IN_REQUIRED }, 401);
+	if (!userId) return c.json({ error: SIGN_IN_REQUIRED, code: 'access_sign_in' }, 401);
 	const steamId = await getLinkedAccountId(c.var.deps, userId, 'steam');
-	if (!steamId) return c.json({ error: STEAM_REQUIRED }, 409);
+	if (!steamId) return c.json({ error: STEAM_REQUIRED, code: 'access_connect_steam' }, 409);
 	return { userId, steamId };
 }
 
@@ -72,21 +72,32 @@ async function credentialFromBody(
 	knownSteamId: string | null
 ): Promise<{ credential: SteamCredential; steamId: string } | Response> {
 	const parsed = readSchema.safeParse(await c.req.json().catch(() => null));
-	if (!parsed.success) return c.json({ error: 'Paste your Steam key to continue.' }, 400);
+	if (!parsed.success)
+		return c.json({ error: 'Paste your Steam key to continue.', code: 'access_paste_key' }, 400);
 	if ('sessionKey' in parsed.data) {
 		const token = webTokenFromPaste(parsed.data.sessionKey);
 		const tokenSteamId = token ? steamIdFromWebToken(token) : null;
 		if (!token || !tokenSteamId) {
-			return c.json({ error: 'That is not the steamLoginSecure value. Copy it again.' }, 400);
+			return c.json(
+				{
+					error: 'That is not the steamLoginSecure value. Copy it again.',
+					code: 'access_invalid_session'
+				},
+				400
+			);
 		}
 		if (knownSteamId && tokenSteamId !== knownSteamId) {
-			return c.json({ error: OTHER_ACCOUNT }, 403);
+			return c.json({ error: OTHER_ACCOUNT, code: 'access_other_account' }, 403);
 		}
 		return { credential: { kind: 'token', token }, steamId: tokenSteamId };
 	}
-	if (!knownSteamId) return c.json({ error: KEY_NEEDS_STEAM }, 409);
+	if (!knownSteamId) return c.json({ error: KEY_NEEDS_STEAM, code: 'access_key_needs_steam' }, 409);
 	const key = apiKeyFromPaste(parsed.data.apiKey);
-	if (!key) return c.json({ error: 'That is not a Steam Web API key. Copy it again.' }, 400);
+	if (!key)
+		return c.json(
+			{ error: 'That is not a Steam Web API key. Copy it again.', code: 'access_invalid_apikey' },
+			400
+		);
 	return { credential: { kind: 'key', key }, steamId: knownSteamId };
 }
 
@@ -99,7 +110,7 @@ async function credentialFromBody(
 steamSync.post('/', async (c) => {
 	const deps = c.var.deps;
 	const userId = c.get('userId');
-	if (!userId) return c.json({ error: SIGN_IN_REQUIRED }, 401);
+	if (!userId) return c.json({ error: SIGN_IN_REQUIRED, code: 'access_sign_in' }, 401);
 	const linkedSteamId = await getLinkedAccountId(deps, userId, 'steam');
 	const pasted = await credentialFromBody(c, linkedSteamId);
 	if (pasted instanceof Response) return pasted;
@@ -119,10 +130,18 @@ steamSync.post('/', async (c) => {
 			// GetFriendsList answers only to a valid session of its owner, so its answer proves
 			// the key belongs to that account; GetOwnedGames may answer a public library anyway.
 			if (read.friendSteamIds === null) {
-				return c.json({ error: 'Steam could not confirm this key is yours. Try again.' }, 400);
+				return c.json(
+					{
+						error: 'Steam could not confirm this key is yours. Try again.',
+						code: 'access_unconfirmed'
+					},
+					400
+				);
 			}
 			const linked = await upsertSteamExternalAccount(deps, userId, steamId);
-			if (!linked.ok) return c.json({ error: linked.error }, 409);
+			if (!linked.ok) {
+				return c.json({ error: linked.error, code: linked.code, params: linked.params }, 409);
+			}
 		}
 		await saveSteamAccess(deps, userId, steamId, read);
 		forgetSteamFriendIds(deps, steamId);
@@ -148,10 +167,18 @@ steamSync.post('/', async (c) => {
 			friendLibraries
 		});
 	} catch (err) {
-		if (err instanceof SteamTokenError) return c.json({ error: err.message }, 400);
+		if (err instanceof SteamTokenError) {
+			return c.json({ error: err.message, code: err.code }, 400);
+		}
 		// Messages from the Steam readers never contain the credential.
 		console.error('[api/steam/access] failed:', err instanceof Error ? err.message : 'unknown');
-		return c.json({ error: 'Could not read your Steam account. Try again later.' }, 502);
+		return c.json(
+			{
+				error: 'Could not read your Steam account. Try again later.',
+				code: 'access_read_failed'
+			},
+			502
+		);
 	}
 });
 
@@ -162,9 +189,11 @@ steamSync.post('/', async (c) => {
  */
 steamSync.post('/browser', async (c) => {
 	const deps = c.var.deps;
-	if (c.get('userId')) return c.json({ error: SIGNED_IN }, 409);
+	if (c.get('userId')) return c.json({ error: SIGNED_IN, code: 'access_use_account_page' }, 409);
 	const provenSteamId = verifySteamProof(getCookie(c, STEAM_PROOF_COOKIE));
-	if (!provenSteamId) return c.json({ error: STEAM_SIGN_IN_AGAIN }, 401);
+	if (!provenSteamId) {
+		return c.json({ error: STEAM_SIGN_IN_AGAIN, code: 'access_sign_in_again' }, 401);
+	}
 	const pasted = await credentialFromBody(c, provenSteamId);
 	if (pasted instanceof Response) return pasted;
 	const { credential, steamId } = pasted;
@@ -195,13 +224,21 @@ steamSync.post('/browser', async (c) => {
 		]);
 		return c.json({ steamId, games, friends, friendLibraries });
 	} catch (err) {
-		if (err instanceof SteamTokenError) return c.json({ error: err.message }, 400);
+		if (err instanceof SteamTokenError) {
+			return c.json({ error: err.message, code: err.code }, 400);
+		}
 		// Messages from the Steam readers never contain the credential.
 		console.error(
 			'[api/steam/access/browser] failed:',
 			err instanceof Error ? err.message : 'unknown'
 		);
-		return c.json({ error: 'Could not read your Steam account. Try again later.' }, 502);
+		return c.json(
+			{
+				error: 'Could not read your Steam account. Try again later.',
+				code: 'access_read_failed'
+			},
+			502
+		);
 	}
 });
 
@@ -235,7 +272,7 @@ async function visibleFriendLibraries(
 
 steamSync.delete('/', async (c) => {
 	const userId = c.get('userId');
-	if (!userId) return c.json({ error: SIGN_IN_REQUIRED }, 401);
+	if (!userId) return c.json({ error: SIGN_IN_REQUIRED, code: 'access_sign_in' }, 401);
 	const steamId = await getLinkedAccountId(c.var.deps, userId, 'steam');
 	await deleteSteamAccess(c.var.deps, userId);
 	if (steamId) forgetSteamFriendIds(c.var.deps, steamId);

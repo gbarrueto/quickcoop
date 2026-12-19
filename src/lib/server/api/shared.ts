@@ -39,7 +39,8 @@ export type ApiEnv = {
 export function ndjsonLibraryStream<T>(
 	progress: { newGames: number; batchSize: number },
 	work: () => Promise<T>,
-	errorMessage: string
+	errorMessage: string,
+	errorCode?: string
 ): Response {
 	const encoder = new TextEncoder();
 	const stream = new ReadableStream<Uint8Array>({
@@ -53,7 +54,14 @@ export function ndjsonLibraryStream<T>(
 			} catch (err) {
 				console.error('[api/library-stream] failed:', err);
 				controller.enqueue(
-					encoder.encode(`${JSON.stringify({ type: 'error', status: 502, error: errorMessage })}\n`)
+					encoder.encode(
+						`${JSON.stringify({
+							type: 'error',
+							status: 502,
+							error: errorMessage,
+							...(errorCode ? { code: errorCode } : {})
+						})}\n`
+					)
 				);
 			} finally {
 				controller.close();

@@ -4,6 +4,7 @@
 	import { X } from '@lucide/svelte';
 	import { setGuidePanel, type SteamGuideTopic } from '$lib/components/help/steam-guide-topics';
 	import SteamGuideView from '$lib/components/help/SteamGuideView.svelte';
+	import * as m from '$lib/paraglide/messages.js';
 
 	let {
 		open = $bindable(false),
@@ -99,7 +100,7 @@
 				<button
 					type="button"
 					onclick={close}
-					aria-label="Close dialog"
+					aria-label={m.common_close_dialog()}
 					class="absolute top-3 right-3 z-10 rounded-full p-1.5 text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground"
 				>
 					<X class="h-4 w-4" />
@@ -120,7 +121,7 @@
 
 			{#if guide && wide.current}
 				<aside
-					aria-label="Guide"
+					aria-label={m.common_guide()}
 					class="pointer-events-auto relative max-h-[90vh] w-full max-w-md shrink-0 overflow-y-auto rounded-2xl border border-border bg-card/95 text-card-foreground shadow-2xl backdrop-blur-xl"
 				>
 					<SteamGuideView

@@ -72,16 +72,18 @@ function problemStatus(err: SecondaryAccountError): 403 | 409 {
 secondaryAccounts.get('/', async (c) => {
 	const deps = c.var.deps;
 	const userId = c.get('userId');
-	if (!userId) return c.json({ error: SIGN_IN_REQUIRED }, 401);
+	if (!userId) return c.json({ error: SIGN_IN_REQUIRED, code: 'second_sign_in' }, 401);
 	const accounts = await listSecondaryAccounts(deps, userId);
 	return c.json({ accounts: await Promise.all(accounts.map((a) => toPublic(deps, a))) });
 });
 
 secondaryAccounts.delete('/:id', async (c) => {
 	const userId = c.get('userId');
-	if (!userId) return c.json({ error: SIGN_IN_REQUIRED }, 401);
+	if (!userId) return c.json({ error: SIGN_IN_REQUIRED, code: 'second_sign_in' }, 401);
 	const removed = await deleteSecondaryAccount(c.var.deps, userId, c.req.param('id'));
-	return removed ? c.json({ removed: true }) : c.json({ error: 'Not found' }, 404);
+	return removed
+		? c.json({ removed: true })
+		: c.json({ error: 'Not found', code: 'not_found' }, 404);
 });
 
 // ---------------------------------------------------------------------------
@@ -95,12 +97,18 @@ secondaryAccounts.get('/steam/callback', async (c) => {
 	const origin = getPublicOrigin(c);
 	const reply = (payload: Record<string, unknown>) => c.html(popupCallbackHtml(origin, payload));
 	const userId = c.get('userId');
-	if (!userId) return reply({ type: 'steam-second-error', error: SIGN_IN_REQUIRED });
+	if (!userId) {
+		return reply({ type: 'steam-second-error', error: SIGN_IN_REQUIRED, code: 'second_sign_in' });
+	}
 
 	try {
 		const steamId = await finishSteamSignIn(c, STEAM_CALLBACK_PATH);
 		if (!steamId) {
-			return reply({ type: 'steam-second-error', error: 'Steam could not confirm the sign-in.' });
+			return reply({
+				type: 'steam-second-error',
+				error: 'Steam could not confirm the sign-in.',
+				code: 'second_steam_unconfirmed'
+			});
 		}
 		const [profile] = await fetchSteamProfiles(deps, [steamId]);
 		const account = await saveSecondaryAccount(
@@ -113,10 +121,19 @@ secondaryAccounts.get('/steam/callback', async (c) => {
 		return reply({ type: 'steam-second-success', accountId: account.accountId });
 	} catch (err) {
 		if (err instanceof SecondaryAccountError) {
-			return reply({ type: 'steam-second-error', error: err.message });
+			return reply({
+				type: 'steam-second-error',
+				error: err.message,
+				code: err.code,
+				params: err.params
+			});
 		}
 		console.error('[api/secondary-accounts/steam/callback] failed:', err);
-		return reply({ type: 'steam-second-error', error: 'Could not add the Steam account.' });
+		return reply({
+			type: 'steam-second-error',
+			error: 'Could not add the Steam account.',
+			code: 'second_steam_add_failed'
+		});
 	}
 });
 
@@ -134,10 +151,15 @@ const epicCodeSchema = z.object({
 secondaryAccounts.post('/epic', async (c) => {
 	const deps = c.var.deps;
 	const userId = c.get('userId');
-	if (!userId) return c.json({ error: SIGN_IN_REQUIRED }, 401);
+	if (!userId) return c.json({ error: SIGN_IN_REQUIRED, code: 'second_sign_in' }, 401);
 
 	const parsed = epicCodeSchema.safeParse(await c.req.json().catch(() => null));
-	if (!parsed.success) return c.json({ error: 'Missing or invalid authorizationCode' }, 400);
+	if (!parsed.success) {
+		return c.json(
+			{ error: 'Missing or invalid authorizationCode', code: 'epic_code_invalid' },
+			400
+		);
+	}
 
 	try {
 		const tokens = await exchangeEpicAuthCode(deps, parsed.data.authorizationCode);
@@ -172,14 +194,19 @@ secondaryAccounts.post('/epic', async (c) => {
 		return c.json({ account: await toPublic(deps, account), gamesCount });
 	} catch (err) {
 		if (err instanceof SecondaryAccountError) {
-			return c.json({ error: err.message }, problemStatus(err));
+			return c.json({ error: err.message, code: err.code, params: err.params }, problemStatus(err));
 		}
-		if (err instanceof EpicAuthCodeError) return c.json({ error: err.message }, 400);
+		if (err instanceof EpicAuthCodeError) {
+			return c.json({ error: err.message, code: 'epic_code_rejected' }, 400);
+		}
 		console.error(
 			'[api/secondary-accounts/epic] failed:',
 			err instanceof Error ? `${err.name}: ${err.message}` : 'unknown error'
 		);
-		return c.json({ error: 'Could not add the Epic Games account.' }, 500);
+		return c.json(
+			{ error: 'Could not add the Epic Games account.', code: 'second_epic_add_failed' },
+			500
+		);
 	}
 });
 
@@ -187,11 +214,11 @@ secondaryAccounts.post('/epic', async (c) => {
 secondaryAccounts.get('/:id/library', async (c) => {
 	const deps = c.var.deps;
 	const userId = c.get('userId');
-	if (!userId) return c.json({ error: SIGN_IN_REQUIRED }, 401);
+	if (!userId) return c.json({ error: SIGN_IN_REQUIRED, code: 'second_sign_in' }, 401);
 	const account = (await listSecondaryAccounts(deps, userId, 'epic')).find(
 		(a) => a.id === c.req.param('id')
 	);
-	if (!account) return c.json({ error: 'Not found' }, 404);
+	if (!account) return c.json({ error: 'Not found', code: 'not_found' }, 404);
 
 	try {
 		const storeGameIds = (await getSecondaryAccountGames(deps, account.id)).map(
@@ -212,13 +239,14 @@ secondaryAccounts.get('/:id/library', async (c) => {
 			return ndjsonLibraryStream(
 				{ newGames: pendingCount, batchSize: Math.min(pendingCount, EPIC_LIBRARY_MAX_NEW) },
 				buildPayload,
-				'Failed to load the Epic library'
+				'Failed to load the Epic library',
+				'epic_library_failed'
 			);
 		}
 		return c.json(await buildPayload());
 	} catch (err) {
 		console.error('[api/secondary-accounts/library] failed:', err);
-		return c.json({ error: 'Failed to load the Epic library' }, 502);
+		return c.json({ error: 'Failed to load the Epic library', code: 'epic_library_failed' }, 502);
 	}
 });
 
@@ -231,13 +259,13 @@ type LibraryEntry = Pick<GameCard, 'appId' | 'name'>;
 secondaryAccounts.get('/of/:userId', async (c) => {
 	const deps = c.var.deps;
 	const userId = c.get('userId');
-	if (!userId) return c.json({ error: SIGN_IN_REQUIRED }, 401);
+	if (!userId) return c.json({ error: SIGN_IN_REQUIRED, code: 'second_sign_in' }, 401);
 	const targetId = c.req.param('userId');
 
 	const accounts = await listSecondaryAccounts(deps, targetId);
 	if (accounts.length === 0) return c.json({ steam: [], epic: [] });
 	if (targetId !== userId && !(await areQcoopFriends(deps, userId, targetId))) {
-		return c.json({ error: 'Forbidden' }, 403);
+		return c.json({ error: 'Forbidden', code: 'forbidden' }, 403);
 	}
 
 	const libraries: Record<'steam' | 'epic', LibraryEntry[]> = { steam: [], epic: [] };

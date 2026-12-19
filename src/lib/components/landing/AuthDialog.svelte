@@ -3,9 +3,11 @@
 	import { Gamepad2, Link2, Loader2 } from '@lucide/svelte';
 	import Modal from '$lib/components/Modal.svelte';
 	import { apiClient, type PendingGuestConnections } from '$lib/api-client';
+	import { translateApiError } from '$lib/api-errors';
 	import { getAuthClient } from '$lib/auth-client';
 	import CurrencySelect from '$lib/components/account/CurrencySelect.svelte';
 	import type { SteamCurrency } from '$lib/domain/currency';
+	import * as m from '$lib/paraglide/messages.js';
 	import { sessionStore } from '$lib/stores/session.svelte';
 
 	let { open = $bindable(false) }: { open: boolean } = $props();
@@ -52,11 +54,11 @@
 		const cleanEmail = email.trim();
 		const cleanName = name.trim();
 		if (!cleanEmail || !password) {
-			error = 'Please enter your email and password.';
+			error = m.auth_err_credentials_required();
 			return;
 		}
 		if (mode === 'signup' && !cleanName) {
-			error = 'Please enter your display name.';
+			error = m.auth_err_name_required();
 			return;
 		}
 
@@ -69,7 +71,7 @@
 					: await authClient.signUp.email({ email: cleanEmail, password, name: cleanName });
 
 			if (res.error) {
-				error = res.error.message || 'Could not sign in. Check your email and password.';
+				error = translateApiError(res.error.code, res.error.message || m.auth_err_signin_check());
 				return;
 			}
 
@@ -88,7 +90,7 @@
 
 			finishSignIn();
 		} catch (err) {
-			error = err instanceof Error ? err.message : 'Could not sign in.';
+			error = err instanceof Error ? err.message : m.auth_err_signin();
 		} finally {
 			loading = false;
 		}
@@ -110,7 +112,7 @@
 			pendingGuest = null;
 			finishSignIn();
 		} catch (err) {
-			error = err instanceof Error ? err.message : 'Could not link connected accounts.';
+			error = err instanceof Error ? err.message : m.auth_err_link_guest();
 		} finally {
 			confirming = false;
 		}
@@ -124,7 +126,7 @@
 			pendingGuest = null;
 			finishSignIn();
 		} catch (err) {
-			error = err instanceof Error ? err.message : 'Could not discard the accounts connected in this browser.';
+			error = err instanceof Error ? err.message : m.auth_err_discard_guest();
 		} finally {
 			confirming = false;
 		}
@@ -139,10 +141,10 @@
 			>
 				<Link2 class="h-6 w-6" />
 			</div>
-			<h2 class="text-lg font-semibold">Link connected accounts?</h2>
+			<h2 class="text-lg font-semibold">{m.auth_link_title()}</h2>
 			<p class="mt-1 text-xs text-muted-foreground">
-				We found store accounts connected in this browser.
-				<strong class="hl">Choose which ones belong to your QuickCoop account</strong>.
+				{m.auth_link_desc_prefix()}
+				<strong class="hl">{m.auth_link_desc_hl()}</strong>.
 			</p>
 		</div>
 
@@ -161,7 +163,7 @@
 						<div class="min-w-0">
 							<p class="font-medium text-foreground">Steam</p>
 							<p class="truncate font-mono text-xs text-muted-foreground">
-								Steam ID: {pendingGuest.steamId}
+								{m.steam_id_label({ id: pendingGuest.steamId })}
 							</p>
 						</div>
 					</label>
@@ -202,9 +204,9 @@
 				>
 					{#if confirming}
 						<Loader2 class="h-4 w-4 animate-spin" />
-						Linking...
+						{m.auth_linking()}
 					{:else}
-						Link selected
+						{m.auth_link_selected()}
 					{/if}
 				</button>
 				<button
@@ -213,7 +215,7 @@
 					disabled={confirming}
 					class="w-full cursor-pointer rounded-lg border border-border px-4 py-2 text-sm font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:cursor-not-allowed disabled:opacity-60"
 				>
-					Skip and start fresh
+					{m.auth_skip_fresh()}
 				</button>
 			</div>
 		</div>
@@ -225,10 +227,10 @@
 				<Gamepad2 class="h-6 w-6" />
 			</div>
 			<h2 class="text-lg font-semibold">
-				{mode === 'signin' ? 'Welcome back to QCoop' : 'Create your QCoop account'}
+				{mode === 'signin' ? m.auth_welcome_back() : m.auth_create_title()}
 			</h2>
 			<p class="mt-1 text-xs text-muted-foreground">
-				Save your linked accounts and PC specs across devices.
+				{m.auth_subtitle()}
 			</p>
 		</div>
 
@@ -241,7 +243,7 @@
 						? 'bg-primary text-primary-foreground'
 						: 'text-muted-foreground hover:text-foreground'}"
 				>
-					Sign In
+					{m.auth_tab_signin()}
 				</button>
 				<button
 					type="button"
@@ -250,41 +252,41 @@
 						? 'bg-primary text-primary-foreground'
 						: 'text-muted-foreground hover:text-foreground'}"
 				>
-					Sign Up
+					{m.auth_tab_signup()}
 				</button>
 			</div>
 
 			<form onsubmit={handleSubmit} class="space-y-4">
 				{#if mode === 'signup'}
 					<div class="space-y-1.5">
-						<label for="auth-name" class="text-xs font-medium text-muted-foreground">Name</label>
+						<label for="auth-name" class="text-xs font-medium text-muted-foreground">{m.auth_label_name()}</label>
 						<input
 							id="auth-name"
 							type="text"
 							bind:value={name}
 							required
 							autocomplete="name"
-							placeholder="PlayerOne"
+							placeholder={m.auth_placeholder_name()}
 							class="w-full rounded-lg border border-border bg-input px-3 py-2 text-sm text-foreground outline-none focus:border-primary focus:ring-2 focus:ring-primary/30"
 						/>
 					</div>
 				{/if}
 
 				<div class="space-y-1.5">
-					<label for="auth-email" class="text-xs font-medium text-muted-foreground">Email</label>
+					<label for="auth-email" class="text-xs font-medium text-muted-foreground">{m.auth_label_email()}</label>
 					<input
 						id="auth-email"
 						type="email"
 						bind:value={email}
 						required
 						autocomplete="email"
-						placeholder="you@example.com"
+						placeholder={m.auth_placeholder_email()}
 						class="w-full rounded-lg border border-border bg-input px-3 py-2 text-sm text-foreground outline-none focus:border-primary focus:ring-2 focus:ring-primary/30"
 					/>
 				</div>
 
 				<div class="space-y-1.5">
-					<label for="auth-password" class="text-xs font-medium text-muted-foreground">Password</label>
+					<label for="auth-password" class="text-xs font-medium text-muted-foreground">{m.auth_label_password()}</label>
 					<input
 						id="auth-password"
 						type="password"
@@ -300,7 +302,7 @@
 				{#if mode === 'signup'}
 					<div class="space-y-1.5">
 						<label for="auth-currency" class="text-xs font-medium text-muted-foreground">
-							Preferred currency (optional)
+							{m.auth_label_currency()}
 						</label>
 						<CurrencySelect
 							id="auth-currency"
@@ -309,7 +311,7 @@
 							class="w-full"
 						/>
 						<p class="text-xs text-muted-foreground">
-							Steam prices show in this currency. You can change it in your account.
+							{m.auth_currency_hint()}
 						</p>
 					</div>
 				{/if}
@@ -327,9 +329,9 @@
 				>
 					{#if loading}
 						<Loader2 class="h-4 w-4 animate-spin" />
-						{mode === 'signin' ? 'Signing in...' : 'Creating account...'}
+						{mode === 'signin' ? m.auth_signing_in() : m.auth_creating_account()}
 					{:else}
-						{mode === 'signin' ? 'Sign In' : 'Create Account'}
+						{mode === 'signin' ? m.auth_tab_signin() : m.auth_submit_create()}
 					{/if}
 				</button>
 			</form>

@@ -49,7 +49,10 @@ async function callFamilyApi<T>(
 		throw new Error(`Steam ${method} could not be reached`);
 	}
 	if (res.status === 401 || res.status === 403) {
-		throw new SteamTokenError('Steam did not accept that key. Copy it again and retry.');
+		throw new SteamTokenError(
+			'Steam did not accept that key. Copy it again and retry.',
+			'steam_token_rejected'
+		);
 	}
 	if (!res.ok) throw new Error(`Steam ${method} failed (${res.status})`);
 	return (await res.json()) as T;

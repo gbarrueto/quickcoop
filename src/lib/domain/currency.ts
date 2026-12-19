@@ -51,10 +51,10 @@ export function parseSteamCurrency(value: unknown): SteamCurrency | null {
 	return Object.hasOwn(STEAM_CURRENCY_COUNTRIES, code) ? (code as SteamCurrency) : null;
 }
 
-/** Every Steam currency with its English name, such as "Chilean Peso (CLP)", sorted by name. */
-export function steamCurrencyOptions(): Array<{ code: SteamCurrency; label: string }> {
-	const names = new Intl.DisplayNames(['en'], { type: 'currency' });
+/** Every Steam currency with its localized display name, such as "Chilean Peso (CLP)", sorted by name. */
+export function steamCurrencyOptions(locale = 'en'): Array<{ code: SteamCurrency; label: string }> {
+	const names = new Intl.DisplayNames([locale], { type: 'currency' });
 	return (Object.keys(STEAM_CURRENCY_COUNTRIES) as SteamCurrency[])
 		.map((code) => ({ code, label: `${names.of(code) ?? code} (${code})` }))
-		.toSorted((a, b) => a.label.localeCompare(b.label));
+		.toSorted((a, b) => a.label.localeCompare(b.label, locale));
 }

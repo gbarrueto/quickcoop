@@ -1,11 +1,12 @@
 <script lang="ts">
 	import { Search } from '@lucide/svelte';
+	import * as m from '$lib/paraglide/messages.js';
 
 	let {
 		value = $bindable(''),
 		input = $bindable(null),
 		label,
-		placeholder = 'Search by name'
+		placeholder = m.common_search_by_name()
 	}: {
 		value?: string;
 		input?: HTMLInputElement | null;

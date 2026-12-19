@@ -36,9 +36,9 @@ async function requireSteamUser(
 	c: Context<ApiEnv>
 ): Promise<{ userId: string; steamId: string } | Response> {
 	const userId = c.get('userId');
-	if (!userId) return c.json({ error: SIGN_IN_REQUIRED }, 401);
+	if (!userId) return c.json({ error: SIGN_IN_REQUIRED, code: 'family_sign_in' }, 401);
 	const steamId = await getLinkedAccountId(c.var.deps, userId, 'steam');
-	if (!steamId) return c.json({ error: STEAM_REQUIRED }, 409);
+	if (!steamId) return c.json({ error: STEAM_REQUIRED, code: 'family_steam_required' }, 409);
 	return { userId, steamId };
 }
 
@@ -127,8 +127,12 @@ steamFamily.put('/', async (c) => {
 	const caller = await requireSteamUser(c);
 	if (caller instanceof Response) return caller;
 	const parsed = saveSchema.safeParse(await c.req.json().catch(() => null));
-	if (!parsed.success)
-		return c.json({ error: 'Send the members as a list of Steam accounts.' }, 400);
+	if (!parsed.success) {
+		return c.json(
+			{ error: 'Send the members as a list of Steam accounts.', code: 'family_invalid_members' },
+			400
+		);
+	}
 
 	try {
 		const family = await saveManualSteamFamily(
@@ -141,7 +145,9 @@ steamFamily.put('/', async (c) => {
 			family: await familyPayload(c.var.deps, family, caller.steamId, caller.userId)
 		});
 	} catch (err) {
-		if (err instanceof SteamFamilyError) return c.json({ error: err.message }, 400);
+		if (err instanceof SteamFamilyError) {
+			return c.json({ error: err.message, code: err.code, params: err.params }, 400);
+		}
 		throw err;
 	}
 });
@@ -153,20 +159,22 @@ steamFamily.patch('/', async (c) => {
 	if (!parsed.success) return c.json({ error: 'enabled must be true or false.' }, 400);
 
 	const updated = await setSteamFamilyEnabled(c.var.deps, caller.userId, parsed.data.enabled);
-	if (!updated) return c.json({ error: 'Set up your Steam family first.' }, 404);
+	if (!updated) {
+		return c.json({ error: 'Set up your Steam family first.', code: 'family_setup_first' }, 404);
+	}
 	return c.json({ enabled: parsed.data.enabled });
 });
 
 steamFamily.delete('/', async (c) => {
 	const userId = c.get('userId');
-	if (!userId) return c.json({ error: SIGN_IN_REQUIRED }, 401);
+	if (!userId) return c.json({ error: SIGN_IN_REQUIRED, code: 'family_sign_in' }, 401);
 	await deleteSteamFamily(c.var.deps, userId);
 	return c.json({ success: true });
 });
 
 /** Finds a Steam account from a SteamID64, profile URL or custom URL name. */
 steamFamily.get('/resolve', async (c) => {
-	if (!c.get('userId')) return c.json({ error: SIGN_IN_REQUIRED }, 401);
+	if (!c.get('userId')) return c.json({ error: SIGN_IN_REQUIRED, code: 'family_sign_in' }, 401);
 	const query = c.req.query('q')?.trim() ?? '';
 	if (!query) return c.json({ error: 'q is required' }, 400);
 
@@ -177,7 +185,10 @@ steamFamily.get('/resolve', async (c) => {
 		return c.json({ profile: profile ?? null });
 	} catch (err) {
 		console.error('[api/steam/family/resolve] failed:', err);
-		return c.json({ error: 'Could not look up that Steam account.' }, 502);
+		return c.json(
+			{ error: 'Could not look up that Steam account.', code: 'family_lookup_failed' },
+			502
+		);
 	}
 });
 
@@ -218,7 +229,7 @@ steamFamily.get('/of/:userId', async (c) => {
 		const targetSteamId = await getLinkedAccountId(deps, targetUserId, 'steam');
 		const friends = await fetchSteamFriendIds(deps, caller.steamId);
 		if (!targetSteamId || !friends.has(targetSteamId)) {
-			return c.json({ error: 'Forbidden' }, 403);
+			return c.json({ error: 'Forbidden', code: 'forbidden' }, 403);
 		}
 	}
 	const named =

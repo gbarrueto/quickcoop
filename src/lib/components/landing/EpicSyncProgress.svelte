@@ -1,4 +1,5 @@
 <script lang="ts">
+	import * as m from '$lib/paraglide/messages.js';
 	import type { EpicConnectFlow } from './epic-connect-flow.svelte';
 
 	let { flow }: { flow: EpicConnectFlow } = $props();
@@ -18,7 +19,7 @@
 			onclick={flow.startPopupAuth}
 			class="w-full cursor-pointer rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground transition-opacity hover:opacity-90"
 		>
-			{flow.resyncing ? 'Re-sync with Epic' : 'Sync with Epic'}
+			{flow.resyncing ? m.epic_resync_with_btn() : m.epic_sync_with_btn()}
 		</button>
 		{#if flow.extensionAvailable && flow.retryNotice}
 			<button
@@ -26,7 +27,7 @@
 				onclick={flow.useManualCode}
 				class="w-full cursor-pointer rounded-lg border border-border px-4 py-2 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
 			>
-				Enter authorization code manually
+				{m.epic_manual_code_btn()}
 			</button>
 		{/if}
 		{#if flow.resyncing}
@@ -35,7 +36,7 @@
 				onclick={flow.reset}
 				class="w-full cursor-pointer rounded-lg border border-border px-4 py-2 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
 			>
-				Back to synced account
+				{m.epic_back_synced()}
 			</button>
 		{/if}
 	</div>
@@ -49,21 +50,22 @@
 		<div>
 			<p class="mb-1 text-sm font-semibold">
 				{#if flow.isSyncingServer}
-					Syncing your Epic library & friends…
+					{m.epic_waiting_syncing()}
 				{:else if flow.extensionAvailable}
-					Connecting automatically…
+					{m.epic_waiting_auto()}
 				{:else}
-					Popup is open
+					{m.epic_waiting_popup()}
 				{/if}
 			</p>
 			<p class="text-xs text-muted-foreground">
 				{#if flow.isSyncingServer}
-					Importing your Epic games and friends.
+					{m.epic_waiting_syncing_desc()}
 				{:else if flow.extensionAvailable}
-					Log in to your Epic account in the popup.
+					{m.epic_waiting_auto_desc()}
 				{:else}
-					Log in, copy the <code class="rounded bg-black/30 px-1">authorizationCode</code>,
-					then close the popup.
+					{m.epic_waiting_manual_prefix()}
+					<code class="rounded bg-black/30 px-1">authorizationCode</code>
+					{m.epic_waiting_manual_suffix()}
 				{/if}
 			</p>
 		</div>
@@ -72,7 +74,7 @@
 			onclick={flow.reset}
 			class="cursor-pointer rounded-lg border border-border px-3 py-1.5 text-xs hover:bg-muted"
 		>
-			Cancel
+			{m.common_cancel()}
 		</button>
 	</div>
 {/if}

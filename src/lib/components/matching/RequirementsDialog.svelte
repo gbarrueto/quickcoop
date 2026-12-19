@@ -24,6 +24,7 @@
 		inferGpuTier
 	} from '$lib/domain/specs';
 	import { getProfileDisplayName } from '$lib/domain/friends';
+	import * as m from '$lib/paraglide/messages.js';
 	import { familyStore } from '$lib/stores/family.svelte';
 	import { friendsStore } from '$lib/stores/friends.svelte';
 	import { gameVisibilityStore } from '$lib/stores/game-visibility.svelte';
@@ -91,7 +92,7 @@
 	let dlcCount = $derived(game?.dlcs?.length ?? 0);
 
 	let participants = $derived.by<RequirementsParticipant[]>(() => [
-		{ id: 'self', name: 'You' },
+		{ id: 'self', name: m.common_you() },
 		...friendsStore.selectedProfiles.map((profile) => ({
 			id: profile.profileId,
 			name: getProfileDisplayName(profile)
@@ -159,7 +160,7 @@
 									class="inline-flex items-center gap-1 rounded-full border border-primary/40 bg-primary/15 px-2 py-0.5 text-[11px] font-medium text-foreground"
 								>
 									<Layers class="h-3 w-3" />
-									{dlcCount} {dlcCount === 1 ? 'DLC' : 'DLCs'}
+									{dlcCount === 1 ? m.reqs_dlc_one() : m.reqs_dlc_many({ count: dlcCount })}
 								</span>
 							{/if}
 						</div>
@@ -192,7 +193,7 @@
 				<section class="space-y-2.5">
 					<div class="flex items-center gap-2">
 						<Cpu class="h-4 w-4 text-secondary" />
-						<h3 class="text-sm font-semibold text-foreground">Minimum PC Requirements</h3>
+						<h3 class="text-sm font-semibold text-foreground">{m.reqs_min_heading()}</h3>
 					</div>
 
 					{#if isLoadingRequirements}
@@ -200,7 +201,7 @@
 							class="flex items-center gap-2 rounded-xl border border-border/70 bg-background/40 px-4 py-5 text-xs text-muted-foreground"
 						>
 							<Loader2 class="h-4 w-4 animate-spin text-primary" />
-							<span>Loading PC requirements...</span>
+							<span>{m.reqs_loading()}</span>
 						</div>
 					{:else if requirementsStore.requirementsError}
 						<div
@@ -218,7 +219,7 @@
 							{#if requirements.os}
 								<div>
 									<dt class="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-										OS
+										{m.reqs_os()}
 									</dt>
 									<dd class="mt-0.5 text-foreground">{requirements.os}</dd>
 								</div>
@@ -226,7 +227,8 @@
 							{#if requirements.processor}
 								<div>
 									<dt class="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-										Processor {cpuTierReq ? `(Est. Tier ${cpuTierReq})` : ''}
+										{m.reqs_processor()}
+										{cpuTierReq ? m.reqs_est_tier({ tier: cpuTierReq }) : ''}
 									</dt>
 									<dd class="mt-0.5 text-foreground">{requirements.processor}</dd>
 								</div>
@@ -234,7 +236,8 @@
 							{#if requirements.graphics}
 								<div>
 									<dt class="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-										Graphics {gpuTierReq ? `(Est. Tier ${gpuTierReq})` : ''}
+										{m.reqs_graphics()}
+										{gpuTierReq ? m.reqs_est_tier({ tier: gpuTierReq }) : ''}
 									</dt>
 									<dd class="mt-0.5 text-foreground">{requirements.graphics}</dd>
 								</div>
@@ -242,7 +245,7 @@
 							{#if requirements.memoryGb}
 								<div>
 									<dt class="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-										Memory
+										{m.reqs_memory()}
 									</dt>
 									<dd class="mt-0.5 text-foreground">{requirements.memoryGb} GB RAM</dd>
 								</div>
@@ -250,7 +253,7 @@
 							{#if requirements.vramGb}
 								<div>
 									<dt class="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-										Video Memory
+										{m.reqs_vram()}
 									</dt>
 									<dd class="mt-0.5 text-foreground">{requirements.vramGb} GB VRAM</dd>
 								</div>
@@ -258,9 +261,11 @@
 							{#if requirements.storageGb}
 								<div>
 									<dt class="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-										Storage
+										{m.reqs_storage()}
 									</dt>
-									<dd class="mt-0.5 text-foreground">{requirements.storageGb} GB available space</dd>
+									<dd class="mt-0.5 text-foreground">
+										{m.reqs_storage_space({ gb: requirements.storageGb })}
+									</dd>
 								</div>
 							{/if}
 						</dl>
@@ -274,7 +279,7 @@
 						<p
 							class="rounded-xl border border-border/70 bg-background/45 px-4 py-3 text-xs text-muted-foreground"
 						>
-							No published PC minimum requirements were found for this title.
+							{m.reqs_none_found()}
 						</p>
 					{/if}
 				</section>
@@ -282,8 +287,9 @@
 				<!-- Participant Compatibility Breakdown -->
 				<section class="space-y-2.5">
 					<h3 class="text-sm font-semibold text-foreground">
-						Compatibility check ({participants.length}
-						{participants.length === 1 ? 'player' : 'players'})
+						{participants.length === 1
+							? m.reqs_compat_one()
+							: m.reqs_compat_many({ count: participants.length })}
 					</h3>
 
 					<div class="space-y-2.5">
@@ -314,11 +320,13 @@
 													: 'bg-red-500/15 text-red-300'}"
 											>
 												{evaluation.allChecksPass
-													? 'Ready to play'
-													: `Below min: ${evaluation.failedLabels.join(', ')}`}
+													? m.reqs_ready()
+													: m.reqs_below_min({ labels: evaluation.failedLabels.join(', ') })}
 											</span>
 										{:else if !isLoadingRequirements}
-											<span class="text-[11px] text-muted-foreground">No checkable specs</span>
+											<span class="text-[11px] text-muted-foreground">
+												{m.reqs_no_checkable()}
+											</span>
 										{/if}
 									</div>
 
@@ -329,7 +337,7 @@
 										class="inline-flex items-center gap-1 rounded-md border border-border/80 bg-card/60 px-2 py-1 text-[11px] font-medium text-muted-foreground transition-colors hover:border-primary/50 hover:text-foreground"
 									>
 										<SlidersHorizontal class="h-3 w-3" />
-										{isEditing ? 'Hide specs' : 'Edit specs'}
+										{isEditing ? m.reqs_hide_specs() : m.reqs_edit_specs()}
 									</button>
 								</div>
 
@@ -371,7 +379,7 @@
 						class="flex flex-wrap items-center justify-between gap-3 border-t border-border/60 pt-5"
 					>
 						<p class="text-sm text-muted-foreground">
-							Hidden games don't count for you or your friends.
+							{m.reqs_hide_game_note()}
 						</p>
 						<button
 							type="button"
@@ -379,7 +387,7 @@
 							class="pill-btn is-sm is-ghost gap-1.5"
 						>
 							<EyeOff class="h-3.5 w-3.5" />
-							Hide game
+							{m.reqs_hide_game()}
 						</button>
 					</div>
 				{/if}

@@ -10,6 +10,7 @@
 	import RequirementsDialog from '$lib/components/matching/RequirementsDialog.svelte';
 	import SpecsDialog from '$lib/components/matching/SpecsDialog.svelte';
 	import { familyStore } from '$lib/stores/family.svelte';
+	import * as m from '$lib/paraglide/messages.js';
 	import { gameVisibilityStore } from '$lib/stores/game-visibility.svelte';
 	import { secondAccountsStore } from '$lib/stores/second-accounts.svelte';
 	import { libraryStore } from '$lib/stores/library.svelte';
@@ -60,7 +61,7 @@
 </script>
 
 <svelte:head>
-	<title>Prepare Matching · QuickCoop</title>
+	<title>{m.matching_page_title()}</title>
 </svelte:head>
 
 <svelte:window onkeydown={handleWindowKeydown} />
@@ -72,7 +73,7 @@
 
 	<!-- Left column: vertical recommendations carousel dots/thumbnails (desktop) -->
 	<aside
-		aria-label="Recommendations spotlight"
+		aria-label={m.matching_spotlight_aria()}
 		class="relative z-10 hidden flex-col items-center justify-center gap-3 px-2 lg:col-start-1 lg:row-span-2 lg:flex"
 	>
 		{#if carouselGames.length > 0}
@@ -85,7 +86,7 @@
 							carousel.index = index;
 						}}
 						title={rec.name}
-						aria-label={`Spotlight ${rec.name}`}
+						aria-label={m.matching_spotlight_item_aria({ name: rec.name })}
 						aria-current={active ? 'true' : undefined}
 						class="group relative flex items-center justify-center transition-all"
 					>
@@ -111,8 +112,8 @@
 			<button
 				type="button"
 				onclick={() => (recommendationsOpen = true)}
-				title="Open all recommendations"
-				aria-label="Open all recommendations"
+				title={m.matching_open_recs_aria()}
+				aria-label={m.matching_open_recs_aria()}
 				class="mt-2 rounded-full border border-quaternary/50 bg-quaternary/25 p-2 text-quaternary-foreground transition-colors hover:bg-quaternary/50"
 			>
 				<Sparkles class="h-3.5 w-3.5" />
@@ -126,7 +127,9 @@
 	>
 		<AppHeader>
 			{#snippet actions()}
-				<button type="button" onclick={() => (specsOpen = true)} class="nav-link">My specs</button>
+				<button type="button" onclick={() => (specsOpen = true)} class="nav-link">
+					{m.matching_my_specs()}
+				</button>
 			{/snippet}
 		</AppHeader>
 	</div>
@@ -141,7 +144,7 @@
 					class="flex h-full flex-col items-center justify-center gap-3 rounded-2xl border border-border/70 bg-card/55 backdrop-blur-md"
 				>
 					<Loader2 class="h-7 w-7 animate-spin text-primary" />
-					<p class="text-sm text-muted-foreground">Restoring your connected libraries...</p>
+					<p class="text-sm text-muted-foreground">{m.matching_restoring_libraries()}</p>
 				</div>
 			{:else if !sessionStore.canBeginMatching}
 				<div
@@ -151,10 +154,9 @@
 						<Gamepad2 class="h-9 w-9 text-secondary" />
 					</div>
 					<div class="max-w-md space-y-1.5">
-						<h2 class="text-xl font-bold text-foreground">No game libraries connected yet</h2>
+						<h2 class="text-xl font-bold text-foreground">{m.matching_no_libraries_title()}</h2>
 						<p class="text-sm text-muted-foreground">
-							Connect your Steam or Epic Games account, enable Xbox Game Pass, or import a game list
-							to browse shared games and match with friends.
+							{m.matching_no_libraries_desc()}
 						</p>
 					</div>
 					<a
@@ -162,7 +164,7 @@
 						class="inline-flex items-center gap-2 rounded-xl bg-primary px-5 py-2.5 text-sm font-semibold text-foreground shadow-md transition-colors hover:bg-primary/85"
 					>
 						<ArrowLeft class="h-4 w-4" />
-						Go back and connect a platform
+						{m.matching_go_back_connect()}
 					</a>
 				</div>
 			{:else}
@@ -180,7 +182,7 @@
 					{#if anyDrawerOpen}
 						<button
 							type="button"
-							aria-label="Close open panel"
+							aria-label={m.matching_close_panel_aria()}
 							onclick={closeDrawers}
 							class="absolute inset-0 z-20 rounded-2xl bg-black/45 backdrop-blur-[1px] transition-opacity"
 						></button>

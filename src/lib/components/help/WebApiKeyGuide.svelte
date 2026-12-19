@@ -1,4 +1,5 @@
 <script lang="ts">
+	import * as m from '$lib/paraglide/messages.js';
 	import GuideShot from './GuideShot.svelte';
 
 	let { level }: { level: 'h2' | 'h3' } = $props();
@@ -7,52 +8,48 @@
 </script>
 
 <p>
-	A Web API key lets QuickCoop read your games and friends list the way your own Steam account sees
-	them. It does <strong class="hl">not read your Steam family</strong>. The key
-	<strong class="hl-caution">works until you revoke it on Steam</strong>. QuickCoop
-	<strong class="hl-safe">uses it once and does not keep it</strong>.
+	{m.guide_apikey_intro_prefix()}
+	<strong class="hl">{m.guide_apikey_intro_hl1()}</strong>{m.access_apikey_desc_mid1()}
+	<strong class="hl-caution">{m.access_apikey_desc_hl2()}</strong>{m.access_apikey_desc_mid2()}
+	<strong class="hl-safe">{m.access_apikey_desc_hl3()}</strong>.
 </p>
 
 <svelte:element this={level} class="pt-2 text-[15px] font-semibold text-foreground">
-	What Steam asks for
+	{m.guide_apikey_req_title()}
 </svelte:element>
 <ul class="flex list-disc flex-col gap-2 pl-5">
-	<li>An account that has spent at least USD 5 on Steam.</li>
+	<li>{m.guide_apikey_req_spend()}</li>
 	<li>
-		<strong class="hl">Steam Guard Mobile Authenticator</strong> turned on in the Steam app on your
-		phone.
+		<strong class="hl">{m.guide_apikey_req_guard_hl()}</strong>
+		{m.guide_apikey_req_guard_suffix()}
 	</li>
 </ul>
 
 <svelte:element this={level} class="pt-2 text-[15px] font-semibold text-foreground">
-	Get the key
+	{m.guide_apikey_get_title()}
 </svelte:element>
 <ol class="flex list-decimal flex-col gap-2 pl-5">
 	<li>
-		Open
+		{m.access_session_step1_prefix()}
 		<a href={API_KEY_PAGE} target="_blank" rel="noopener noreferrer" class="text-link"
-			>Steam's Web API key page</a
-		>, signed in to your Steam account.
+			>{m.access_apikey_step1_link()}</a
+		>{m.guide_session_step1_suffix()}
 	</li>
-	<li>
-		Enter any domain name, for instance <strong class="hl">quickcoop.me</strong>, accept the terms
-		and choose <strong class="hl">Register</strong>.
-	</li>
-	<li>Approve the confirmation in the Steam app on your phone.</li>
-	<li>Copy the <strong class="hl">Key</strong> and paste it into QuickCoop.</li>
+	<li>{m.guide_apikey_step2({ domain: 'quickcoop.me', register: 'Register' })}</li>
+	<li>{m.guide_apikey_step3()}</li>
+	<li>{m.guide_apikey_step4({ key: 'Key' })}</li>
 </ol>
 
 <GuideShot
 	src="/help/steam/web-api-key.webp"
-	alt="Steam's Web API key page with a registered key, its domain name and the Revoke My Steam Web API Key button."
+	alt={m.guide_apikey_shot_alt()}
 	width={958}
 	height={290}
 />
 
 <svelte:element this={level} class="pt-2 text-[15px] font-semibold text-foreground">
-	Revoke the key
+	{m.guide_apikey_revoke_title()}
 </svelte:element>
 <p>
-	On the same page, choose <strong class="hl">Revoke my Steam Web API Key</strong>. The games
-	QuickCoop already read stay until you read again or remove them.
+	{m.guide_apikey_revoke_body({ revoke: 'Revoke my Steam Web API Key' })}
 </p>

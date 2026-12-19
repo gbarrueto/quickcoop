@@ -7,6 +7,7 @@
 	import { queryKeys } from '$lib/query-client';
 	import { sessionStore } from '$lib/stores/session.svelte';
 	import { STORES } from '$lib/platforms';
+	import * as m from '$lib/paraglide/messages.js';
 	import BackgroundEffects from '$lib/components/landing/BackgroundEffects.svelte';
 	import AppHeader from '$lib/components/AppHeader.svelte';
 	import SiteFooter from '$lib/components/landing/SiteFooter.svelte';
@@ -64,7 +65,7 @@
 {/snippet}
 
 <svelte:head>
-	<title>QCoop - Find Games to Play with Friends</title>
+	<title>{m.app_title()}</title>
 </svelte:head>
 
 <div class="min-h-screen overflow-hidden bg-background">
@@ -81,21 +82,21 @@
 					<article class="relative z-10 grid h-full justify-items-center">
 						<section class="grid justify-items-center text-center">
 							<h1 id="hero-title" class="text-4xl leading-tight font-bold md:text-6xl">
-								Take your friends and
-								<span class="block text-quaternary">Match Games</span>
+								{m.landing_hero_lead()}
+								<span class="block text-quaternary">{m.landing_hero_accent()}</span>
 							</h1>
 							<p class="mb-8 max-w-lg text-lg text-foreground/80">
-								Connect your accounts or import a list of games and match games with your friends.
+								{m.landing_hero_sub()}
 							</p>
 						</section>
 
-						<section class="w-full content-end" aria-label="Quick start">
+						<section class="w-full content-end" aria-label={m.landing_quick_start()}>
 							<div class="grid h-full grid-rows-2">
 								<div class="flex flex-wrap items-center justify-center gap-4 p-4 text-tertiary sm:gap-6">
 									<button
 										type="button"
 										onclick={() => (steamModalOpen = true)}
-										aria-label={sessionStore.steamId ? 'Steam connected' : 'Connect Steam'}
+										aria-label={sessionStore.steamId ? m.landing_steam_connected() : m.landing_connect_steam()}
 										class={storeButtonClass(Boolean(sessionStore.steamId))}
 									>
 										{@render storeButtonContent(
@@ -108,7 +109,7 @@
 									<button
 										type="button"
 										onclick={() => (epicModalOpen = true)}
-										aria-label={sessionStore.epicAccountId ? 'Epic connected' : 'Connect Epic Games'}
+										aria-label={sessionStore.epicAccountId ? m.landing_epic_connected() : m.landing_connect_epic()}
 										class={storeButtonClass(Boolean(sessionStore.epicAccountId))}
 									>
 										{@render storeButtonContent(
@@ -122,7 +123,7 @@
 										type="button"
 										role="switch"
 										aria-checked={sessionStore.hasGamePass}
-										aria-label="Toggle Xbox Game Pass"
+										aria-label={m.landing_toggle_gamepass()}
 										onclick={() => sessionStore.toggleGamePass()}
 										class={storeButtonClass(Boolean(sessionStore.hasGamePass))}
 									>
@@ -141,8 +142,8 @@
 										<Upload class="h-8 w-8" />
 										<span>
 											{sessionStore.importedGames.length > 0
-												? `Edit (${sessionStore.importedGames.length})`
-												: 'Import'}
+												? m.common_edit_count({ count: sessionStore.importedGames.length })
+												: m.landing_import()}
 										</span>
 									</button>
 								</div>
@@ -150,13 +151,13 @@
 								<div class="flex flex-col items-center gap-3">
 									{#if sessionStore.hasGamePass && !sessionStore.steamId && !sessionStore.epicAccountId}
 										<p class="text-center text-xs text-muted-foreground">
-											Game Pass alone can't find matches.
-											<strong class="hl">Connect Steam or Epic too</strong> to compare libraries with
-											your friends.
+											{m.landing_gamepass_only_prefix()}
+											<strong class="hl">{m.landing_gamepass_only_hl()}</strong>
+											{m.landing_gamepass_only_suffix()}
 										</p>
 									{:else if !sessionStore.canBeginMatching}
 										<p class="text-center text-xs text-muted-foreground">
-											Import games or connect at least one account to begin.
+											{m.landing_connect_prompt()}
 										</p>
 									{/if}
 
@@ -166,7 +167,7 @@
 										onclick={beginMatching}
 										class="w-full max-w-md cursor-pointer rounded-3xl border border-transparent bg-quaternary/80 px-8 py-4 text-lg font-medium text-white/80 shadow-sm shadow-background transition-all duration-300 ease-in-out outline-none hover:scale-110 hover:border-border hover:bg-quaternary hover:text-white focus-visible:ring-2 focus-visible:ring-ring/60 active:inset-shadow-sm active:inset-shadow-background disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:scale-100 disabled:hover:bg-quaternary/80 sm:w-[50%]"
 									>
-										BEGIN MATCHING
+										{m.landing_begin_cta()}
 									</button>
 								</div>
 							</div>

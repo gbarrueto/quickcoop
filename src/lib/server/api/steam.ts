@@ -129,12 +129,17 @@ export async function upsertSteamExternalAccount(
 	deps: ServerDeps,
 	userId: string,
 	steamId: string
-): Promise<{ ok: true } | { ok: false; error: string }> {
+): Promise<
+	| { ok: true }
+	| { ok: false; error: string; code: string; params?: Record<string, string | number> }
+> {
 	try {
 		await saveExternalAccount(deps, userId, 'steam', steamId);
 		return { ok: true };
 	} catch (err) {
-		if (err instanceof DuplicateAccountLinkError) return { ok: false, error: err.message };
+		if (err instanceof DuplicateAccountLinkError) {
+			return { ok: false, error: err.message, code: err.code, params: err.params };
+		}
 		throw err;
 	}
 }
@@ -155,7 +160,8 @@ steam.get('/callback', async (c) => {
 			return c.html(
 				popupCallbackHtml(origin, {
 					type: 'steam-auth-error',
-					error: 'Steam OpenID verification failed'
+					error: 'Steam OpenID verification failed',
+					code: 'steam_openid_failed'
 				})
 			);
 		}
@@ -167,7 +173,9 @@ steam.get('/callback', async (c) => {
 				return c.html(
 					popupCallbackHtml(origin, {
 						type: 'steam-auth-error',
-						error: result.error
+						error: result.error,
+						code: result.code,
+						params: result.params
 					})
 				);
 			}
@@ -187,7 +195,8 @@ steam.get('/callback', async (c) => {
 		return c.html(
 			popupCallbackHtml(origin, {
 				type: 'steam-auth-error',
-				error: 'Could not sign in with Steam.'
+				error: 'Could not sign in with Steam.',
+				code: 'steam_sign_in_failed'
 			})
 		);
 	}
@@ -196,7 +205,8 @@ steam.get('/callback', async (c) => {
 steam.post('/link', async (c) => {
 	const deps = c.var.deps;
 	const userId = c.get('userId');
-	if (!userId) return c.json({ error: 'Sign in to QuickCoop first.' }, 401);
+	if (!userId)
+		return c.json({ error: 'Sign in to QuickCoop first.', code: 'sign_in_required' }, 401);
 
 	const body = (await c.req.json().catch(() => null)) as { steamId?: unknown } | null;
 	const steamId = typeof body?.steamId === 'string' ? body.steamId.trim() : '';
@@ -208,7 +218,10 @@ steam.post('/link', async (c) => {
 		maxAgeSeconds: STEAM_PROOF_LINK_MAX_AGE_SECONDS
 	});
 	if (!proofSteamId || proofSteamId !== steamId) {
-		return c.json({ error: 'Sign in with Steam again to link this account.' }, 403);
+		return c.json(
+			{ error: 'Sign in with Steam again to link this account.', code: 'steam_link_again' },
+			403
+		);
 	}
 
 	await deps.ready();
@@ -226,14 +239,17 @@ steam.post('/link', async (c) => {
 			return c.json({ linked: true, steamId });
 		}
 		return c.json(
-			{ error: 'A Steam account is already linked. Disconnect it first before linking another.' },
+			{
+				error: 'A Steam account is already linked. Disconnect it first before linking another.',
+				code: 'steam_already_linked'
+			},
 			409
 		);
 	}
 
 	const result = await upsertSteamExternalAccount(deps, userId, steamId);
 	if (!result.ok) {
-		return c.json({ error: result.error }, 409);
+		return c.json({ error: result.error, code: result.code, params: result.params }, 409);
 	}
 
 	deleteCookie(c, STEAM_PROOF_COOKIE, { path: '/' });
@@ -263,7 +279,10 @@ steam.get('/library', async (c) => {
 	if (!(await canSeeSteamLibrary(c, steamId))) {
 		const signedIn = (await viewerSteamIds(c)).length > 0;
 		return c.json(
-			{ error: signedIn ? NOT_YOUR_FRIEND : CONNECT_STEAM_FIRST },
+			{
+				error: signedIn ? NOT_YOUR_FRIEND : CONNECT_STEAM_FIRST,
+				code: signedIn ? 'steam_not_friend' : 'steam_connect_first'
+			},
 			signedIn ? 403 : 401
 		);
 	}
@@ -323,14 +342,15 @@ steam.get('/library', async (c) => {
 					batchSize: Math.min(uncachedCount, STEAM_LIBRARY_MAX_NEW)
 				},
 				buildPayload,
-				'Failed to load Steam library'
+				'Failed to load Steam library',
+				'steam_library_failed'
 			);
 		}
 
 		return c.json(await buildPayload());
 	} catch (err) {
 		console.error('[api/steam/library] failed:', err);
-		return c.json({ error: 'Failed to load Steam library' }, 502);
+		return c.json({ error: 'Failed to load Steam library', code: 'steam_library_failed' }, 502);
 	}
 });
 
@@ -342,7 +362,10 @@ steam.get('/friends', async (c) => {
 	const viewer = await viewerSteamIds(c);
 	if (!viewer.includes(steamId)) {
 		return c.json(
-			{ error: viewer.length > 0 ? NOT_YOUR_FRIEND : CONNECT_STEAM_FIRST },
+			{
+				error: viewer.length > 0 ? NOT_YOUR_FRIEND : CONNECT_STEAM_FIRST,
+				code: viewer.length > 0 ? 'steam_not_friend' : 'steam_connect_first'
+			},
 			viewer.length > 0 ? 403 : 401
 		);
 	}
@@ -352,7 +375,7 @@ steam.get('/friends', async (c) => {
 		return c.json({ ...result, friends: await withQcoopFriends(deps, result.friends) });
 	} catch (err) {
 		console.error('[api/steam/friends] failed:', err);
-		return c.json({ error: 'Failed to load Steam friends' }, 502);
+		return c.json({ error: 'Failed to load Steam friends', code: 'steam_friends_failed' }, 502);
 	}
 });
 
@@ -368,12 +391,15 @@ steam.get('/requirements', async (c) => {
 	try {
 		const requirements = await getSteamGameRequirements(deps, appId, searchName);
 		if (!requirements) {
-			return c.json({ error: 'No minimum PC requirements found for this game' }, 404);
+			return c.json(
+				{ error: 'No minimum PC requirements found for this game', code: 'steam_reqs_not_found' },
+				404
+			);
 		}
 		return c.json({ appId, requirements });
 	} catch (err) {
 		console.error('[api/steam/requirements] failed:', err);
-		return c.json({ error: 'Failed to fetch game requirements' }, 502);
+		return c.json({ error: 'Failed to fetch game requirements', code: 'steam_reqs_failed' }, 502);
 	}
 });
 
@@ -407,6 +433,6 @@ steam.get('/search', async (c) => {
 		return c.json({ results });
 	} catch (err) {
 		console.error('[api/steam/search] failed:', err);
-		return c.json({ error: 'Steam search failed', results: [] }, 502);
+		return c.json({ error: 'Steam search failed', code: 'steam_search_failed', results: [] }, 502);
 	}
 });

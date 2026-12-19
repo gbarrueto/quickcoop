@@ -1,4 +1,5 @@
 <script lang="ts">
+	import * as m from '$lib/paraglide/messages.js';
 	import GuideLink from './GuideLink.svelte';
 	import GuideShot from './GuideShot.svelte';
 
@@ -6,54 +7,63 @@
 </script>
 
 <p>
-	QuickCoop sees the Steam games and friends that your Steam profile shows to everyone. While your
-	game details are <strong class="hl">Private</strong> or <strong class="hl">Friends only</strong>,
-	QuickCoop finds no Steam games for you.
+	{m.guide_privacy_intro_prefix()}
+	<strong class="hl">{m.guide_privacy_private_hl()}</strong>
+	{m.guide_privacy_or()}
+	<strong class="hl">{m.guide_privacy_friends_only_hl()}</strong>{m.guide_privacy_intro_suffix()}
 </p>
 
 <ol class="flex list-decimal flex-col gap-2 pl-5">
 	<li>
-		Open
+		{m.access_session_step1_prefix()}
 		<a
 			href="https://steamcommunity.com/my/edit/settings"
 			target="_blank"
 			rel="noopener noreferrer"
-			class="text-link">your Steam privacy settings</a
-		>, signed in to Steam. In the Steam app they are under your account name,
-		<strong class="hl">Profile, Edit Profile, Privacy Settings</strong>.
+			class="text-link">{m.guide_privacy_step1_link()}</a
+		>{m.guide_privacy_step1_mid()}
+		<strong class="hl">{m.guide_privacy_step1_path()}</strong>.
 	</li>
 	<li>
-		Set <strong class="hl">My profile</strong> to <strong class="hl">Public</strong>. Steam shows
-		game details only as widely as the profile.
+		{m.guide_privacy_set_to({
+			item: m.guide_privacy_my_profile(),
+			value: m.notice_steam_private_hl2()
+		})}{m.guide_privacy_step2_suffix()}
 	</li>
-	<li>Set <strong class="hl">Game details</strong> to <strong class="hl">Public</strong>.</li>
 	<li>
-		Set <strong class="hl">Friends list</strong> to <strong class="hl">Public</strong> to see your
-		Steam friends on QuickCoop.
+		{m.guide_privacy_set_to({
+			item: m.notice_steam_private_hl1(),
+			value: m.notice_steam_private_hl2()
+		})}{m.guide_privacy_step3_suffix()}
 	</li>
-	<li>Come back to QuickCoop and refresh. Steam can take a few minutes to apply the change.</li>
+	<li>
+		{m.guide_privacy_set_to({
+			item: m.guide_privacy_friends_list(),
+			value: m.notice_steam_private_hl2()
+		})}
+		{m.guide_privacy_step4_suffix()}
+	</li>
+	<li>{m.guide_privacy_step5()}</li>
 </ol>
 
 <GuideShot
 	src="/help/steam/privacy-settings.webp"
-	alt="Steam privacy settings with the My profile, Game details and Friends List menus marked."
+	alt={m.guide_privacy_shot_alt()}
 	width={978}
 	height={605}
 />
 
 <svelte:element this={level} class="pt-2 text-[15px] font-semibold text-foreground">
-	Keep your profile private
+	{m.guide_privacy_keep_title()}
 </svelte:element>
 <p>
-	Give QuickCoop your own access to Steam instead, with
-	<GuideLink topic="qcoop-connector">QCoop Connector</GuideLink>. Steam then shows QuickCoop your
-	games and friends even while they are private.
+	{m.guide_privacy_keep_prefix()}
+	<GuideLink topic="qcoop-connector">QCoop Connector</GuideLink>{m.guide_privacy_keep_suffix()}
 </p>
 
 <svelte:element this={level} class="pt-2 text-[15px] font-semibold text-foreground">
-	A friend's library is private
+	{m.guide_privacy_friend_title()}
 </svelte:element>
 <p>
-	Your friend changes the same settings in their own Steam account. Send them the link to this
-	guide.
+	{m.guide_privacy_friend_body()}
 </p>

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import * as m from '$lib/paraglide/messages.js';
 	import { isAccountStore, STORES, type AccountStore } from '$lib/platforms';
 	import type { IdentityRef } from '$lib/types';
 
@@ -21,7 +22,7 @@
 </script>
 
 {#each stores as store (store.alt)}
-	{@const label = store.count > 1 ? `${store.alt}, ${store.count} accounts` : store.alt}
+	{@const label = store.count > 1 ? m.friends_store_accounts_count({ store: store.alt, count: store.count }) : store.alt}
 	<span class="relative flex shrink-0" title={label}>
 		<img src={store.src} alt={label} class="h-3.25 w-3.25 opacity-75 invert" />
 		{#if store.count > 1}

@@ -6,6 +6,7 @@
 	import { isAccountStore, STORES } from '$lib/platforms';
 	import { identityKey, isLocalIdentity, isSimilarName, profileOwner } from '$lib/domain/matching';
 	import { getProfileDisplayName } from '$lib/domain/friends';
+	import * as m from '$lib/paraglide/messages.js';
 	import { friendsStore } from '$lib/stores/friends.svelte';
 	import type { FriendProfile, IdentityRef } from '$lib/types';
 
@@ -115,7 +116,7 @@
 				onclick={() => profile && unlink(profile, identity)}
 				class="h-8 cursor-pointer rounded-full px-3 text-[13px] whitespace-nowrap text-foreground/80 transition-colors hover:bg-foreground/10 hover:text-foreground active:bg-foreground/15"
 			>
-				Unlink
+				{m.friends_unlink()}
 			</button>
 		{/if}
 	</li>
@@ -124,12 +125,12 @@
 <Modal bind:open onClose={close} maxWidthClass="max-w-md">
 	{#if profile}
 		<div class="flex max-h-[85vh] flex-col gap-5 p-5 sm:p-6">
-			<h2 class="pr-8 text-lg font-semibold">Accounts for {name}</h2>
+			<h2 class="pr-8 text-lg font-semibold">{m.friends_accounts_for({ name })}</h2>
 
 			{#if owner}
 				<section aria-labelledby="link-fixed" class="flex flex-col gap-1">
 					<h3 id="link-fixed" class="px-1 text-[13px] text-muted-foreground">
-						Connected to QuickCoop
+						{m.friends_connected_to_qcoop()}
 					</h3>
 					<ul>
 						{#each fixedAccounts as identity (identityKey(identity))}
@@ -142,7 +143,7 @@
 			{#if localAccounts.length > 0}
 				<section aria-labelledby="link-local" class="flex flex-col gap-1">
 					<h3 id="link-local" class="px-1 text-[13px] text-muted-foreground">
-						{owner ? 'Linked by you' : 'Accounts'}
+						{owner ? m.friends_linked_by_you() : m.friends_accounts_heading()}
 					</h3>
 					<ul>
 						{#each localAccounts as identity (identityKey(identity))}
@@ -154,9 +155,9 @@
 
 			<section aria-labelledby="link-add" class="flex min-h-0 flex-col gap-3">
 				<h3 id="link-add" class="px-1 text-[13px] text-muted-foreground">
-					Link more accounts of {name}
+					{m.friends_link_more({ name })}
 				</h3>
-				<SearchField bind:value={query} bind:input={searchInput} label="Search friends" />
+				<SearchField bind:value={query} bind:input={searchInput} label={m.friends_search_label()} />
 
 				<ul class="-mx-2 flex min-h-0 flex-col gap-0.5 overflow-y-auto px-2">
 					{#each candidates as candidate (candidate.profileId)}
@@ -184,7 +185,7 @@
 						</li>
 					{:else}
 						<li class="py-8 text-center text-[13px] text-muted-foreground">
-							{query ? 'No friends match that name.' : 'No other friends to link.'}
+							{query ? m.friends_empty_search() : m.friends_no_other_to_link()}
 						</li>
 					{/each}
 				</ul>
@@ -196,7 +197,7 @@
 				disabled={picked.length === 0}
 				class="h-11 shrink-0 cursor-pointer rounded-full bg-secondary px-5 text-[15px] font-semibold text-background transition-[filter] hover:brightness-110 active:brightness-95 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:brightness-100"
 			>
-				{picked.length > 1 ? `Link ${picked.length} accounts` : 'Link account'}
+				{picked.length > 1 ? m.friends_link_many({ count: picked.length }) : m.friends_link_one()}
 			</button>
 		</div>
 	{/if}

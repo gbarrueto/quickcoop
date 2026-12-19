@@ -1,4 +1,5 @@
 import { apiClient, ApiError } from '$lib/api-client';
+import { translateApiError } from '$lib/api-errors';
 import { savedFriendGames, savedFriendIds, steamReader } from '$lib/steam-read-cache';
 import {
 	buildFriendNotices,
@@ -21,6 +22,7 @@ import {
 	type SecondLibraries
 } from '$lib/domain/matching';
 import type { AccountStore } from '$lib/platforms';
+import * as m from '$lib/paraglide/messages.js';
 import { queryClient, queryKeys } from '$lib/query-client';
 import { sessionStore } from '$lib/stores/session.svelte';
 import type { FriendLibrarySnapshot, FriendProfile, IdentityRef } from '$lib/types';
@@ -59,7 +61,7 @@ function libraryRequest(identity: IdentityRef): LibraryRequest | null {
 					throw err;
 				}
 			},
-			fallbackError: 'Could not load Steam library.'
+			fallbackError: m.store_err_steam_library()
 		};
 	}
 	if (identity.platform === 'epic' && identity.qcoopUserId) {
@@ -67,8 +69,8 @@ function libraryRequest(identity: IdentityRef): LibraryRequest | null {
 		return {
 			queryKey: queryKeys.epicFriendLibrary(userId),
 			fetch: () => apiClient.epicFriendLibrary(userId),
-			fallbackError: 'Could not load Epic friend library.',
-			unauthorizedError: 'Sync your Epic Games account first to compare Epic friend libraries.'
+			fallbackError: m.store_err_epic_friend_library(),
+			unauthorizedError: m.store_err_epic_sync_first()
 		};
 	}
 	return null;
@@ -338,13 +340,19 @@ class FriendsStore {
 	linkAccounts(targetProfileId: string, sourceProfileIds: string[]): boolean {
 		const result = linkFriendProfiles(this.friends, targetProfileId, sourceProfileIds);
 		if (!result.ok) {
-			if (result.reason) this.mergeNotice = { text: result.reason, done: false };
+			if (result.reason) {
+				this.mergeNotice = { text: translateApiError(result.code, result.reason), done: false };
+			}
 			return false;
 		}
 		this.friends = result.friends;
 		this.persistMergedGroups();
+		const mergedName = getProfileDisplayName(result.merged);
 		this.mergeNotice = {
-			text: `Linked ${result.linked} ${result.linked === 1 ? 'account' : 'accounts'} to ${getProfileDisplayName(result.merged)}.`,
+			text:
+				result.linked === 1
+					? m.store_linked_one({ name: mergedName })
+					: m.store_linked_many({ count: result.linked, name: mergedName }),
 			done: true
 		};
 		if (result.merged.selected) void this.ensureFriendLibrariesLoaded(result.merged);
@@ -358,7 +366,10 @@ class FriendsStore {
 		this.friends = result.friends;
 		this.persistMergedGroups();
 		this.mergeNotice = {
-			text: `Unlinked ${result.account.displayName} from ${getProfileDisplayName(result.kept)}.`,
+			text: m.store_unlinked({
+				account: result.account.displayName,
+				name: getProfileDisplayName(result.kept)
+			}),
 			done: true
 		};
 	}

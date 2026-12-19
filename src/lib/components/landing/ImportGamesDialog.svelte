@@ -3,6 +3,7 @@
 	import { Gamepad2, Loader2, Plus, Search, Trash2, Upload, X } from '@lucide/svelte';
 	import Modal from '$lib/components/Modal.svelte';
 	import { apiClient } from '$lib/api-client';
+	import * as m from '$lib/paraglide/messages.js';
 	import { sessionStore } from '$lib/stores/session.svelte';
 	import type { ImportedGame } from '$lib/types';
 
@@ -52,7 +53,7 @@
 			} catch (err) {
 				if (reqId !== searchSeq) return;
 				results = [];
-				searchError = err instanceof Error ? err.message : 'Search failed.';
+				searchError = err instanceof Error ? err.message : m.import_search_failed();
 			} finally {
 				if (reqId === searchSeq) searching = false;
 			}
@@ -100,9 +101,9 @@
 		>
 			<Upload class="h-6 w-6" />
 		</div>
-		<h2 class="text-lg font-semibold">Import Games</h2>
+		<h2 class="text-lg font-semibold">{m.import_title()}</h2>
 		<p class="mt-1 text-xs text-muted-foreground">
-			Search the Steam catalog or add any custom game title to include in matching.
+			{m.import_subtitle()}
 		</p>
 	</div>
 
@@ -114,7 +115,7 @@
 			<input
 				type="text"
 				bind:value={query}
-				placeholder="Search games (e.g. Terraria, Deep Rock Galactic, Peak)..."
+				placeholder={m.import_search_placeholder()}
 				onkeydown={(e) => {
 					if (e.key === 'Enter' && query.trim() && results.length === 0 && !searching) {
 						e.preventDefault();
@@ -131,7 +132,7 @@
 				<button
 					type="button"
 					onclick={() => (query = '')}
-					aria-label="Clear search"
+					aria-label={m.common_clear_search()}
 					class="absolute top-1/2 right-2.5 -translate-y-1/2 cursor-pointer rounded p-0.5 text-muted-foreground hover:text-foreground"
 				>
 					<X class="h-4 w-4" />
@@ -183,7 +184,7 @@
 											? 'bg-emerald-500/20 text-emerald-300'
 											: 'bg-primary/20 text-primary'}"
 									>
-										{alreadyAdded ? 'Added' : '+ Add'}
+										{alreadyAdded ? m.import_added() : m.import_add()}
 									</span>
 								</button>
 							</li>
@@ -191,7 +192,7 @@
 					</ul>
 				{:else if !searching}
 					<p class="text-xs text-muted-foreground">
-						No Steam matches found for "{query.trim()}".
+						{m.import_no_matches({ query: query.trim() })}
 					</p>
 				{/if}
 
@@ -202,7 +203,7 @@
 						class="flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-dashed border-border px-3 py-2 text-xs font-medium text-muted-foreground transition-colors hover:border-primary hover:text-foreground"
 					>
 						<Plus class="h-3.5 w-3.5" />
-						Add "{query.trim()}" as a custom game
+						{m.import_add_custom({ query: query.trim() })}
 					</button>
 				{/if}
 			</div>
@@ -211,7 +212,7 @@
 		<div class="space-y-2">
 			<div class="flex items-center justify-between">
 				<h3 class="text-xs font-semibold tracking-wider text-muted-foreground uppercase">
-					Selected Games ({selected.length})
+					{m.import_selected_heading({ count: selected.length })}
 				</h3>
 				{#if selected.length > 0}
 					<button
@@ -220,7 +221,7 @@
 						class="inline-flex cursor-pointer items-center gap-1 text-xs text-muted-foreground transition-colors hover:text-red-400"
 					>
 						<Trash2 class="h-3.5 w-3.5" />
-						Clear all
+						{m.import_clear_all()}
 					</button>
 				{/if}
 			</div>
@@ -229,7 +230,7 @@
 				<div
 					class="rounded-xl border border-dashed border-border bg-background/30 py-6 text-center text-xs text-muted-foreground"
 				>
-					No imported games yet. Search above to add titles.
+					{m.import_empty()}
 				</div>
 			{:else}
 				<div class="grid max-h-56 grid-cols-1 gap-2 overflow-y-auto pr-1 sm:grid-cols-2">
@@ -262,14 +263,14 @@
 											{/each}
 										</div>
 									{:else if !game.appId}
-										<span class="text-[10px] text-muted-foreground">Custom title</span>
+										<span class="text-[10px] text-muted-foreground">{m.import_custom_title()}</span>
 									{/if}
 								</div>
 							</div>
 							<button
 								type="button"
 								onclick={() => removeGame(index)}
-								aria-label={`Remove ${game.title}`}
+								aria-label={m.import_remove_aria({ title: game.title })}
 								class="shrink-0 cursor-pointer rounded-full p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-red-400"
 							>
 								<X class="h-3.5 w-3.5" />
@@ -286,14 +287,14 @@
 				onclick={() => (open = false)}
 				class="cursor-pointer rounded-lg border border-border px-4 py-2 text-sm font-medium transition-colors hover:bg-muted"
 			>
-				Cancel
+				{m.common_cancel()}
 			</button>
 			<button
 				type="button"
 				onclick={saveAndClose}
 				class="cursor-pointer rounded-lg bg-primary px-5 py-2 text-sm font-semibold text-primary-foreground transition-opacity hover:opacity-90"
 			>
-				Save ({selected.length})
+				{m.common_save_count({ count: selected.length })}
 			</button>
 		</div>
 	</div>

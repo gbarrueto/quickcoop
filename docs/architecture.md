@@ -8,15 +8,15 @@ Referencia de cómo está hecho QuickCoop: qué datos obtiene, dónde viven, qui
 
 ## 1. Stack y despliegue
 
-| Pieza         | Elección                                                                                          |
-| ------------- | ------------------------------------------------------------------------------------------------- |
-| Interfaz      | SvelteKit con Svelte 5 (runes), Tailwind CSS v4, íconos `@lucide/svelte`                          |
-| Datos cliente | TanStack Query (`src/lib/query-client.ts`): `staleTime` 5 min, `gcTime` 30 min, sin persistencia  |
-| API           | Una app Hono (`createApi(deps)`) montada en `src/routes/api/[...paths]/+server.ts`                |
-| Base de datos | Turso (libSQL) con Drizzle ORM; en local `file:local.db`                                          |
-| Autenticación | Better Auth con email y contraseña (`src/lib/server/auth.ts`)                                     |
-| Despliegue    | Vercel con Node 24.x en `iad1`; solo despliegan `main` y `development` (`vercel.json`)            |
-| CI            | GitHub Actions en PR y push a `development` y `main`: formato, lint, `svelte-check`, tests, build |
+| Pieza         | Elección                                                                                                                 |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| Interfaz      | SvelteKit con Svelte 5 (runes), Tailwind CSS v4, íconos `@lucide/svelte`, i18n con Paraglide JS (`es`, `en`, `pt`, `ja`) |
+| Datos cliente | TanStack Query (`src/lib/query-client.ts`): `staleTime` 5 min, `gcTime` 30 min, sin persistencia                         |
+| API           | Una app Hono (`createApi(deps)`) montada en `src/routes/api/[...paths]/+server.ts`                                       |
+| Base de datos | Turso (libSQL) con Drizzle ORM; en local `file:local.db`                                                                 |
+| Autenticación | Better Auth con email y contraseña (`src/lib/server/auth.ts`)                                                            |
+| Despliegue    | Vercel con Node 24.x en `iad1`; solo despliegan `main` y `development` (`vercel.json`)                                   |
+| CI            | GitHub Actions en PR y push a `development` y `main`: formato, lint, `svelte-check`, tests, build                        |
 
 Flujo de ramas: cada cambio sale de `development` en su propia rama, entra por PR a `development`, y `development` pasa a `main` con una PR de release. Cada despliegue migra su propia base antes de construir (sección 10).
 
@@ -59,26 +59,27 @@ flowchart LR
 ```
 
 - **Un solo router.** Todas las rutas viven en `src/lib/server/api/`, un router Hono por área (`me`, `secondary-accounts`, `steam/family`, `steam`, `epic`, catálogo, `admin`) montados en `index.ts`. No se agregan endpoints `+server.ts` paralelos.
-- **Sesión.** El middleware de `index.ts` resuelve la sesión de Better Auth solo si la petición trae la cookie de sesión y la ruta no es pública (`/api/auth`, `/api/trending`, `/api/gamepass`, `/api/steam/search`, `/api/steam/requirements`, `/api/catalog/`). Deja `c.get('userId')` y `c.get('user')`. No hay `hooks.server.ts`: las páginas leen la sesión con `GET /api/me`.
+- **Sesión y hooks.** El middleware de `index.ts` resuelve la sesión de Better Auth solo si la petición trae la cookie de sesión y la ruta no es pública (`/api/auth`, `/api/trending`, `/api/gamepass`, `/api/steam/search`, `/api/steam/requirements`, `/api/catalog/`). Deja `c.get('userId')` y `c.get('user')`. Las páginas leen la sesión con `GET /api/me`. `src/hooks.server.ts` solo corre `paraglideMiddleware` en páginas (no toca `/api/*`) para resolver el idioma de la petición e inyectar `<html lang="...">`; en prerender usa `es`.
 - **Dependencias explícitas.** `ServerDeps` (`src/lib/server/deps.ts`) agrupa el cliente libSQL, Drizzle, `fetch`, `ready()` (aplica migraciones pendientes en local y en tests) y las cachés en memoria. Toda función del servidor que toca base, caché o red recibe `deps` como primer parámetro; ningún módulo tiene su propio cliente ni llama a `globalThis.fetch`. Las rutas lo leen con `c.var.deps`. Los tests arman su propia app con `createServerDeps({ client: ':memory:', fetch: fakeFetch, migrate: true })`.
 
 ---
 
 ## 3. Mapa del código
 
-| Carpeta                     | Contenido                                                                                                                                                                         |
-| --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `src/routes/`               | Páginas: `/` (conectar tiendas), `/lobby` (armar el grupo), `/matching` (juegos en común), `/account` (solo con sesión), `/privacy`, `/help/steam` y `/help/steam/<tema>` (guías) |
-| `src/lib/domain/`           | Lógica pura sin red ni Svelte: matching, amigos, familia de Steam, specs, recomendaciones, portadas, estado local                                                                 |
-| `src/lib/stores/`           | Estado de la app con runes, uno por tema: sesión, biblioteca, amigos, familia, cuentas adicionales, requisitos y el coordinador `matching`                                        |
-| `src/lib/platforms.ts`      | Registro de tiendas (`STORES`, `STORE_IDS`): nombre, ícono, color y tipo de cada tienda. Las vistas y la curación lo recorren en vez de repetir `'steam' \| 'epic'`               |
-| `src/lib/api-client.ts`     | Cliente tipado de la API                                                                                                                                                          |
-| `src/lib/server/api/`       | Routers Hono y ayudas compartidas (`shared.ts`), reglas de acceso a Steam (`steam-access.ts`)                                                                                     |
-| `src/lib/server/providers/` | Llamadas a Steam, Epic (auth, cuenta, contenido de tienda, listados), Game Pass, familia de Steam y enriquecimiento                                                               |
-| `src/lib/server/db/`        | Esquema, migraciones, catálogo, caché, cuentas externas y adicionales, familia de Steam                                                                                           |
-| `addon/`                    | Extensión de Chrome QCoop Connector                                                                                                                                               |
-| `drizzle/`                  | Migraciones SQL versionadas                                                                                                                                                       |
-| `tests/`                    | Vitest: dominio y API contra libSQL en memoria (ver [testing-strategy.md](testing-strategy.md))                                                                                   |
+| Carpeta                        | Contenido                                                                                                                                                                                               |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/routes/`                  | Páginas: `/` (conectar tiendas), `/lobby` (armar el grupo), `/matching` (juegos en común), `/account` (solo con sesión), `/privacy`, `/help/steam` y `/help/steam/<tema>` (guías)                       |
+| `src/lib/domain/`              | Lógica pura sin red ni Svelte: matching, amigos, familia de Steam, specs, recomendaciones, portadas, estado local                                                                                       |
+| `src/lib/stores/`              | Estado de la app con runes, uno por tema: sesión, biblioteca, amigos, familia, cuentas adicionales, requisitos y el coordinador `matching`                                                              |
+| `src/lib/platforms.ts`         | Registro de tiendas (`STORES`, `STORE_IDS`): nombre, ícono, color y tipo de cada tienda. Las vistas y la curación lo recorren en vez de repetir `'steam' \| 'epic'`                                     |
+| `src/lib/api-client.ts`        | Cliente tipado de la API                                                                                                                                                                                |
+| `src/lib/server/api/`          | Routers Hono y ayudas compartidas (`shared.ts`), reglas de acceso a Steam (`steam-access.ts`)                                                                                                           |
+| `src/lib/server/providers/`    | Llamadas a Steam, Epic (auth, cuenta, contenido de tienda, listados), Game Pass, familia de Steam y enriquecimiento                                                                                     |
+| `src/lib/server/db/`           | Esquema, migraciones, catálogo, caché, cuentas externas y adicionales, familia de Steam                                                                                                                 |
+| `messages/`, `project.inlang/` | Catálogos de traducciones (`es.json`, `en.json`, `pt.json`, `ja.json`) y configuración de Paraglide JS; el código compilado en `src/lib/paraglide/` se genera en build y `pnpm check` (ignorado en git) |
+| `addon/`                       | Extensión de Chrome QCoop Connector                                                                                                                                                                     |
+| `drizzle/`                     | Migraciones SQL versionadas                                                                                                                                                                             |
+| `tests/`                       | Vitest: dominio y API contra libSQL en memoria (ver [testing-strategy.md](testing-strategy.md))                                                                                                         |
 
 ---
 
@@ -157,6 +158,7 @@ Garantías del catálogo (`db/catalog.ts`): los juegos base se guardan antes que
 | `qcoop_steam_proof`   | `steamId.expiresAt.firma` (HMAC)            | 30 días     | Prueba de que ese navegador inició sesión con esa cuenta de Steam |
 | `qcoop_steam_state`   | Estado del inicio de sesión OpenID          | 10 min      | Solo el navegador que empezó el inicio de sesión puede terminarlo |
 | `qcoop_epic_session`  | UUID del snapshot de invitado en `kv_cache` | 7 días      | Epic sin sesión                                                   |
+| `qcoop_locale`        | Código de idioma (`es`, `en`, `pt`, `ja`)   | 400 días    | Idioma elegido en el selector (`SameSite=Lax`, `Secure` en HTTPS) |
 
 ### 4.5 Navegador
 
@@ -417,6 +419,7 @@ Extensión MV3 publicada en Chrome Web Store (mismo id que la antigua extensión
 - **Grilla de `/matching`:** virtualizada con `@tanstack/svelte-virtual`; las portadas cargan cuando el scroll se frena y mientras tanto se ve un skeleton; sin desenfoques ni sombras pesadas al pasar el mouse.
 - **Componentes compartidos:** `GameCover`, `Avatar`, `FriendList`, `SpecsFields`, el popup de inicio de sesión, la clase `pill-btn`, los íconos de tienda desde `platforms.ts`.
 - **Guías de Steam:** cuatro temas (`privacy`, `qcoop-connector`, `session-key`, `web-api-key`) definidos una sola vez en `src/lib/components/help/` (`STEAM_GUIDES`), con capturas de Steam en `static/help/steam/` sin datos de ninguna cuenta. Las páginas `/help/steam` y `/help/steam/<tema>` se prerenderizan en el build, son públicas y no leen datos ni llaman a la API; un tema desconocido da 404. Cada enlace "How?" (`HelpLink`) dentro de un diálogo abre la guía junto a él (`Modal` desde 64rem de ancho) o en su lugar con "Back" en pantallas angostas, sin desmontar el formulario; fuera de un diálogo la abre en un diálogo propio con "Open as a page". Están en los pasos de acceso a Steam y en los avisos de biblioteca, lista de amigos y cuenta adicional privadas; el aviso de un amigo privado ofrece copiar el enlace a la guía de privacidad.
+- **Internacionalización:** Paraglide JS (`@inlang/paraglide-js`) con español neutro (`es`) como idioma base y soporte para `en`, `pt` y `ja`. Detecta el idioma por orden `cookie` (`qcoop_locale`) → idioma del navegador (`Accept-Language` / `navigator.languages`) → `es`, sin prefijos en las URLs. El selector de idioma vive en `AppHeader` (`LanguageSelect`). Las páginas prerenderizadas (`/help/steam` y `/help/steam/<tema>`) se generan en `es` en el build y adoptan el idioma activo al hidratarse en el navegador. Los errores de la API, Better Auth, popups de Steam y validaciones de unión de amigos incluyen `code` (y `params` opcional) junto al texto en inglés de respaldo (`error`/`reason`); el cliente los traduce con `src/lib/api-errors.ts` sin importar Paraglide en `/api/*` ni en `src/lib/domain/`. `tests/i18n.test.ts` verifica paridad de claves, valores no vacíos, placeholders entre los cuatro catálogos y la traducción de códigos de error.
 - **Reglas de interfaz y redacción:** sección 3 de [AGENTS.md](../AGENTS.md). Las aclaraciones destacan frases clave en tres tonos (`hl`, `hl-safe`, `hl-caution`).
 
 ---
@@ -446,6 +449,8 @@ Extensión MV3 publicada en Chrome Web Store (mismo id que la antigua extensión
 | 2026-12-17 | `GetOwnedGames` con `include_all_free_games`: la página de juegos de Steam Community lo usa, y sin él una cuenta con solo juegos gratis se ve vacía; `include_family_licenses` no, porque los prestados son de la familia                                                                                                                  | `feat/steam-access-own`   |
 | 2026-12-18 | Guías de Steam en `/help/steam/<tema>`, prerenderizadas y con una sola fuente de contenido; "How?" las abre junto al diálogo, o en su lugar en pantallas angostas, y fuera de un diálogo en uno propio                                                                                                                                     | `feat/steam-access-own`   |
 | 2026-12-19 | Moneda preferida elegida por el usuario (opcional al registrarse, cambiable en `/account`), sin país ni IP: cada moneda de Steam se lee en la tienda de un país fijo, y las regiones que comparten dólares ven los precios de EE. UU. Precios leídos en lote con `filters=price_overview` y guardados 6 h por moneda y juego en `kv_cache` | `feat/steam-access-own`   |
+| 2026-12-19 | Internacionalización con Paraglide JS (`@inlang/paraglide-js`), idioma base español neutro (`es`) y locales `en`, `pt`, `ja`; detección por cookie `qcoop_locale` + idioma del navegador sin prefijos de URL, y test de paridad en `tests/i18n.test.ts`                                                                                    | `feat/translations`       |
+| 2026-12-19 | Errores de la API, Better Auth, popups y dominio con `code` (y `params` opcional) junto al `error`/`reason` de respaldo en inglés; traducción en cliente vía `src/lib/api-errors.ts` manteniendo `/api/*` y `src/lib/domain/` libres de Paraglide                                                                                          | `feat/translations`       |
 
 ### Pendiente conocido
 

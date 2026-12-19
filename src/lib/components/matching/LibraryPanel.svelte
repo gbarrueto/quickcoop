@@ -4,6 +4,7 @@
 	import LibraryHeader from './LibraryHeader.svelte';
 	import LibraryNotices from './LibraryNotices.svelte';
 	import VirtualGameGrid from './VirtualGameGrid.svelte';
+	import * as m from '$lib/paraglide/messages.js';
 	import { friendsStore } from '$lib/stores/friends.svelte';
 	import { libraryStore } from '$lib/stores/library.svelte';
 	import { matchingStore } from '$lib/stores/matching.svelte';
@@ -56,8 +57,8 @@
 				class="flex h-full min-h-48 flex-col items-center justify-center gap-2 text-muted-foreground"
 			>
 				<Loader2 class="h-7 w-7 animate-spin text-primary" />
-				<p class="text-sm font-medium text-foreground">Loading selected friend libraries...</p>
-				<p class="text-xs">Comparing owned games across connected accounts</p>
+				<p class="text-sm font-medium text-foreground">{m.library_loading_friends_title()}</p>
+				<p class="text-xs">{m.library_loading_friends_desc()}</p>
 			</div>
 		{:else if matchingStore.visibleGames.length === 0}
 			<LibraryEmptyState />

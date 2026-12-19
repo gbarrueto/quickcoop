@@ -4,6 +4,7 @@
 	import HelpLink from '$lib/components/help/HelpLink.svelte';
 	import { steamGuidePath } from '$lib/components/help/steam-guide-topics';
 	import TimedNotice from '$lib/components/TimedNotice.svelte';
+	import * as m from '$lib/paraglide/messages.js';
 	import { friendsStore } from '$lib/stores/friends.svelte';
 	import { gameVisibilityStore } from '$lib/stores/game-visibility.svelte';
 	import { libraryStore } from '$lib/stores/library.svelte';
@@ -36,7 +37,7 @@
 {#snippet readWithAccess()}
 	{#if steamAccessStore.canGiveAccess}
 		<button type="button" onclick={() => (accessOpen = true)} class="pill-btn is-sm mt-2">
-			Read with your Steam access
+			{m.notice_read_with_access()}
 		</button>
 	{/if}
 {/snippet}
@@ -51,7 +52,7 @@
 			>
 				<span class="flex min-w-0 items-center gap-2">
 					<EyeOff class="h-4 w-4 shrink-0 text-muted-foreground" />
-					Game hidden.
+					{m.notice_game_hidden()}
 				</span>
 				<span class="flex shrink-0 items-center gap-1">
 					<button
@@ -59,12 +60,12 @@
 						onclick={() => gameVisibilityStore.show(hidden.matchKey)}
 						class="pill-btn is-sm"
 					>
-						Undo
+						{m.notice_undo()}
 					</button>
 					<button
 						type="button"
 						onclick={() => (gameVisibilityStore.lastHidden = null)}
-						aria-label="Dismiss"
+						aria-label={m.friends_dismiss()}
 						class="pill-btn is-icon size-[2.125rem]"
 					>
 						<X class="h-3.5 w-3.5" />
@@ -94,7 +95,7 @@
 				class="inline-flex shrink-0 items-center gap-1 rounded-md border border-red-300/30 bg-red-500/20 px-2 py-1 text-[11px] font-medium hover:bg-red-500/30"
 			>
 				<RefreshCw class="h-3 w-3" />
-				Retry
+				{m.common_retry()}
 			</button>
 		</div>
 	{:else if libraryStore.ownSteamPrivate}
@@ -103,10 +104,13 @@
 		>
 			<AlertTriangle class="mt-0.5 h-4 w-4 shrink-0 text-amber-300" />
 			<div>
-				<p class="font-medium text-amber-100">Your Steam game library is set to Private</p>
+				<p class="font-medium text-amber-100">{m.notice_steam_private_title()}</p>
 				<p class="mt-0.5 text-amber-200/85">
-					To match Steam games, set <strong class="font-semibold">Game details</strong> to
-					<strong class="font-semibold">Public</strong> in your Steam privacy settings, then refresh.
+					{m.notice_steam_private_prefix()}
+					<strong class="font-semibold">{m.notice_steam_private_hl1()}</strong>
+					{m.notice_steam_private_mid()}
+					<strong class="font-semibold">{m.notice_steam_private_hl2()}</strong>
+					{m.notice_steam_private_suffix()}
 					<HelpLink topic="privacy" />
 				</p>
 				{@render readWithAccess()}
@@ -121,17 +125,23 @@
 				{#each friendsStore.selectedFriendNotices as notice (`${notice.profileId}-${notice.message}`)}
 					<p>
 						<span class="font-semibold">{notice.name}:</span>
-						{notice.message}
+						{#if notice.kind === 'private'}
+							{m.store_friend_private_msg()}
+						{:else if notice.kind === 'unlinked'}
+							{m.store_friend_unlinked_msg()}
+						{:else}
+							{notice.message}
+						{/if}
 					</p>
 				{/each}
 				{#if privateFriends}
 					<p class="text-sky-100/85">
-						They can make their games visible in their Steam privacy settings.
+						{m.notice_friends_private_hint()}
 						<HelpLink topic="privacy" />
 					</p>
 					<div class="flex flex-wrap items-center gap-2">
 						<button type="button" onclick={copyPrivacyGuideLink} class="pill-btn is-sm mt-2">
-							{linkCopied ? 'Link copied' : 'Copy guide link'}
+							{linkCopied ? m.notice_link_copied() : m.notice_copy_guide_link()}
 						</button>
 						{@render readWithAccess()}
 					</div>
@@ -147,13 +157,12 @@
 		>
 			<Loader2 class="mt-0.5 h-4 w-4 shrink-0 animate-spin text-secondary" />
 			<div>
-				<p class="font-medium text-foreground">Loading details of your new games</p>
+				<p class="font-medium text-foreground">{m.notice_indexing_title()}</p>
 				<p class="mt-0.5 text-muted-foreground">
 					{#if notice.batchSize < notice.newGames}
-						{notice.batchSize} of {notice.newGames} games in this load. The first load takes a few
-						seconds longer.
+						{m.notice_indexing_batch({ batchSize: notice.batchSize, newGames: notice.newGames })}
 					{:else}
-						{notice.newGames} games. The first load takes a few seconds longer.
+						{m.notice_indexing_all({ newGames: notice.newGames })}
 					{/if}
 				</p>
 			</div>

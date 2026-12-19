@@ -1,6 +1,7 @@
 import { untrack } from 'svelte';
 import { apiClient, type GameVisibilityResponse, type HiddenGame } from '$lib/api-client';
 import { gameMatchKey } from '$lib/domain/matching';
+import * as m from '$lib/paraglide/messages.js';
 import { queryClient } from '$lib/query-client';
 import { sessionStore } from '$lib/stores/session.svelte';
 
@@ -72,7 +73,7 @@ class GameVisibilityStore {
 			const res = await apiClient.gameVisibility();
 			if (seq === this.seq) this.apply(res);
 		} catch (err: unknown) {
-			if (seq === this.seq) this.error = messageOf(err, 'Could not load your hidden games.');
+			if (seq === this.seq) this.error = messageOf(err, m.store_err_hidden_load());
 		} finally {
 			if (seq === this.seq) this.loading = false;
 		}
@@ -93,23 +94,19 @@ class GameVisibilityStore {
 		const hidden: HiddenGame = { matchKey: key, name: game.name, hiddenAt: Date.now() };
 		this.hiddenGames = [...this.hiddenGames, hidden];
 		this.lastHidden = hidden;
-		void this.save(() => apiClient.hideGame(game.name), 'Could not hide that game.');
+		void this.save(() => apiClient.hideGame(game.name), m.store_err_hide_game());
 	}
 
 	/** Lets a hidden game count again; libraries load again to bring it back. */
 	show(matchKey: string): void {
 		this.hiddenGames = this.hiddenGames.filter((game) => game.matchKey !== matchKey);
 		if (this.lastHidden?.matchKey === matchKey) this.lastHidden = null;
-		void this.save(
-			() => apiClient.showHiddenGame(matchKey),
-			'Could not show that game again.',
-			true
-		);
+		void this.save(() => apiClient.showHiddenGame(matchKey), m.store_err_show_game(), true);
 	}
 
 	setShowAdultGames(show: boolean): void {
 		this.showAdultGames = show;
-		void this.save(() => apiClient.setShowAdultGames(show), 'Could not save that choice.', true);
+		void this.save(() => apiClient.setShowAdultGames(show), m.store_err_save_setting(), true);
 	}
 
 	/**

@@ -4,6 +4,7 @@ import { singleAccountProfile } from '$lib/domain/friends';
 import { dedupeGameCards, toImportedGameCard } from '$lib/domain/matching';
 import { getTopPlayedTags } from '$lib/domain/recommendations';
 import { STORE_IDS, type AccountStore, type StoreId } from '$lib/platforms';
+import * as m from '$lib/paraglide/messages.js';
 import { queryClient, queryKeys } from '$lib/query-client';
 import { friendsStore } from '$lib/stores/friends.svelte';
 import { gameVisibilityStore } from '$lib/stores/game-visibility.svelte';
@@ -207,7 +208,7 @@ class LibraryStore {
 					this.games.steam = res?.games ?? [];
 					this.ownSteamPrivate = res?.isPrivate ?? false;
 				},
-				'Failed to load Steam library'
+				m.store_err_steam_library()
 			),
 			this.track(
 				'steamFriends',
@@ -240,7 +241,7 @@ class LibraryStore {
 						)
 					);
 				},
-				'Failed to load Steam friends'
+				m.store_err_steam_friends()
 			)
 		]);
 	}
@@ -259,7 +260,7 @@ class LibraryStore {
 				(res) => {
 					this.games.epic = res?.synced ? res.games : [];
 				},
-				'Failed to load Epic library'
+				m.store_err_epic_library()
 			),
 			this.track(
 				'epicFriends',
@@ -286,7 +287,7 @@ class LibraryStore {
 						)
 					);
 				},
-				'Failed to load Epic friends'
+				m.store_err_epic_friends()
 			)
 		]);
 	}
@@ -304,7 +305,7 @@ class LibraryStore {
 			(res) => {
 				this.games.xbox = res?.games ?? [];
 			},
-			'Failed to load Game Pass catalog'
+			m.store_err_gamepass()
 		);
 	}
 

@@ -122,12 +122,14 @@ me.patch('/specs', async (c) => {
 /** Saves the currency the caller sees Steam prices in; null clears it. */
 me.put('/preferred-currency', async (c) => {
 	const userId = c.get('userId');
-	if (!userId) return c.json({ error: 'Sign in to choose a currency.' }, 401);
+	if (!userId) {
+		return c.json({ error: 'Sign in to choose a currency.', code: 'currency_sign_in' }, 401);
+	}
 	const body = (await c.req.json().catch(() => null)) as { preferredCurrency?: unknown } | null;
 	const preferredCurrency =
 		body?.preferredCurrency === null ? null : parseSteamCurrency(body?.preferredCurrency);
 	if (preferredCurrency === null && body?.preferredCurrency !== null) {
-		return c.json({ error: 'Choose a currency from the list.' }, 400);
+		return c.json({ error: 'Choose a currency from the list.', code: 'currency_invalid' }, 400);
 	}
 
 	const deps = c.var.deps;
@@ -142,7 +144,7 @@ me.put('/preferred-currency', async (c) => {
 const SIGN_IN_TO_CHOOSE = 'Sign in to choose which of your games count.';
 
 function requireUserId(c: Context<ApiEnv>): string | Response {
-	return c.get('userId') ?? c.json({ error: SIGN_IN_TO_CHOOSE }, 401);
+	return c.get('userId') ?? c.json({ error: SIGN_IN_TO_CHOOSE, code: 'visibility_sign_in' }, 401);
 }
 
 async function gameVisibilityPayload(c: Context<ApiEnv>, userId: string) {
@@ -179,7 +181,7 @@ me.post('/hidden-games', async (c) => {
 		.object({ name: z.string().trim().min(1).max(300) })
 		.safeParse(await c.req.json().catch(() => null));
 	if (!parsed.success || !gameMatchKey(parsed.data)) {
-		return c.json({ error: 'Name the game to hide.' }, 400);
+		return c.json({ error: 'Name the game to hide.', code: 'hide_game_name' }, 400);
 	}
 	await hideGame(c.var.deps, userId, parsed.data.name);
 	return c.json(await gameVisibilityPayload(c, userId));

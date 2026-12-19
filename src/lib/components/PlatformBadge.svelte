@@ -1,4 +1,5 @@
 <script lang="ts">
+	import * as m from '$lib/paraglide/messages.js';
 	import { SOURCE_META, STORES } from '$lib/platforms';
 	import type { Platform } from '$lib/types';
 
@@ -23,7 +24,7 @@
 
 	let info = $derived(
 		platform === 'import'
-			? { label: 'Import', icon: undefined, classes: CLASSES.import }
+			? { label: m.badge_import(), icon: undefined, classes: CLASSES.import }
 			: { label: STORES[platform].shortName, icon: STORES[platform].icon, classes: CLASSES[platform] }
 	);
 </script>
@@ -32,23 +33,23 @@
 	<span
 		class="inline-flex items-center gap-1 rounded-full border border-sky-300/40 bg-black/70 py-0.5 pr-2 pl-1.5 text-[10px] font-semibold"
 		style="color: {SOURCE_META.family.color}"
-		title="Lent by your Steam family"
+		title={m.badge_family_title()}
 	>
 		<img src={STORES.steam.icon} alt="" class="h-3.5 w-3.5 invert" />
-		Family
+		{m.badge_family()}
 	</span>
 {:else}
-<span
-	class="inline-flex max-w-36 items-center gap-1 rounded-full border px-1.5 py-0.5 text-[10px] font-medium {info.classes}"
-	title={account ? `${info.label}: ${account}` : info.label}
->
-	{#if info.icon}
-		<img src={info.icon} alt={info.label} class="h-3.5 w-3.5 shrink-0" />
-	{:else}
-		<span>{info.label}</span>
-	{/if}
-	{#if account}
-		<span class="truncate pr-0.5">{account}</span>
-	{/if}
-</span>
+	<span
+		class="inline-flex max-w-36 items-center gap-1 rounded-full border px-1.5 py-0.5 text-[10px] font-medium {info.classes}"
+		title={account ? `${info.label}: ${account}` : info.label}
+	>
+		{#if info.icon}
+			<img src={info.icon} alt={info.label} class="h-3.5 w-3.5 shrink-0" />
+		{:else}
+			<span>{info.label}</span>
+		{/if}
+		{#if account}
+			<span class="truncate pr-0.5">{account}</span>
+		{/if}
+	</span>
 {/if}

@@ -315,20 +315,38 @@ export function isSimilarName(a: string, b: string): boolean {
 export function canMergeProfiles(
 	source: FriendProfile,
 	target: FriendProfile
-): { ok: true } | { ok: false; reason: string } {
+):
+	| { ok: true }
+	| {
+			ok: false;
+			reason: string;
+			code: 'merge_self' | 'merge_different_users' | 'merge_already_linked';
+	  } {
 	if (source.profileId === target.profileId) {
-		return { ok: false, reason: 'Cannot link a friend with themselves.' };
+		return {
+			ok: false,
+			reason: 'Cannot link a friend with themselves.',
+			code: 'merge_self'
+		};
 	}
 
 	const sourceOwner = profileOwner(source);
 	const targetOwner = profileOwner(target);
 	if (sourceOwner && targetOwner && sourceOwner !== targetOwner) {
-		return { ok: false, reason: 'These accounts belong to two different QuickCoop users.' };
+		return {
+			ok: false,
+			reason: 'These accounts belong to two different QuickCoop users.',
+			code: 'merge_different_users'
+		};
 	}
 
 	const targetKeys = new Set(target.identities.map(identityKey));
 	if (source.identities.every((id) => targetKeys.has(identityKey(id)))) {
-		return { ok: false, reason: 'These accounts are already linked.' };
+		return {
+			ok: false,
+			reason: 'These accounts are already linked.',
+			code: 'merge_already_linked'
+		};
 	}
 
 	return { ok: true };

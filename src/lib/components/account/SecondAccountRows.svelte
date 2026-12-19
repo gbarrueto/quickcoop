@@ -3,6 +3,8 @@
 	import TimedNotice from '$lib/components/TimedNotice.svelte';
 	import type { SecondAccount } from '$lib/api-client';
 	import { MAX_SECONDARY_ACCOUNTS, STORES, type AccountStore } from '$lib/platforms';
+	import * as m from '$lib/paraglide/messages.js';
+	import { getLocale } from '$lib/paraglide/runtime.js';
 	import { secondAccountsStore } from '$lib/stores/second-accounts.svelte';
 	import DisconnectControl from './DisconnectControl.svelte';
 	import SecondAccountDialog from './SecondAccountDialog.svelte';
@@ -16,7 +18,7 @@
 	let accounts = $derived(secondAccountsStore.of(store));
 	let full = $derived(accounts.length >= MAX_SECONDARY_ACCOUNTS);
 
-	const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' });
+	const dateFormat = $derived(new Intl.DateTimeFormat(getLocale(), { dateStyle: 'medium' }));
 
 	function nameOf(account: SecondAccount): string {
 		return account.displayName ?? account.accountId;
@@ -27,13 +29,17 @@
 		const last = secondAccountsStore.lastAdded;
 		const account = accounts.find((a) => a.id === last?.id);
 		if (!last || !account) return null;
-		const name = `${last.updated ? 'Updated' : 'Added'} ${nameOf(account)}.`;
-		if (secondAccountsStore.loadingLibraries[account.id]) return { name, rest: 'Reading its games…', caution: false, done: false };
+		const displayName = nameOf(account);
+		const name = last.updated
+			? m.second_notice_updated({ name: displayName })
+			: m.second_notice_added({ name: displayName });
+		if (secondAccountsStore.loadingLibraries[account.id])
+			return { name, rest: m.second_notice_reading(), caution: false, done: false };
 		if (secondAccountsStore.privateAccounts.includes(account)) {
-			return { name, rest: 'Steam keeps its games private. Set Game details to Public in that account\'s Steam privacy settings so they count.', caution: true, done: false };
+			return { name, rest: m.second_notice_private(), caution: true, done: false };
 		}
 		const count = secondAccountsStore.libraries[account.id]?.length ?? account.gamesCount ?? 0;
-		return { name, rest: `Its ${count} games now count as yours.`, caution: false, done: true };
+		return { name, rest: m.second_notice_counted({ count }), caution: false, done: true };
 	});
 
 	function open(account: SecondAccount | null) {
@@ -48,22 +54,27 @@
 		<span class="flex min-w-0 flex-col gap-0.5">
 			<span class="truncate text-sm">{nameOf(account)}</span>
 			{#if secondAccountsStore.privateAccounts.includes(account)}
-				<span class="text-[13px] text-amber-200">Private library</span>
+				<span class="text-[13px] text-amber-200">{m.lobby_private_library_one()}</span>
 			{:else if account.gamesCount !== null}
 				<span class="text-[13px] text-muted-foreground">
-					{account.gamesCount} games, updated {dateFormat.format(account.lastSyncedAt)}
+					{m.second_games_updated({
+						count: account.gamesCount,
+						date: dateFormat.format(account.lastSyncedAt)
+					})}
 				</span>
 			{:else}
-				<span class="text-[13px] text-muted-foreground">Additional account</span>
+				<span class="text-[13px] text-muted-foreground">{m.second_label()}</span>
 			{/if}
 		</span>
 		<span class="flex shrink-0 items-center gap-2">
 			{#if store === 'epic'}
-				<button type="button" onclick={() => open(account)} class="pill-btn">Update</button>
+				<button type="button" onclick={() => open(account)} class="pill-btn">
+					{m.common_update()}
+				</button>
 			{/if}
 			<DisconnectControl
 				storeName={nameOf(account)}
-				label="Remove"
+				action="remove"
 				onDisconnect={() => secondAccountsStore.remove(account.id)}
 			/>
 		</span>
@@ -72,11 +83,11 @@
 
 <div class="flex items-center justify-between gap-4 pl-10.5">
 	<span class="flex flex-col gap-0.5">
-		<span class="text-sm">Additional account</span>
+		<span class="text-sm">{m.second_label()}</span>
 		<span class="text-[13px] text-muted-foreground">
 			{full
-				? `Up to ${MAX_SECONDARY_ACCOUNTS} per store`
-				: `Adds the games of another ${STORES[store].shortName} account`}
+				? m.second_max_desc({ max: MAX_SECONDARY_ACCOUNTS })
+				: m.second_add_desc({ store: STORES[store].shortName })}
 		</span>
 	</span>
 	<button
@@ -85,7 +96,7 @@
 		disabled={full || secondAccountsStore.loadingList}
 		class="pill-btn"
 	>
-		Add
+		{m.friends_add()}
 	</button>
 </div>
 

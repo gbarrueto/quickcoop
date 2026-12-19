@@ -8,6 +8,7 @@
 	import GamesSection from '$lib/components/account/GamesSection.svelte';
 	import PricesSection from '$lib/components/account/PricesSection.svelte';
 	import StoresSection from '$lib/components/account/StoresSection.svelte';
+	import * as m from '$lib/paraglide/messages.js';
 	import { familyStore } from '$lib/stores/family.svelte';
 	import { gameVisibilityStore } from '$lib/stores/game-visibility.svelte';
 	import { secondAccountsStore } from '$lib/stores/second-accounts.svelte';
@@ -32,7 +33,7 @@
 </script>
 
 <svelte:head>
-	<title>Account · QuickCoop</title>
+	<title>{m.account_page_title()}</title>
 </svelte:head>
 
 <div class="app-screen grained min-h-screen pt-7 pb-16 text-foreground">
@@ -41,7 +42,7 @@
 	</div>
 
 	<div class="mx-auto mt-10 flex max-w-250 flex-col gap-8 px-5 sm:px-10">
-		<h1 class="px-1 text-4xl font-bold tracking-tight">Account</h1>
+		<h1 class="px-1 text-4xl font-bold tracking-tight">{m.nav_account()}</h1>
 
 		<div
 			class="flex flex-col gap-14 rounded-3xl bg-surface-raised px-6 py-8 shadow-panel sm:px-10 sm:py-10"
@@ -55,15 +56,15 @@
 				<LeaveSection />
 			{:else if sessionStore.hydrated && !sessionStore.serverAnswered}
 				<p class="flex flex-wrap items-center gap-3 text-sm text-muted-foreground" role="alert">
-					Could not load your account.
+					{m.account_load_error()}
 					<button type="button" class="pill-btn is-sm" onclick={() => sessionStore.hydrate()}>
-						Try again
+						{m.account_try_again()}
 					</button>
 				</p>
 			{:else}
 				<Loader2
 					class="h-5 w-5 animate-spin text-muted-foreground motion-reduce:animate-none"
-					aria-label="Loading account"
+					aria-label={m.account_loading_aria()}
 				/>
 			{/if}
 		</div>
