@@ -16,9 +16,8 @@ export type GameVisibility = {
 
 const DEFAULT_GAME_VISIBILITY: GameVisibility = { showAdult: false, hiddenKeys: new Set() };
 
-async function ownersOfStoreAccounts(
+async function ownersOfSteamAccounts(
 	deps: ServerDeps,
-	provider: 'steam' | 'epic',
 	accountIds: string[]
 ): Promise<Map<string, string>> {
 	const owners = new Map<string, string>();
@@ -31,7 +30,7 @@ async function ownersOfStoreAccounts(
 				.from(externalAccounts)
 				.where(
 					and(
-						eq(externalAccounts.provider, provider),
+						eq(externalAccounts.provider, 'steam'),
 						inArray(externalAccounts.providerAccountId, batch)
 					)
 				),
@@ -43,7 +42,7 @@ async function ownersOfStoreAccounts(
 				.from(secondaryAccounts)
 				.where(
 					and(
-						eq(secondaryAccounts.provider, provider),
+						eq(secondaryAccounts.provider, 'steam'),
 						inArray(secondaryAccounts.providerAccountId, batch)
 					)
 				)
@@ -89,13 +88,13 @@ export async function getGameVisibility(
 	return (await getGameVisibilities(deps, [userId])).get(userId) ?? DEFAULT_GAME_VISIBILITY;
 }
 
-/** The QuickCoop user a store account belongs to, as main or additional account; null if none. */
-export async function ownerOfStoreAccount(
+/** The visibility settings of the QuickCoop user owning `steamId`, or the default if none. */
+export async function getSteamAccountVisibility(
 	deps: ServerDeps,
-	provider: 'steam' | 'epic',
-	accountId: string
-): Promise<string | null> {
-	return (await ownersOfStoreAccounts(deps, provider, [accountId])).get(accountId) ?? null;
+	steamId: string
+): Promise<GameVisibility> {
+	const owner = (await ownersOfSteamAccounts(deps, [steamId])).get(steamId) ?? null;
+	return getGameVisibility(deps, owner);
 }
 
 /** The match keys, among `keys`, of catalog games with sexual content. */
@@ -152,18 +151,17 @@ export async function applyOwnerVisibility<T extends { name: string }>(
 }
 
 /**
- * Applies to each store account's library the visibility of the user it belongs to, or the default
+ * Applies to each Steam account's library the visibility of the user it belongs to, or the default
  * when it belongs to nobody on QuickCoop.
  */
-export async function applyVisibilityByAccount<T extends { name: string }>(
+export async function applyVisibilityBySteamAccount<T extends { name: string }>(
 	deps: ServerDeps,
-	provider: 'steam' | 'epic',
 	libraries: Map<string, T[]>
 ): Promise<Map<string, T[]>> {
 	const accountIds = [...libraries.keys()];
 	if (accountIds.length === 0) return new Map();
 
-	const owners = await ownersOfStoreAccounts(deps, provider, accountIds);
+	const owners = await ownersOfSteamAccounts(deps, accountIds);
 	const visibilities = await getGameVisibilities(deps, [...owners.values()]);
 
 	const keyed = new Map(
@@ -184,44 +182,4 @@ export async function applyVisibilityByAccount<T extends { name: string }>(
 		result.set(accountId, filterVisible(list, visibility, adult));
 	}
 	return result;
-}
-
-export async function listHiddenGames(deps: ServerDeps, userId: string) {
-	await deps.ready();
-	const rows = await deps.db.select().from(hiddenGames).where(eq(hiddenGames.userId, userId));
-	return rows
-		.map((row) => ({ matchKey: row.matchKey, name: row.name, hiddenAt: row.createdAt }))
-		.toSorted((a, b) => a.name.localeCompare(b.name));
-}
-
-/** Hides the game named `name` from every library of the user; hiding it again does nothing. */
-export async function hideGame(deps: ServerDeps, userId: string, name: string) {
-	await deps.ready();
-	const matchKey = gameMatchKey({ name });
-	const hiddenAt = Date.now();
-	await deps.db
-		.insert(hiddenGames)
-		.values({ userId, matchKey, name: name.trim(), createdAt: hiddenAt })
-		.onConflictDoNothing();
-	return { matchKey, name: name.trim(), hiddenAt };
-}
-
-export async function showHiddenGame(
-	deps: ServerDeps,
-	userId: string,
-	matchKey: string
-): Promise<void> {
-	await deps.ready();
-	await deps.db
-		.delete(hiddenGames)
-		.where(and(eq(hiddenGames.userId, userId), eq(hiddenGames.matchKey, matchKey)));
-}
-
-export async function setShowAdultGames(
-	deps: ServerDeps,
-	userId: string,
-	show: boolean
-): Promise<void> {
-	await deps.ready();
-	await deps.db.update(user).set({ showAdultGames: show }).where(eq(user.id, userId));
 }

@@ -15,7 +15,6 @@ const curateItemSchema = z.object({
 	coopModes: z.array(z.string()).optional(),
 	description: z.string().nullable().optional(),
 	rating: z.number().min(0).max(100).nullable().optional(),
-	maxPlayers: z.string().nullable().optional(),
 	images: z.array(z.object({ type: z.string(), url: z.string().url() })).optional(),
 	price: z
 		.object({
@@ -73,7 +72,6 @@ export const admin = new Hono<ApiEnv>()
 					tags: item.tags,
 					coopModes: item.coopModes,
 					rating: item.rating,
-					maxPlayers: item.maxPlayers,
 					price: item.price
 				};
 

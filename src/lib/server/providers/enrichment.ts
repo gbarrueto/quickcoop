@@ -25,7 +25,6 @@ type EnrichedMetadata = {
 	tags: string[];
 	coopModes: string[];
 	rating: number | null;
-	maxPlayers: string | null;
 	price: GamePrice | null;
 };
 
@@ -33,7 +32,7 @@ type MergeableListingMetadata = Partial<EnrichedMetadata> & { tags: string[] };
 
 /**
  * Merges external enrichment metadata into a listing in place: appends unique tags and co-op
- * modes, and fills rating, maxPlayers, and price only when missing.
+ * modes, and fills rating and price only when missing.
  */
 export function mergeEnrichedMetadata(
 	target: MergeableListingMetadata,
@@ -46,7 +45,6 @@ export function mergeEnrichedMetadata(
 		target.coopModes = [...new Set([...(target.coopModes ?? []), ...enriched.coopModes])];
 	}
 	if (enriched.rating != null) target.rating ??= enriched.rating;
-	if (enriched.maxPlayers != null) target.maxPlayers ??= enriched.maxPlayers;
 	if (enriched.price != null) target.price ??= enriched.price;
 }
 
@@ -71,11 +69,7 @@ const igdbResponseSchema = z.array(
 				z.object({
 					onlinecoop: optBool,
 					offlinecoop: optBool,
-					splitscreen: optBool,
-					onlinecoopmax: optNum,
-					offlinecoopmax: optNum,
-					onlinemax: optNum,
-					offlinemax: optNum
+					splitscreen: optBool
 				})
 			)
 			.optional()
@@ -157,7 +151,7 @@ async function fetchIgdbMetadata(
 
 	const query = [
 		`search "${sanitized}";`,
-		'fields name,genres.name,game_modes.name,total_rating,multiplayer_modes.onlinecoop,multiplayer_modes.offlinecoop,multiplayer_modes.splitscreen,multiplayer_modes.onlinecoopmax,multiplayer_modes.offlinecoopmax,multiplayer_modes.onlinemax,multiplayer_modes.offlinemax;',
+		'fields name,genres.name,game_modes.name,total_rating,multiplayer_modes.onlinecoop,multiplayer_modes.offlinecoop,multiplayer_modes.splitscreen;',
 		'limit 5;'
 	].join(' ');
 
@@ -190,21 +184,12 @@ async function fetchIgdbMetadata(
 		]
 	);
 
-	let maxCoop = 0;
-	let maxOnline = 0;
-	for (const mp of mps) {
-		maxCoop = Math.max(maxCoop, mp.onlinecoopmax ?? 0, mp.offlinecoopmax ?? 0);
-		maxOnline = Math.max(maxOnline, mp.onlinemax ?? 0, mp.offlinemax ?? 0);
-	}
-
-	const bestMax = maxCoop > 1 ? maxCoop : maxOnline > 1 ? maxOnline : 0;
-	const maxPlayers = bestMax > 0 ? `Up to ${bestMax} players` : null;
 	const rating =
 		match.total_rating != null && Number.isFinite(match.total_rating)
 			? Math.max(0, Math.min(100, Math.round(match.total_rating)))
 			: null;
 
-	return { tags, coopModes, rating, maxPlayers };
+	return { tags, coopModes, rating };
 }
 
 function toCents(amount?: { amount?: number; amountInt?: number }): number | undefined {
@@ -290,7 +275,6 @@ export async function enrichGameMetadata(
 		tags: igdb?.tags ?? [],
 		coopModes: igdb?.coopModes ?? [],
 		rating: igdb?.rating ?? null,
-		maxPlayers: igdb?.maxPlayers ?? null,
 		price
 	};
 }

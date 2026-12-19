@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { hashIdFromString, normalizeGameName } from '$lib/domain/matching';
 import type { ServerDeps } from '../deps';
 import { chunk } from './chunk';
-import { gameListings, games, userGames } from './schema';
+import { gameListings, games, secondaryAccountGames, userGames } from './schema';
 import type { GamePrice, ParsedRequirements, RecommendedGame } from '$lib/types';
 import { isStoreId, STORE_IDS, type StoreId } from '$lib/platforms';
 
@@ -22,10 +22,8 @@ export type CachedListing = {
 	gameTags: string[];
 	coopModes: string[];
 	rating: number | null;
-	maxPlayers: string | null;
 	price: GamePrice | null;
 	providerMeta: Record<string, unknown>;
-	fetchedAt: number;
 };
 
 export type UpsertListingInput = {
@@ -37,7 +35,6 @@ export type UpsertListingInput = {
 	tags: string[];
 	coopModes?: string[];
 	rating?: number | null;
-	maxPlayers?: string | null;
 	price: GamePrice | null;
 	providerMeta: Record<string, unknown>;
 	kind: 'game' | 'dlc';
@@ -101,10 +98,8 @@ export async function getCachedListings(
 				gameTags: safeParse(game.tagsJson, []),
 				coopModes: safeParse(game.coopModesJson, []),
 				rating: game.rating,
-				maxPlayers: game.maxPlayers,
 				price: safeParse(listing.priceJson, null),
-				providerMeta: safeParse(listing.providerMetaJson, {}),
-				fetchedAt: listing.fetchedAt
+				providerMeta: safeParse(listing.providerMetaJson, {})
 			});
 		}
 	}
@@ -120,7 +115,8 @@ export async function upsertListings(
 	deps: ServerDeps,
 	provider: string,
 	inputs: UpsertListingInput[],
-	existingCache?: Map<string, CachedListing>
+	existingCache?: Map<string, CachedListing>,
+	options?: { overrideNullPrice?: boolean }
 ): Promise<Map<string, string>> {
 	const listingIdByStoreId = new Map<string, string>();
 	if (inputs.length === 0) return listingIdByStoreId;
@@ -189,9 +185,11 @@ export async function upsertListings(
 			: hasRequirementDetails(prev?.requirements)
 				? prev.requirements
 				: (input.requirements ?? prev?.requirements ?? null);
-		const mergedPrice = input.price ?? prev?.price ?? null;
+		const mergedPrice =
+			options?.overrideNullPrice && input.price === null
+				? null
+				: (input.price ?? prev?.price ?? null);
 		const mergedRating = input.rating ?? prev?.rating ?? null;
-		const mergedMaxPlayers = input.maxPlayers ?? prev?.maxPlayers ?? null;
 
 		let gameId = prev?.gameId;
 		let gameUpdate: { tags: string[]; coopModes: string[]; image: string | null } | null = null;
@@ -231,7 +229,6 @@ export async function upsertListings(
 					tagsJson: JSON.stringify(mergedTags),
 					coopModesJson: JSON.stringify(mergedCoop),
 					rating: mergedRating,
-					maxPlayers: mergedMaxPlayers,
 					kind: input.kind,
 					isNsfw: Boolean(input.isNsfw),
 					createdAt: now,
@@ -248,7 +245,6 @@ export async function upsertListings(
 						tagsJson: JSON.stringify(gameUpdate.tags),
 						coopModesJson: JSON.stringify(gameUpdate.coopModes),
 						...(mergedRating != null ? { rating: mergedRating } : {}),
-						...(mergedMaxPlayers != null ? { maxPlayers: mergedMaxPlayers } : {}),
 						...(input.isNsfw !== undefined ? { isNsfw: input.isNsfw } : {}),
 						updatedAt: now
 					})
@@ -299,50 +295,62 @@ export async function upsertListings(
 	return listingIdByStoreId;
 }
 
-export async function replaceUserGamesByProvider(
+type EpicLibraryOwner = { userId: string } | { accountId: string };
+
+/** Replaces the Epic listings linked to a user's main account or a secondary account. */
+export async function replaceEpicOwnedListings(
 	deps: ServerDeps,
-	userId: string,
-	provider: string,
-	entries: Array<{ listingId: string; playtimeMinutes?: number }>,
+	owner: EpicLibraryOwner,
+	listingIds: string[],
 	options?: { preserveExistingOnTruncated?: boolean }
 ): Promise<void> {
 	await deps.ready();
 	const db = deps.db;
-	const now = Date.now();
+	const uniqueIds = [...new Set(listingIds)];
 	const statements: Array<Parameters<typeof db.batch>[0][number]> = [];
 
-	if (!options?.preserveExistingOnTruncated) {
-		const providerListings = db
-			.select({ id: gameListings.id })
-			.from(gameListings)
-			.where(eq(gameListings.provider, provider));
-		statements.push(
-			db
-				.delete(userGames)
-				.where(and(eq(userGames.userId, userId), inArray(userGames.listingId, providerListings)))
-		);
-	}
-
-	for (const batch of chunk(entries)) {
-		statements.push(
-			db
-				.insert(userGames)
-				.values(
-					batch.map((entry) => ({
-						userId,
-						listingId: entry.listingId,
-						playtimeMinutes: entry.playtimeMinutes ?? 0,
-						lastSyncedAt: now
-					}))
-				)
-				.onConflictDoUpdate({
-					target: [userGames.userId, userGames.listingId],
-					set: {
-						playtimeMinutes: sql`excluded.playtime_minutes`,
-						lastSyncedAt: sql`excluded.last_synced_at`
-					}
-				})
-		);
+	if ('userId' in owner) {
+		const now = Date.now();
+		if (!options?.preserveExistingOnTruncated) {
+			const epicListings = db
+				.select({ id: gameListings.id })
+				.from(gameListings)
+				.where(eq(gameListings.provider, 'epic'));
+			statements.push(
+				db
+					.delete(userGames)
+					.where(
+						and(eq(userGames.userId, owner.userId), inArray(userGames.listingId, epicListings))
+					)
+			);
+		}
+		for (const batch of chunk(uniqueIds)) {
+			statements.push(
+				db
+					.insert(userGames)
+					.values(
+						batch.map((listingId) => ({ userId: owner.userId, listingId, lastSyncedAt: now }))
+					)
+					.onConflictDoUpdate({
+						target: [userGames.userId, userGames.listingId],
+						set: { lastSyncedAt: sql`excluded.last_synced_at` }
+					})
+			);
+		}
+	} else {
+		if (!options?.preserveExistingOnTruncated) {
+			statements.push(
+				db.delete(secondaryAccountGames).where(eq(secondaryAccountGames.accountId, owner.accountId))
+			);
+		}
+		for (const batch of chunk(uniqueIds)) {
+			statements.push(
+				db
+					.insert(secondaryAccountGames)
+					.values(batch.map((listingId) => ({ accountId: owner.accountId, listingId })))
+					.onConflictDoNothing()
+			);
+		}
 	}
 
 	if (statements.length > 0) {
@@ -350,39 +358,37 @@ export async function replaceUserGamesByProvider(
 	}
 }
 
-export const LISTING_SUMMARY_COLUMNS = {
-	storeGameId: gameListings.storeGameId,
-	title: gameListings.title,
-	parentListingId: gameListings.parentListingId,
-	kind: games.kind,
-	providerMetaJson: gameListings.providerMetaJson
-};
-
-export function toListingSummary(row: {
-	storeGameId: string;
-	title: string;
-	parentListingId: string | null;
-	kind: string;
-	providerMetaJson: string;
-}) {
-	return {
+/** Epic listings linked to a user's main account or a secondary account. */
+export async function getEpicOwnedListings(deps: ServerDeps, owner: EpicLibraryOwner) {
+	await deps.ready();
+	const columns = {
+		storeGameId: gameListings.storeGameId,
+		title: gameListings.title,
+		parentListingId: gameListings.parentListingId,
+		kind: games.kind,
+		providerMetaJson: gameListings.providerMetaJson
+	};
+	const rows =
+		'userId' in owner
+			? await deps.db
+					.select(columns)
+					.from(userGames)
+					.innerJoin(gameListings, eq(userGames.listingId, gameListings.id))
+					.innerJoin(games, eq(gameListings.gameId, games.id))
+					.where(and(eq(userGames.userId, owner.userId), eq(gameListings.provider, 'epic')))
+			: await deps.db
+					.select(columns)
+					.from(secondaryAccountGames)
+					.innerJoin(gameListings, eq(secondaryAccountGames.listingId, gameListings.id))
+					.innerJoin(games, eq(gameListings.gameId, games.id))
+					.where(eq(secondaryAccountGames.accountId, owner.accountId));
+	return rows.map((row) => ({
 		storeGameId: row.storeGameId,
 		title: row.title,
 		parentListingId: row.parentListingId,
 		kind: row.kind,
 		providerMeta: safeParse<Record<string, unknown>>(row.providerMetaJson, {})
-	};
-}
-
-export async function getUserLibraryByProvider(deps: ServerDeps, userId: string, provider: string) {
-	await deps.ready();
-	const rows = await deps.db
-		.select(LISTING_SUMMARY_COLUMNS)
-		.from(userGames)
-		.innerJoin(gameListings, eq(userGames.listingId, gameListings.id))
-		.innerJoin(games, eq(gameListings.gameId, games.id))
-		.where(and(eq(userGames.userId, userId), eq(gameListings.provider, provider)));
-	return rows.map(toListingSummary);
+	}));
 }
 
 export async function getCatalogRecommendations(
@@ -433,7 +439,7 @@ export async function getCatalogRecommendations(
 }
 
 type CurationMissingField = 'price' | 'rating' | 'tags' | 'image' | 'description';
-export type CurationMissingFilter = CurationMissingField | 'any';
+type CurationMissingFilter = CurationMissingField | 'any';
 
 const emptySummary = () => ({
 	total: 0,
@@ -557,48 +563,32 @@ export async function patchListingCuration(
 		images?: { type: string; url: string }[];
 		description?: string | null;
 		rating?: number | null;
-		maxPlayers?: string | null;
 	}
 ): Promise<boolean> {
-	const existing = (await getCachedListings(deps, patch.provider, [patch.storeGameId])).get(
-		patch.storeGameId
-	);
+	const existingCache = await getCachedListings(deps, patch.provider, [patch.storeGameId]);
+	const existing = existingCache.get(patch.storeGameId);
 	if (!existing) return false;
 
-	const db = deps.db;
-	const now = Date.now();
-	const nextListingTags = patch.tags ? dedupe(existing.tags, patch.tags) : existing.tags;
-	const nextGameTags = patch.tags ? dedupe(existing.gameTags, patch.tags) : existing.gameTags;
-	const nextGameCoop = patch.coopModes ? dedupe(existing.coopModes, patch.coopModes) : undefined;
-	const nextImages = patch.images?.length ? patch.images : existing.images;
-	const nextPrimaryImage = patch.images?.length ? primaryImageUrl(nextImages) : null;
-
-	await db.batch([
-		db
-			.update(gameListings)
-			.set({
-				tagsJson: JSON.stringify(nextListingTags),
-				imagesJson: JSON.stringify(nextImages),
-				...(patch.price !== undefined
-					? { priceJson: patch.price ? JSON.stringify(patch.price) : null }
-					: {}),
-				...(patch.description !== undefined ? { description: patch.description } : {}),
-				fetchedAt: now
-			})
-			.where(eq(gameListings.id, existing.listingId)),
-		db
-			.update(games)
-			.set({
-				tagsJson: JSON.stringify(nextGameTags),
-				...(nextGameCoop ? { coopModesJson: JSON.stringify(nextGameCoop) } : {}),
-				...(nextPrimaryImage ? { primaryImageUrl: nextPrimaryImage } : {}),
-				...(patch.description != null ? { description: patch.description } : {}),
-				...(patch.rating != null ? { rating: patch.rating } : {}),
-				...(patch.maxPlayers != null ? { maxPlayers: patch.maxPlayers } : {}),
-				updatedAt: now
-			})
-			.where(eq(games.id, existing.gameId))
-	]);
-
+	await upsertListings(
+		deps,
+		patch.provider,
+		[
+			{
+				storeGameId: patch.storeGameId,
+				title: existing.title,
+				description: patch.description ?? null,
+				images: patch.images ?? [],
+				requirements: null,
+				tags: patch.tags ?? [],
+				coopModes: patch.coopModes,
+				rating: patch.rating ?? null,
+				price: patch.price === undefined ? existing.price : patch.price,
+				providerMeta: {},
+				kind: 'game'
+			}
+		],
+		existingCache,
+		{ overrideNullPrice: patch.price === null }
+	);
 	return true;
 }

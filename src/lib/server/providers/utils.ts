@@ -18,8 +18,10 @@ export type GameCardListingSource = {
 	providerMeta?: Record<string, unknown>;
 };
 
+const STEAM_ID64 = /^7656119\d{10}$/;
+
 export function isSteamId64(value: string): boolean {
-	return /^\d{17}$/.test(value);
+	return STEAM_ID64.test(value);
 }
 
 export async function fetchJson<T>(
@@ -31,17 +33,22 @@ export async function fetchJson<T>(
 		body?: string;
 		timeoutMs?: number;
 		errorLabel?: string;
+		onUnauthorized?: 'null';
 	} = {}
 ): Promise<T | null> {
-	const { timeoutMs = 10_000, errorLabel, ...init } = options;
+	const { timeoutMs = 10_000, errorLabel, onUnauthorized, ...init } = options;
 	let res: Response;
 	try {
 		res = await deps.fetch(url, {
 			...init,
 			signal: AbortSignal.timeout(timeoutMs)
 		});
-	} catch (err) {
-		if (errorLabel) throw new Error(`${errorLabel} could not be reached`, { cause: err });
+	} catch {
+		// No `cause`: fetch errors can carry the request URL, which may hold credentials.
+		if (errorLabel) throw new Error(`${errorLabel} could not be reached`);
+		return null;
+	}
+	if ((res.status === 401 || res.status === 403) && onUnauthorized === 'null') {
 		return null;
 	}
 	if (!res.ok) {
@@ -50,8 +57,8 @@ export async function fetchJson<T>(
 	}
 	try {
 		return (await res.json()) as T;
-	} catch (err) {
-		if (errorLabel) throw new Error(`${errorLabel} returned invalid JSON`, { cause: err });
+	} catch {
+		if (errorLabel) throw new Error(`${errorLabel} returned invalid JSON`);
 		return null;
 	}
 }

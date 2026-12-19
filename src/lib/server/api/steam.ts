@@ -4,15 +4,10 @@ import { z } from 'zod';
 import { parseSteamCurrency, type SteamCurrency } from '$lib/domain/currency';
 import type { GameCard, GamePrice } from '$lib/types';
 import { getCachedListings } from '../db/catalog';
-import {
-	deleteExternalAccount,
-	getLinkedAccountId,
-	saveExternalAccount
-} from '../db/external-accounts';
+import { deleteExternalAccount, getLinkedAccountId, saveExternalAccount } from '../db/accounts';
 import {
 	applyGameVisibility,
-	getGameVisibility,
-	ownerOfStoreAccount,
+	getSteamAccountVisibility,
 	type GameVisibility
 } from '../db/game-visibility';
 import { deleteSteamAccess, getSavedSteamGames, steamIdsWithSavedGames } from '../db/steam-access';
@@ -51,7 +46,7 @@ import { canSeeSteamLibrary, viewerSteamIds } from './steam-access';
 const STEAM_LIBRARY_MAX_NEW = 30;
 const STEAM_CALLBACK_PATH = '/api/steam/callback';
 
-export type SteamCardInput = {
+type SteamCardInput = {
 	appId: number;
 	name?: string | null;
 	playtimeMinutes?: number | null;
@@ -104,25 +99,18 @@ export async function steamLibraryCards(
 	visibility: GameVisibility | null,
 	cachedMap?: Awaited<ReturnType<typeof getCachedListings>>
 ): Promise<GameCard[]> {
-	const { games: detailed, excludedAppIds } = await buildSteamGameDetails(
-		deps,
-		steamAppIds(owned),
-		{
-			maxNew: STEAM_LIBRARY_MAX_NEW,
-			includeNsfw: true,
-			cachedMap: cachedMap ?? (await cachedSteamListings(deps, owned))
-		}
-	);
+	const detailed = await buildSteamGameDetails(deps, steamAppIds(owned), {
+		maxNew: STEAM_LIBRARY_MAX_NEW,
+		cachedMap: cachedMap ?? (await cachedSteamListings(deps, owned))
+	});
 	const detailedByApp = new Map(detailed.map((g) => [g.appId, g]));
-	const games = owned
-		.filter((g) => !excludedAppIds.has(g.appId))
-		.map((g) => {
-			const found = detailedByApp.get(g.appId);
-			if (!found) return toBasicSteamCard(g);
-			return g.playtimeMinutes !== undefined
-				? { ...found, playtimeMinutes: g.playtimeMinutes ?? 0 }
-				: found;
-		});
+	const games = owned.map((g) => {
+		const found = detailedByApp.get(g.appId);
+		if (!found) return toBasicSteamCard(g);
+		return g.playtimeMinutes !== undefined
+			? { ...found, playtimeMinutes: g.playtimeMinutes ?? 0 }
+			: found;
+	});
 	return visibility ? applyGameVisibility(deps, visibility, games) : games;
 }
 
@@ -260,7 +248,7 @@ export const steam = mountSteamPopupRoutes(new Hono<ApiEnv>(), {
 			const wantsStream = c.req.query('stream') === '1';
 
 			const [ownerVisibility, ownedLive] = await Promise.all([
-				ownerOfStoreAccount(deps, 'steam', steamId).then((owner) => getGameVisibility(deps, owner)),
+				getSteamAccountVisibility(deps, steamId),
 				fetchSteamOwnedGames(deps, steamId)
 			]);
 			let ownedGames: SteamCardInput[] = ownedLive.games.map((g) => ({

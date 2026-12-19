@@ -1,16 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import type { ServerDeps } from '../deps';
+import { DomainError } from '../errors';
+import { isSteamId64 } from '../providers/utils';
 import { safeParse } from './catalog';
 import { chunk } from './chunk';
 import { steamFamilyApps, steamFamilyGroups, steamFamilyMembers } from './schema';
 
 const STEAM_FAMILY_MAX_MEMBERS = 6;
-const STEAM_ID64 = /^7656119\d{10}$/;
-
-export function isSteamId64(value: string): boolean {
-	return STEAM_ID64.test(value);
-}
 
 export type SteamFamilyRecord = {
 	id: string;
@@ -34,27 +31,10 @@ export type SharedFamilyApp = {
 
 /** A family as read from Steam with the user's token. */
 export type SteamFamilySync = {
-	steamFamilyGroupId: string;
 	name: string | null;
 	memberSteamIds: string[];
 	apps: SharedFamilyApp[];
 };
-
-export class SteamFamilyError extends Error {
-	readonly code: 'family_invalid_members' | 'family_max_members';
-	readonly params?: { max: number };
-
-	constructor(
-		message: string,
-		code: 'family_invalid_members' | 'family_max_members',
-		params?: { max: number }
-	) {
-		super(message);
-		this.name = 'SteamFamilyError';
-		this.code = code;
-		this.params = params;
-	}
-}
 
 export async function getSteamFamily(
 	deps: ServerDeps,
@@ -94,31 +74,51 @@ export async function getSteamFamilyApps(
 		.select()
 		.from(steamFamilyApps)
 		.where(eq(steamFamilyApps.groupId, groupId));
-	return rows.map((row) => {
-		const parsed = safeParse<unknown>(row.ownerSteamIdsJson, []);
-		return {
-			appId: row.appId,
-			name: row.name,
-			ownerSteamIds: Array.isArray(parsed)
-				? parsed.filter((id): id is string => typeof id === 'string')
-				: [],
-			shareable: row.shareable
-		};
-	});
+	return rows.map((row) => ({
+		appId: row.appId,
+		name: row.name,
+		ownerSteamIds: safeParse<string[]>(row.ownerSteamIdsJson, []),
+		shareable: row.shareable
+	}));
 }
 
-async function writeSteamFamily(
+/** Saves a user's Steam family, replacing any earlier group, members, and shared apps. */
+export async function writeSteamFamily(
 	deps: ServerDeps,
 	userId: string,
 	ownSteamId: string,
-	opts: {
-		source: 'manual' | 'steam_sync';
-		otherSteamIds: string[];
-		steamFamilyGroupId: string | null;
-		name: string | null;
-		apps?: SharedFamilyApp[];
-	}
+	input:
+		| { source: 'manual'; memberSteamIds: string[] }
+		| { source: 'steam_sync'; sync: SteamFamilySync }
 ): Promise<SteamFamilyRecord> {
+	let otherSteamIds: string[];
+	let name: string | null;
+	let apps: SharedFamilyApp[] = [];
+
+	if (input.source === 'manual') {
+		otherSteamIds = [...new Set(input.memberSteamIds)].filter((id) => id !== ownSteamId);
+		if (otherSteamIds.some((id) => !isSteamId64(id))) {
+			throw new DomainError(
+				400,
+				'family_invalid_members',
+				'Every member needs a valid Steam account.'
+			);
+		}
+		if (otherSteamIds.length + 1 > STEAM_FAMILY_MAX_MEMBERS) {
+			throw new DomainError(
+				400,
+				'family_max_members',
+				`A Steam family has at most ${STEAM_FAMILY_MAX_MEMBERS} members, you included.`,
+				{ max: STEAM_FAMILY_MAX_MEMBERS }
+			);
+		}
+		name = null;
+	} else {
+		otherSteamIds = input.sync.memberSteamIds;
+		name = input.sync.name;
+		apps = input.sync.apps;
+	}
+
 	await deps.ready();
 	const db = deps.db;
 	const now = Date.now();
@@ -128,16 +128,15 @@ async function writeSteamFamily(
 		.where(eq(steamFamilyGroups.ownerUserId, userId))
 		.get();
 	const groupId = existing?.id ?? randomUUID();
-	const memberIds = [ownSteamId, ...new Set(opts.otherSteamIds.filter((id) => id !== ownSteamId))];
-	const syncedAt = opts.source === 'steam_sync' ? now : null;
+	const memberIds = [ownSteamId, ...new Set(otherSteamIds.filter((id) => id !== ownSteamId))];
+	const syncedAt = input.source === 'steam_sync' ? now : null;
 	const fields = {
-		source: opts.source,
-		steamFamilyGroupId: opts.steamFamilyGroupId,
-		name: opts.name,
+		source: input.source,
+		name,
 		syncedAt,
 		updatedAt: now
 	};
-	const appRows = (opts.apps ?? []).map((app) => ({
+	const appRows = apps.map((app) => ({
 		groupId,
 		appId: app.appId,
 		name: app.name,
@@ -165,71 +164,12 @@ async function writeSteamFamily(
 
 	return {
 		id: groupId,
-		source: opts.source,
+		source: input.source,
 		enabled: existing?.enabled ?? true,
 		memberSteamIds: memberIds,
-		name: opts.name,
+		name,
 		syncedAt
 	};
-}
-
-/** Saves the members the user picked by hand, replacing any earlier group. */
-export async function saveManualSteamFamily(
-	deps: ServerDeps,
-	userId: string,
-	ownSteamId: string,
-	otherSteamIds: string[]
-): Promise<SteamFamilyRecord> {
-	const others = [...new Set(otherSteamIds)].filter((id) => id !== ownSteamId);
-	if (others.some((id) => !isSteamId64(id))) {
-		throw new SteamFamilyError(
-			'Every member needs a valid Steam account.',
-			'family_invalid_members'
-		);
-	}
-	if (others.length + 1 > STEAM_FAMILY_MAX_MEMBERS) {
-		throw new SteamFamilyError(
-			`A Steam family has at most ${STEAM_FAMILY_MAX_MEMBERS} members, you included.`,
-			'family_max_members',
-			{ max: STEAM_FAMILY_MAX_MEMBERS }
-		);
-	}
-	return writeSteamFamily(deps, userId, ownSteamId, {
-		source: 'manual',
-		otherSteamIds: others,
-		steamFamilyGroupId: null,
-		name: null
-	});
-}
-
-/** Saves the family as Steam reported it, replacing any earlier group, members, and shared apps. */
-export async function saveSyncedSteamFamily(
-	deps: ServerDeps,
-	userId: string,
-	ownSteamId: string,
-	sync: SteamFamilySync
-): Promise<SteamFamilyRecord> {
-	return writeSteamFamily(deps, userId, ownSteamId, {
-		source: 'steam_sync',
-		otherSteamIds: sync.memberSteamIds,
-		steamFamilyGroupId: sync.steamFamilyGroupId,
-		name: sync.name,
-		apps: sync.apps
-	});
-}
-
-export async function setSteamFamilyEnabled(
-	deps: ServerDeps,
-	userId: string,
-	enabled: boolean
-): Promise<boolean> {
-	await deps.ready();
-	const updated = await deps.db
-		.update(steamFamilyGroups)
-		.set({ enabled, updatedAt: Date.now() })
-		.where(eq(steamFamilyGroups.ownerUserId, userId))
-		.returning({ id: steamFamilyGroups.id });
-	return updated.length > 0;
 }
 
 /** Removes the group, its members and its library; foreign-key cascades are not relied on. */

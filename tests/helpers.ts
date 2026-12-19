@@ -2,7 +2,7 @@ import type { Client } from '@libsql/client';
 import { expect } from 'vitest';
 import { STEAM_PROOF_COOKIE, signSteamProof } from '../src/lib/server/api/shared';
 import type { UpsertListingInput } from '../src/lib/server/db/catalog';
-import { SecondaryAccountError } from '../src/lib/server/db/secondary-accounts';
+import { DomainError } from '../src/lib/server/errors';
 
 export function urlOf(input: string | URL | Request): string {
 	return typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
@@ -90,7 +90,7 @@ export function extractCookies(res: Response): string {
 export function secondAccountProblem(run: Promise<unknown>) {
 	return run.then(
 		() => null,
-		(err: unknown) => (err instanceof SecondaryAccountError ? err.problem : err)
+		(err: unknown) => (err instanceof DomainError ? err.code : err)
 	);
 }
 
@@ -194,4 +194,42 @@ export function mockEpicApi(config: {
 	});
 
 	return { fetch, killedTokens };
+}
+
+export function mockSteamApi(config: {
+	ownedGames?: (url: URL, steamId: string) => Response | undefined;
+	friendList?: (url: URL, steamId: string) => Response | undefined;
+	friendsListService?: (url: URL) => Response | undefined;
+	playerSummaries?: (url: URL, steamIds: string[]) => Response | undefined;
+	familyGroup?: (url: URL) => Response | undefined;
+	sharedLibraryApps?: (url: URL) => Response | undefined;
+	appDetails?: (url: URL, appIds: string) => Response | undefined;
+	fallback?: (url: string, init?: RequestInit) => Response | Promise<Response> | undefined | void;
+}): typeof fetch {
+	return mockFetch((rawUrl, init) => {
+		const url = new URL(rawUrl);
+		if (config.ownedGames && rawUrl.includes('GetOwnedGames')) {
+			return config.ownedGames(url, url.searchParams.get('steamid') ?? '');
+		}
+		if (config.friendList && rawUrl.includes('GetFriendList')) {
+			return config.friendList(url, url.searchParams.get('steamid') ?? '');
+		}
+		if (config.friendsListService && rawUrl.includes('IFriendsListService/GetFriendsList')) {
+			return config.friendsListService(url);
+		}
+		if (config.playerSummaries && rawUrl.includes('GetPlayerSummaries')) {
+			const ids = url.searchParams.get('steamids')?.split(',').filter(Boolean) ?? [];
+			return config.playerSummaries(url, ids);
+		}
+		if (config.familyGroup && rawUrl.includes('GetFamilyGroupForUser')) {
+			return config.familyGroup(url);
+		}
+		if (config.sharedLibraryApps && rawUrl.includes('GetSharedLibraryApps')) {
+			return config.sharedLibraryApps(url);
+		}
+		if (config.appDetails && rawUrl.includes('appdetails')) {
+			return config.appDetails(url, url.searchParams.get('appids') ?? '');
+		}
+		return config.fallback?.(rawUrl, init);
+	});
 }

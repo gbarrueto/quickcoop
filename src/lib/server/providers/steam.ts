@@ -42,7 +42,7 @@ const STEAM_ADULT_DESCRIPTORS = new Set([3, 4]);
 const STEAM_FAMILY_SHARING_CATEGORY = 62;
 const STEAM_REGIONAL_PRICE_TTL_SECONDS = 6 * 60 * 60;
 
-export type SteamOwnedGame = {
+type SteamOwnedGame = {
 	appid: number;
 	name?: string;
 	playtime_forever?: number;
@@ -78,16 +78,18 @@ function getSteamApiKey(): string {
 	return key;
 }
 
+type SteamApiOptions = {
+	auth?: 'server' | { kind: 'token'; token: string } | { kind: 'key'; key: string };
+	onUnauthorized?: 'null';
+	optional?: boolean;
+	timeoutMs?: number;
+};
+
 export async function callSteamApi<T>(
 	deps: ServerDeps,
 	path: string,
 	params: Record<string, string> = {},
-	options: {
-		auth?: 'server' | { kind: 'token'; token: string } | { kind: 'key'; key: string };
-		onUnauthorized?: 'null' | 'throw';
-		optional?: boolean;
-		timeoutMs?: number;
-	} = {}
+	options: SteamApiOptions = {}
 ): Promise<T | null> {
 	const authParams: Record<string, string> =
 		options.auth === 'server'
@@ -98,31 +100,11 @@ export async function callSteamApi<T>(
 					? { key: options.auth.key }
 					: {};
 	const query = new URLSearchParams({ ...authParams, ...params });
-	const label = `Steam ${path.split('/')[1] ?? path}`;
-
-	let res: Response;
-	try {
-		res = await deps.fetch(`${STEAM_API_BASE}/${path}/?${query}`, {
-			signal: AbortSignal.timeout(options.timeoutMs ?? FETCH_TIMEOUT_MS)
-		});
-	} catch {
-		if (options.optional) return null;
-		// No `cause`: the fetch error can carry the request URL, which holds the player's credential.
-		throw new Error(`${label} could not be reached`);
-	}
-	if ((res.status === 401 || res.status === 403) && options.onUnauthorized === 'null') {
-		return null;
-	}
-	if (!res.ok) {
-		if (options.optional) return null;
-		throw new Error(`${label} failed (${res.status})`);
-	}
-	try {
-		return (await res.json()) as T;
-	} catch {
-		if (options.optional) return null;
-		throw new Error(`${label} returned invalid JSON`);
-	}
+	return fetchJson<T>(deps, `${STEAM_API_BASE}/${path}/?${query}`, {
+		timeoutMs: options.timeoutMs ?? FETCH_TIMEOUT_MS,
+		onUnauthorized: options.onUnauthorized,
+		errorLabel: options.optional ? undefined : `Steam ${path.split('/')[1] ?? path}`
+	});
 }
 
 function toPlainText(html: string | null | undefined): string | null {
@@ -212,10 +194,11 @@ export async function verifySteamOpenIdCallback(
 	return /is_valid\s*:\s*true/i.test(body) ? idMatch[1] : null;
 }
 
-async function fetchPlayerSummaries(
+/** Public name, avatar and visibility of Steam accounts; unknown ids are left out. */
+export async function fetchSteamProfiles(
 	deps: ServerDeps,
 	steamIds: string[]
-): Promise<SteamPlayerSummary[]> {
+): Promise<SteamProfile[]> {
 	if (steamIds.length === 0) return [];
 	const chunkResults = await mapWithConcurrency(chunk(steamIds, 100), 3, async (batch) => {
 		const data = await callSteamApi<{ response?: { players?: SteamPlayerSummary[] } }>(
@@ -227,16 +210,7 @@ async function fetchPlayerSummaries(
 		return Array.isArray(data?.response?.players) ? data.response.players : [];
 	});
 
-	return chunkResults.flat();
-}
-
-/** Public name, avatar and visibility of Steam accounts; unknown ids are left out. */
-export async function fetchSteamProfiles(
-	deps: ServerDeps,
-	steamIds: string[]
-): Promise<SteamProfile[]> {
-	const summaries = await fetchPlayerSummaries(deps, steamIds);
-	return summaries.map((p) => ({
+	return chunkResults.flat().map((p) => ({
 		steamId: p.steamid,
 		name: p.personaname?.trim() || p.steamid,
 		avatar: p.avatarfull || p.avatarmedium || p.avatar || null,
@@ -274,53 +248,66 @@ export async function resolveSteamAccount(deps: ServerDeps, input: string): Prom
  * `include_all_free_games` brings free library games that were never played or lack a license,
  * which `include_played_free_games` alone misses.
  */
-export const STEAM_OWNED_GAMES_PARAMS = {
+const STEAM_OWNED_GAMES_PARAMS = {
 	include_appinfo: '1',
 	include_played_free_games: '1',
 	include_all_free_games: '1'
 };
 
-export async function fetchSteamOwnedGames(
+export async function requestSteamOwnedGames(
 	deps: ServerDeps,
-	steamId: string
-): Promise<{ games: SteamOwnedGame[]; isPrivate: boolean }> {
+	steamId: string,
+	options?: SteamApiOptions
+): Promise<{ game_count?: number; games?: SteamOwnedGame[] } | null> {
 	const data = await callSteamApi<{
 		response?: { game_count?: number; games?: SteamOwnedGame[] };
 	}>(
 		deps,
 		'IPlayerService/GetOwnedGames/v1',
 		{ steamid: steamId, ...STEAM_OWNED_GAMES_PARAMS },
-		{ auth: 'server' }
+		{ auth: 'server', ...options }
 	);
-	const games = Array.isArray(data?.response?.games) ? data.response.games : [];
+	return data ? (data.response ?? {}) : null;
+}
+
+export async function fetchSteamOwnedGames(
+	deps: ServerDeps,
+	steamId: string
+): Promise<{ games: SteamOwnedGame[]; isPrivate: boolean }> {
+	const response = await requestSteamOwnedGames(deps, steamId);
+	const games = Array.isArray(response?.games) ? response.games : [];
 
 	if (games.length > 0) {
 		return { games, isPrivate: false };
 	}
 
-	const [profile] = await fetchPlayerSummaries(deps, [steamId]);
-	const profilePrivate = profile ? profile.communityvisibilitystate !== 3 : false;
-	const gamesHidden =
-		data?.response?.games === undefined && data?.response?.game_count === undefined;
+	const [profile] = await fetchSteamProfiles(deps, [steamId]);
+	const gamesHidden = response?.games === undefined && response?.game_count === undefined;
 
-	return { games: [], isPrivate: profilePrivate || gamesHidden };
+	return { games: [], isPrivate: Boolean(profile?.isPrivate) || gamesHidden };
 }
 
-const FRIEND_IDS_TTL_MS = 5 * 60_000;
+const FRIEND_IDS_TTL_SECONDS = 5 * 60;
 
-async function requestSteamFriendIds(deps: ServerDeps, steamId: string): Promise<string[] | null> {
-	const data = await callSteamApi<{ friendslist?: { friends?: Array<{ steamid: string }> } }>(
+export async function requestSteamFriendList(
+	deps: ServerDeps,
+	steamId: string,
+	options?: SteamApiOptions
+): Promise<string[] | null> {
+	const data = await callSteamApi<{ friendslist?: { friends?: Array<{ steamid?: string }> } }>(
 		deps,
 		'ISteamUser/GetFriendList/v1',
 		{ steamid: steamId, relationship: 'friend' },
-		{ auth: 'server', onUnauthorized: 'null' }
+		{ auth: 'server', onUnauthorized: 'null', ...options }
 	);
-	return data ? (data.friendslist?.friends ?? []).map((f) => f.steamid).filter(Boolean) : null;
+	const friends = data?.friendslist?.friends;
+	if (!friends) return null;
+	return friends.map((f) => f.steamid ?? '').filter(isSteamId64);
 }
 
 async function readSteamFriendIds(deps: ServerDeps, steamId: string): Promise<string[] | null> {
 	return (
-		(await requestSteamFriendIds(deps, steamId)) ?? (await getSavedSteamFriendIds(deps, steamId))
+		(await requestSteamFriendList(deps, steamId)) ?? (await getSavedSteamFriendIds(deps, steamId))
 	);
 }
 
@@ -336,20 +323,13 @@ export function forgetSteamFriendIds(deps: ServerDeps, steamId: string): void {
  * The SteamID64s of an account's Steam friends; empty when the list is private and was not saved.
  */
 export async function fetchSteamFriendIds(deps: ServerDeps, steamId: string): Promise<Set<string>> {
-	const cacheKey = friendIdsCacheKey(steamId);
-	const hit = deps.memoryCache.get(cacheKey);
-	if (hit && hit.expiresAt > Date.now()) return new Set(hit.value as string[]);
-
-	const running = deps.inFlightFetches.get(cacheKey) as Promise<string[]> | undefined;
-	const request =
-		running ??
-		readSteamFriendIds(deps, steamId)
-			.then((ids) => ids ?? [])
-			.finally(() => deps.inFlightFetches.delete(cacheKey));
-	if (!running) deps.inFlightFetches.set(cacheKey, request);
-	const ids = await request;
-	deps.memoryCache.set(cacheKey, { value: ids, expiresAt: Date.now() + FRIEND_IDS_TTL_MS });
-	return new Set(ids);
+	const { value } = await getOrFetchCached<string[]>(
+		deps,
+		friendIdsCacheKey(steamId),
+		async () => (await readSteamFriendIds(deps, steamId)) ?? [],
+		{ ttlSeconds: FRIEND_IDS_TTL_SECONDS, memoryOnly: true }
+	);
+	return new Set(value);
 }
 
 export async function fetchSteamFriends(
@@ -359,8 +339,8 @@ export async function fetchSteamFriends(
 	const rawIds = await readSteamFriendIds(deps, steamId);
 	if (rawIds === null) return { friends: [], isPrivate: true };
 	if (rawIds.length === 0) {
-		const [self] = await fetchPlayerSummaries(deps, [steamId]);
-		return { friends: [], isPrivate: self ? self.communityvisibilitystate !== 3 : false };
+		const [self] = await fetchSteamProfiles(deps, [steamId]);
+		return { friends: [], isPrivate: Boolean(self?.isPrivate) };
 	}
 
 	return { friends: await describeSteamFriends(deps, rawIds), isPrivate: false };
@@ -492,7 +472,6 @@ async function fetchSteamAppDetails(
 		tags,
 		coopModes,
 		rating: d.metacritic?.score ?? null,
-		maxPlayers: null,
 		price,
 		providerMeta: {
 			appId,
@@ -590,12 +569,11 @@ function toSteamGameCard(source: GameCardListingSource): GameCard {
 export async function buildSteamGameDetails(
 	deps: ServerDeps,
 	appIds: number[],
-	options?: { maxNew?: number; includeNsfw?: boolean; cachedMap?: Map<string, CachedListing> }
-): Promise<{ games: GameCard[]; excludedAppIds: Set<number> }> {
+	options?: { maxNew?: number; cachedMap?: Map<string, CachedListing> }
+): Promise<GameCard[]> {
 	const uniqueIds = [...new Set(appIds.filter((id) => Number.isInteger(id) && id > 0))];
-	if (uniqueIds.length === 0) return { games: [], excludedAppIds: new Set() };
+	if (uniqueIds.length === 0) return [];
 
-	const includeNsfw = options?.includeNsfw ?? false;
 	const maxNew = options?.maxNew ?? 40;
 
 	const cachedMap =
@@ -624,22 +602,15 @@ export async function buildSteamGameDetails(
 	const inputByStoreId = new Map(upsertInputs.map((i) => [i.storeGameId, i]));
 
 	const games: GameCard[] = [];
-	const excludedAppIds = new Set<number>();
-
 	for (const appId of uniqueIds) {
 		const storeId = String(appId);
 		const source =
 			(newlyUpsertedIds.has(storeId) ? inputByStoreId.get(storeId) : undefined) ??
 			cachedMap.get(storeId);
-		if (!source) continue;
-		if (!includeNsfw && source.providerMeta?.isNsfw === true) {
-			excludedAppIds.add(appId);
-			continue;
-		}
-		games.push(toSteamGameCard(source));
+		if (source) games.push(toSteamGameCard(source));
 	}
 
-	return { games, excludedAppIds };
+	return games;
 }
 
 async function findExactSteamMatchId(deps: ServerDeps, searchName: string): Promise<number> {

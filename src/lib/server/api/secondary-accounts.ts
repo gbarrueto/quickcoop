@@ -1,25 +1,19 @@
+import { and, eq } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { hashIdFromString } from '$lib/domain/matching';
 import type { GameCard } from '$lib/types';
-import { getCachedListings } from '../db/catalog';
+import { listSecondaryAccounts, saveSecondaryAccount, type SecondaryAccount } from '../db/accounts';
+import { getEpicOwnedListings, replaceEpicOwnedListings } from '../db/catalog';
 import { applyGameVisibility, getGameVisibility } from '../db/game-visibility';
-import {
-	deleteSecondaryAccount,
-	getSecondaryAccountGames,
-	listSecondaryAccounts,
-	replaceSecondaryAccountGames,
-	saveSecondaryAccount,
-	type SecondaryAccount
-} from '../db/secondary-accounts';
+import { secondaryAccounts as secondaryAccountsTable } from '../db/schema';
 import type { ServerDeps } from '../deps';
-import { isEpicDlc, persistEpicBasicListings } from '../providers/epic';
-import { fetchEpicCatalogBulkForSync, fetchEpicLibraryRecords } from '../providers/epic-account';
+import { isEpicDlc } from '../providers/epic';
+import { syncEpicWithCode } from '../providers/epic-account';
 import { fetchSteamOwnedGames, fetchSteamProfiles } from '../providers/steam';
 import {
 	epicCodeSchema,
 	mountSteamPopupRoutes,
 	onFailure,
-	readEpicWithCode,
 	requireUser,
 	respondEpicLibrary,
 	zodJson,
@@ -31,21 +25,13 @@ const SIGN_IN_REQUIRED = 'Sign in to add an additional account.';
 const STEAM_CALLBACK_PATH = '/api/secondary-accounts/steam/callback';
 const requireSecondUser = requireUser(SIGN_IN_REQUIRED, 'second_sign_in');
 
-type PublicSecondaryAccount = Omit<SecondaryAccount, 'provider'> & {
-	store: SecondaryAccount['provider'];
-	gamesCount: number | null;
-};
-
-async function toPublic(
-	deps: ServerDeps,
-	account: SecondaryAccount
-): Promise<PublicSecondaryAccount> {
-	const { provider, ...rest } = account;
+async function withGamesCount(deps: ServerDeps, account: SecondaryAccount) {
 	const gamesCount =
-		provider === 'epic'
-			? (await getSecondaryAccountGames(deps, account.id)).filter((g) => !isEpicDlc(g)).length
+		account.store === 'epic'
+			? (await getEpicOwnedListings(deps, { accountId: account.id })).filter((g) => !isEpicDlc(g))
+					.length
 			: null;
-	return { ...rest, store: provider, gamesCount };
+	return { ...account, gamesCount };
 }
 
 type LibraryEntry = Pick<GameCard, 'appId' | 'name'>;
@@ -81,11 +67,21 @@ export const secondaryAccounts = mountSteamPopupRoutes(new Hono<ApiEnv>(), {
 	.get('/', requireSecondUser, async (c) => {
 		const deps = c.var.deps;
 		const accounts = await listSecondaryAccounts(deps, c.get('userId'));
-		return c.json({ accounts: await Promise.all(accounts.map((a) => toPublic(deps, a))) });
+		return c.json({ accounts: await Promise.all(accounts.map((a) => withGamesCount(deps, a))) });
 	})
 	.delete('/:id', requireSecondUser, async (c) => {
-		const removed = await deleteSecondaryAccount(c.var.deps, c.get('userId'), c.req.param('id'));
-		return removed
+		const deps = c.var.deps;
+		await deps.ready();
+		const removed = await deps.db
+			.delete(secondaryAccountsTable)
+			.where(
+				and(
+					eq(secondaryAccountsTable.id, c.req.param('id')),
+					eq(secondaryAccountsTable.userId, c.get('userId'))
+				)
+			)
+			.returning({ id: secondaryAccountsTable.id });
+		return removed.length > 0
 			? c.json({ removed: true })
 			: c.json({ error: 'Not found', code: 'not_found' }, 404);
 	})
@@ -100,41 +96,28 @@ export const secondaryAccounts = mountSteamPopupRoutes(new Hono<ApiEnv>(), {
 		async (c) => {
 			const deps = c.var.deps;
 			const userId = c.get('userId');
+			let account!: SecondaryAccount;
 
-			const { tokens, result } = await readEpicWithCode(
-				deps,
-				c.req.valid('json').authorizationCode,
-				async (tok) => {
-					const library = await fetchEpicLibraryRecords(deps, tok.access_token);
-					const bulk = await fetchEpicCatalogBulkForSync(deps, tok.access_token, library.records);
-					return { library, bulk };
+			const result = await syncEpicWithCode(deps, c.req.valid('json').authorizationCode, {
+				// Check before saving any game, so a refused account leaves nothing behind.
+				beforePersist: async (identity) => {
+					account = await saveSecondaryAccount(
+						deps,
+						userId,
+						'epic',
+						identity.accountId,
+						identity.displayName
+					);
 				}
-			);
+			});
+			await replaceEpicOwnedListings(deps, { accountId: account.id }, result.listingIds, {
+				preserveExistingOnTruncated: result.truncated
+			});
 
-			// Check before saving any game, so a refused account leaves nothing behind.
-			const account = await saveSecondaryAccount(
-				deps,
-				userId,
-				'epic',
-				tokens.account_id,
-				tokens.displayName ?? null
-			);
-			const { listingIds, gamesCount } = await persistEpicBasicListings(
-				deps,
-				result.library.records,
-				result.bulk
-			);
-			// A cut-short read keeps what the account had, rather than dropping games Epic didn't list.
-			const previous = result.library.truncated
-				? (await getSecondaryAccountGames(deps, account.id)).map((g) => g.storeGameId)
-				: [];
-			const kept =
-				previous.length > 0
-					? [...(await getCachedListings(deps, 'epic', previous)).values()].map((l) => l.listingId)
-					: [];
-			await replaceSecondaryAccountGames(deps, account.id, [...kept, ...listingIds]);
-
-			return c.json({ account: await toPublic(deps, account), gamesCount });
+			return c.json({
+				account: await withGamesCount(deps, account),
+				gamesCount: result.gamesCount
+			});
 		}
 	)
 	.get(
@@ -149,7 +132,7 @@ export const secondaryAccounts = mountSteamPopupRoutes(new Hono<ApiEnv>(), {
 			);
 			if (!account) return c.json({ error: 'Not found', code: 'not_found' }, 404);
 
-			const storeGameIds = (await getSecondaryAccountGames(deps, account.id)).map(
+			const storeGameIds = (await getEpicOwnedListings(deps, { accountId: account.id })).map(
 				(g) => g.storeGameId
 			);
 			return respondEpicLibrary(c, {
@@ -176,7 +159,7 @@ export const secondaryAccounts = mountSteamPopupRoutes(new Hono<ApiEnv>(), {
 		const libraries: Record<'steam' | 'epic', LibraryEntry[]> = { steam: [], epic: [] };
 		await Promise.all(
 			accounts.map(async (account) => {
-				if (account.provider === 'steam') {
+				if (account.store === 'steam') {
 					// A second account that turned private adds nothing; the friend still counts.
 					const owned = await fetchSteamOwnedGames(deps, account.accountId).catch(() => null);
 					for (const game of owned?.games ?? []) {
@@ -187,7 +170,7 @@ export const secondaryAccounts = mountSteamPopupRoutes(new Hono<ApiEnv>(), {
 					}
 					return;
 				}
-				for (const row of await getSecondaryAccountGames(deps, account.id)) {
+				for (const row of await getEpicOwnedListings(deps, { accountId: account.id })) {
 					if (isEpicDlc(row)) continue;
 					libraries.epic.push({ appId: hashIdFromString(row.storeGameId), name: row.title });
 				}
