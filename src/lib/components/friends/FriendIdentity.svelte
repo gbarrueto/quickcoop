@@ -3,6 +3,7 @@
 	import Avatar from '$lib/components/Avatar.svelte';
 	import StoreIcons from './StoreIcons.svelte';
 	import { getInitials, getProfileAvatar, getProfileDisplayName } from '$lib/domain/friends';
+	import * as m from '$lib/paraglide/messages.js';
 	import type { FriendProfile } from '$lib/types';
 
 	let { profile, status }: { profile: FriendProfile; status?: Snippet } = $props();
@@ -23,7 +24,7 @@
 		<StoreIcons identities={profile.identities} />
 		{#if qcoop}
 			<span
-				title={qcoop.qcoopUsername ? `QuickCoop user: ${qcoop.qcoopUsername}` : undefined}
+				title={qcoop.qcoopUsername ? m.friends_qcoop_user_title({ name: qcoop.qcoopUsername }) : undefined}
 				class="shrink-0 rounded-full bg-secondary/15 px-1.5 py-0.5 text-[11px] leading-none font-medium text-secondary"
 			>
 				QCoop

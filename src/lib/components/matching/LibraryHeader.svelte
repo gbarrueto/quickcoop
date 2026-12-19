@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { Filter, Sparkles, Users } from '@lucide/svelte';
+	import * as m from '$lib/paraglide/messages.js';
 	import { friendsStore } from '$lib/stores/friends.svelte';
 	import { libraryStore } from '$lib/stores/library.svelte';
 	import { matchingStore } from '$lib/stores/matching.svelte';
@@ -25,25 +26,31 @@
 
 	let countSubtitle = $derived.by(() => {
 		if (libraryStore.loadingLibraries) {
-			return 'Loading your connected libraries...';
+			return m.library_loading();
 		}
 		const visible = matchingStore.visibleGames.length;
 		const shared = matchingStore.sharedGames.length;
 		const total = matchingStore.playableGames.length;
 
 		if (selectedFriendsCount > 0) {
-			const friendLabel =
-				selectedFriendsCount === 1 ? '1 friend' : `${selectedFriendsCount} friends`;
+			const friends =
+				selectedFriendsCount === 1
+					? m.library_friend_one()
+					: m.library_friend_many({ count: selectedFriendsCount });
 			if (visible !== shared) {
-				return `${visible} of ${shared} shared games with ${friendLabel} (${total} total)`;
+				return m.library_sub_shared_filtered({ visible, shared, friends, total });
 			}
-			return `${shared} shared ${shared === 1 ? 'game' : 'games'} with ${friendLabel}`;
+			return shared === 1
+				? m.library_sub_shared_one({ friends })
+				: m.library_sub_shared_many({ shared, friends });
 		}
 
 		if (visible !== total) {
-			return `Showing ${visible} of ${total} ${total === 1 ? 'game' : 'games'}`;
+			return total === 1
+				? m.library_sub_filtered_one({ visible })
+				: m.library_sub_filtered_many({ visible, total });
 		}
-		return `${total} ${total === 1 ? 'game' : 'games'} across connected platforms`;
+		return total === 1 ? m.library_sub_total_one() : m.library_sub_total_many({ total });
 	});
 </script>
 
@@ -51,7 +58,9 @@
 	class="flex flex-wrap items-center justify-between gap-3 border-b border-border/60 px-4 py-3 sm:px-5"
 >
 	<div class="min-w-0">
-		<h2 class="text-lg font-semibold tracking-tight text-foreground sm:text-xl">Your library</h2>
+		<h2 class="text-lg font-semibold tracking-tight text-foreground sm:text-xl">
+			{m.library_title()}
+		</h2>
 		<p class="truncate text-xs text-muted-foreground sm:text-sm">{countSubtitle}</p>
 	</div>
 
@@ -65,7 +74,7 @@
 				: 'border-border/80 bg-background/40 text-foreground/85 hover:border-secondary/60 hover:text-foreground'}"
 		>
 			<Users class="h-3.5 w-3.5" />
-			<span>Co-op / Multiplayer</span>
+			<span>{m.library_coop_toggle()}</span>
 		</button>
 
 		<button
@@ -76,7 +85,7 @@
 				: 'bg-quaternary/30 hover:bg-quaternary/55'}"
 		>
 			<Sparkles class="h-3.5 w-3.5" />
-			<span>Recommendations</span>
+			<span>{m.library_recommendations()}</span>
 		</button>
 
 		<button
@@ -88,7 +97,7 @@
 				: 'bg-primary/15 text-foreground hover:bg-primary/30'}"
 		>
 			<Filter class="h-3.5 w-3.5" />
-			<span>Categories</span>
+			<span>{m.categories_title()}</span>
 			{#if activeCategoriesCount > 0}
 				<span
 					class="ml-0.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-secondary px-1 text-[10px] font-bold text-background"
@@ -107,7 +116,7 @@
 				: 'bg-primary/15 text-foreground hover:bg-primary/30'}"
 		>
 			<Users class="h-3.5 w-3.5" />
-			<span>Friends</span>
+			<span>{m.lobby_friends()}</span>
 			{#if selectedFriendsCount > 0}
 				<span
 					class="ml-0.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-secondary px-1 text-[10px] font-bold text-background"
