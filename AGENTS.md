@@ -5,6 +5,7 @@ These rules apply permanently to every coding agent working in this repository.
 ## 1. Stack & Architecture
 
 - **Framework:** SvelteKit (Svelte 5 runes: `$state`, `$derived`, `$effect`, `$props`, `$bindable`) + Tailwind CSS v4.
+- **i18n:** Paraglide JS (`@inlang/paraglide-js`) configured in `project.inlang/` with flat JSON catalogs in `messages/{es,en,pt,ja}.json` (`es` base locale, cookie `qcoop_locale` + browser language, no URL prefixes).
 - **API:** Unified Hono router in `src/lib/server/api/index.ts`, mounted via `src/routes/api/[...paths]/+server.ts`. Do not add parallel SvelteKit `+server.ts` endpoints unless strictly required.
 - **Database & Auth:** Turso (libSQL) + Drizzle ORM (`src/lib/server/db/`) + Better Auth (`src/lib/server/auth.ts`). Local dev defaults to `file:local.db`; production on Vercel requires `TURSO_DATABASE_URL` + `TURSO_AUTH_TOKEN`.
 - **Migrations:** every change to `schema.ts` ships with its migration from `pnpm db:generate` in the same commit (CI fails otherwise). Deployments migrate their own database during the Vercel build, while the previous version still serves: dropping or renaming a column or table goes in a release after the one that stopped using it. Never edit a migration that has been merged.
@@ -54,3 +55,15 @@ Every visual element, animation, badge, and string must orient the user, communi
 - Never commit `.env*` files, OAuth tokens, or API keys.
 - A Steam `steamLoginSecure` value or web token pasted by the user is used for that one request only: never stored, logged, cached or returned in an error.
 - Follow the zero-token policy for store providers: never persist Epic (or Steam) user OAuth/session tokens in the database, `kv_cache`, cookies, or `localStorage`; always use transient Epic tokens strictly in memory and actively revoke them via `revokeEpicAccessToken` before persistence.
+
+## 6. Internationalization (i18n)
+
+- **No hardcoded UI strings:** Every user-visible label, heading, notice, placeholder, `aria-label`, and fallback client error must come from `import * as m from '$lib/paraglide/messages.js'`. Keep `src/lib/domain/` free of Paraglide imports (pure logic only).
+- **All four locales together:** Whenever you add, rename, or remove a key in `messages/es.json`, update `messages/en.json`, `messages/pt.json`, and `messages/ja.json` in the same change.
+- **Key naming:** Flat `snake_case` keys prefixed by area (`app_*`, `nav_*`, `common_*`, `landing_*`, `auth_*`, `steam_*`, `epic_*`, `import_*`, `lobby_*`, `friends_*`, `family_*`, `matching_*`, `library_*`, `recs_*`, `reqs_*`, `specs_*`, `account_*`, `help_*`, `guide_*`, `privacy_*`, `store_*`).
+- **Locale register:**
+  - `es` (base locale): neutral Spanish (_tú_, no regional slang or voseo).
+  - `en`: concise, literal English.
+  - `pt`: general Portuguese (avoid strong regionalisms).
+  - `ja`: standard UI Japanese (polite `です/ます` in explanations, concise labels on buttons).
+- **Verify:** Run `pnpm check` (compiles `src/lib/paraglide/` and typechecks keys/params) and `pnpm test` (`tests/i18n.test.ts` fails on missing keys, empty values, or mismatched `{placeholders}`).
