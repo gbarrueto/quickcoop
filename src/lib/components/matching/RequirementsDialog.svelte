@@ -16,7 +16,7 @@
 	import { coverImageUrl } from '$lib/domain/covers';
 	import PlatformBadge from '$lib/components/PlatformBadge.svelte';
 	import SpecsFields from '$lib/components/matching/SpecsFields.svelte';
-	import { formatGamePrice, gameMatchKey } from '$lib/domain/matching';
+	import { gameMatchKey } from '$lib/domain/matching';
 	import { storePricesStore } from '$lib/stores/store-prices.svelte';
 	import {
 		evaluateParticipantCompatibility,
@@ -25,13 +25,12 @@
 	} from '$lib/domain/specs';
 	import { getProfileDisplayName } from '$lib/domain/friends';
 	import * as m from '$lib/paraglide/messages.js';
-	import { familyStore } from '$lib/stores/family.svelte';
 	import { friendsStore } from '$lib/stores/friends.svelte';
 	import { gameVisibilityStore } from '$lib/stores/game-visibility.svelte';
-	import { libraryStore } from '$lib/stores/library.svelte';
+	import { matchingStore } from '$lib/stores/matching.svelte';
 	import { sessionStore } from '$lib/stores/session.svelte';
 	import { requirementsStore } from '$lib/stores/requirements.svelte';
-	import type { GameCard, PlayerSystemSpecs, RequirementsParticipant } from '$lib/types';
+	import type { GameCard, RequirementsParticipant } from '$lib/types';
 
 	let {
 		game = null,
@@ -44,29 +43,21 @@
 	let editingParticipantId = $state<string | null>(null);
 	let bannerBroken = $state(false);
 
-	let isOpen = $derived(Boolean(game));
-	let activeGameId = $derived(game?.storeGameId ?? null);
-
 	$effect(() => {
-		if (isOpen && activeGameId) {
-			bannerBroken = false;
-			editingParticipantId = null;
-			untrack(() => {
-				if (game) {
-					void requirementsStore.loadRequirements(game);
-				}
-			});
-		}
+		if (!game) return;
+		bannerBroken = false;
+		editingParticipantId = null;
+		const current = game;
+		untrack(() => {
+			void requirementsStore.loadRequirements(current);
+		});
 	});
 
-	/** Only a signed-in player can hide a game, and only one counted as theirs. */
-	let canHide = $derived.by(() => {
-		if (!game || !sessionStore.user) return false;
-		const key = gameMatchKey(game);
-		return [...libraryStore.allUserGames, ...familyStore.lendableGames].some(
-			(owned) => gameMatchKey(owned) === key
-		);
-	});
+	let canHide = $derived(
+		game && sessionStore.user
+			? matchingStore.playableGames.some((owned) => gameMatchKey(owned) === gameMatchKey(game))
+			: false
+	);
 
 	function hide() {
 		if (!game) return;
@@ -84,9 +75,7 @@
 	);
 	let formattedPrice = $derived(
 		game
-			? formatGamePrice(
-					storePricesStore.priceFor(game.platform === 'steam' ? game.appId : null, game.price)
-				)
+			? storePricesStore.formattedPrice(game.platform === 'steam' ? game.appId : null, game.price)
 			: null
 	);
 	let dlcCount = $derived(game?.dlcs?.length ?? 0);
@@ -99,23 +88,37 @@
 		}))
 	]);
 
-	let hasStructuredSpecs = $derived(
-		Boolean(
-			requirements &&
-				(requirements.os ||
-					requirements.processor ||
-					requirements.graphics ||
-					requirements.memoryGb ||
-					requirements.vramGb ||
-					requirements.storageGb)
-		)
-	);
+	let specRows = $derived.by(() => {
+		if (!requirements) return [];
+		const cpuTierReq = inferCpuTier(requirements.processor);
+		const gpuTierReq = inferGpuTier(requirements.graphics);
+		return [
+			requirements.os && { label: m.reqs_os(), value: requirements.os },
+			requirements.processor && {
+				label: cpuTierReq
+					? `${m.reqs_processor()} ${m.reqs_est_tier({ tier: cpuTierReq })}`
+					: m.reqs_processor(),
+				value: requirements.processor
+			},
+			requirements.graphics && {
+				label: gpuTierReq
+					? `${m.reqs_graphics()} ${m.reqs_est_tier({ tier: gpuTierReq })}`
+					: m.reqs_graphics(),
+				value: requirements.graphics
+			},
+			requirements.memoryGb && { label: m.reqs_memory(), value: `${requirements.memoryGb} GB RAM` },
+			requirements.vramGb && { label: m.reqs_vram(), value: `${requirements.vramGb} GB VRAM` },
+			requirements.storageGb && {
+				label: m.reqs_storage(),
+				value: m.reqs_storage_space({ gb: requirements.storageGb })
+			}
+		].filter((row): row is { label: string; value: string } => Boolean(row));
+	});
 </script>
 
 <Modal open={Boolean(game)} {onClose} maxWidthClass="max-w-2xl">
 	{#if game}
 		<div class="flex flex-col">
-			<!-- Blurred game banner header -->
 			<div class="relative overflow-hidden rounded-t-2xl border-b border-border/60">
 				{#if game.imageUrl && !bannerBroken}
 					<img
@@ -134,7 +137,13 @@
 					<div
 						class="h-20 w-36 shrink-0 overflow-hidden rounded-xl border border-border/70 bg-muted/40 shadow-lg"
 					>
-						<GameCover url={game.imageUrl} alt={game.name} width={144} lazy={false} iconClass="h-7 w-7" />
+						<GameCover
+							url={game.imageUrl}
+							alt={game.name}
+							width={144}
+							lazy={false}
+							iconClass="h-7 w-7"
+						/>
 					</div>
 
 					<div class="min-w-0 flex-1 space-y-2">
@@ -189,7 +198,6 @@
 					</p>
 				{/if}
 
-				<!-- PC Minimum Requirements -->
 				<section class="space-y-2.5">
 					<div class="flex items-center gap-2">
 						<Cpu class="h-4 w-4 text-secondary" />
@@ -210,81 +218,30 @@
 							<AlertTriangle class="h-4 w-4 shrink-0" />
 							<span>{requirementsStore.requirementsError}</span>
 						</div>
-					{:else if requirements && hasStructuredSpecs}
-						{@const cpuTierReq = inferCpuTier(requirements.processor)}
-						{@const gpuTierReq = inferGpuTier(requirements.graphics)}
+					{:else if specRows.length > 0}
 						<dl
 							class="grid grid-cols-1 gap-2 rounded-xl border border-border/70 bg-background/45 p-3.5 text-xs sm:grid-cols-2"
 						>
-							{#if requirements.os}
+							{#each specRows as row (row.label)}
 								<div>
 									<dt class="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-										{m.reqs_os()}
+										{row.label}
 									</dt>
-									<dd class="mt-0.5 text-foreground">{requirements.os}</dd>
+									<dd class="mt-0.5 text-foreground">{row.value}</dd>
 								</div>
-							{/if}
-							{#if requirements.processor}
-								<div>
-									<dt class="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-										{m.reqs_processor()}
-										{cpuTierReq ? m.reqs_est_tier({ tier: cpuTierReq }) : ''}
-									</dt>
-									<dd class="mt-0.5 text-foreground">{requirements.processor}</dd>
-								</div>
-							{/if}
-							{#if requirements.graphics}
-								<div>
-									<dt class="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-										{m.reqs_graphics()}
-										{gpuTierReq ? m.reqs_est_tier({ tier: gpuTierReq }) : ''}
-									</dt>
-									<dd class="mt-0.5 text-foreground">{requirements.graphics}</dd>
-								</div>
-							{/if}
-							{#if requirements.memoryGb}
-								<div>
-									<dt class="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-										{m.reqs_memory()}
-									</dt>
-									<dd class="mt-0.5 text-foreground">{requirements.memoryGb} GB RAM</dd>
-								</div>
-							{/if}
-							{#if requirements.vramGb}
-								<div>
-									<dt class="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-										{m.reqs_vram()}
-									</dt>
-									<dd class="mt-0.5 text-foreground">{requirements.vramGb} GB VRAM</dd>
-								</div>
-							{/if}
-							{#if requirements.storageGb}
-								<div>
-									<dt class="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-										{m.reqs_storage()}
-									</dt>
-									<dd class="mt-0.5 text-foreground">
-										{m.reqs_storage_space({ gb: requirements.storageGb })}
-									</dd>
-								</div>
-							{/if}
+							{/each}
 						</dl>
-					{:else if requirements?.rawText}
-						<p
-							class="rounded-xl border border-border/70 bg-background/45 p-3.5 text-xs whitespace-pre-line text-muted-foreground"
-						>
-							{requirements.rawText}
-						</p>
 					{:else}
 						<p
-							class="rounded-xl border border-border/70 bg-background/45 px-4 py-3 text-xs text-muted-foreground"
+							class="rounded-xl border border-border/70 bg-background/45 text-xs text-muted-foreground {requirements?.rawText
+								? 'p-3.5 whitespace-pre-line'
+								: 'px-4 py-3'}"
 						>
-							{m.reqs_none_found()}
+							{requirements?.rawText ?? m.reqs_none_found()}
 						</p>
 					{/if}
 				</section>
 
-				<!-- Participant Compatibility Breakdown -->
 				<section class="space-y-2.5">
 					<h3 class="text-sm font-semibold text-foreground">
 						{participants.length === 1
@@ -304,11 +261,12 @@
 								<div class="flex flex-wrap items-center justify-between gap-2">
 									<div class="flex items-center gap-2">
 										{#if evaluation && evaluation.checks.length > 0}
-											{#if evaluation.allChecksPass}
-												<CheckCircle2 class="h-4 w-4 text-emerald-400" />
-											{:else}
-												<XCircle class="h-4 w-4 text-red-400" />
-											{/if}
+											{@const StatusIcon = evaluation.allChecksPass ? CheckCircle2 : XCircle}
+											<StatusIcon
+												class="h-4 w-4 {evaluation.allChecksPass
+													? 'text-emerald-400'
+													: 'text-red-400'}"
+											/>
 										{/if}
 										<span class="text-xs font-semibold text-foreground sm:text-sm">
 											{participant.name}
@@ -344,16 +302,15 @@
 								{#if evaluation && evaluation.checks.length > 0}
 									<div class="mt-2.5 flex flex-wrap gap-1.5">
 										{#each evaluation.checks as check (check.key)}
+											{@const CheckIcon = check.pass ? CheckCircle2 : XCircle}
 											<span
 												class="inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-medium {check.pass
 													? 'border-emerald-400/30 bg-emerald-500/10 text-emerald-200'
 													: 'border-red-400/35 bg-red-500/15 text-red-200'}"
 											>
-												{#if check.pass}
-													<CheckCircle2 class="h-3 w-3 text-emerald-400" />
-												{:else}
-													<XCircle class="h-3 w-3 text-red-400" />
-												{/if}
+												<CheckIcon
+													class="h-3 w-3 {check.pass ? 'text-emerald-400' : 'text-red-400'}"
+												/>
 												{check.label}
 											</span>
 										{/each}
@@ -381,11 +338,7 @@
 						<p class="text-sm text-muted-foreground">
 							{m.reqs_hide_game_note()}
 						</p>
-						<button
-							type="button"
-							onclick={hide}
-							class="pill-btn is-sm is-ghost gap-1.5"
-						>
+						<button type="button" onclick={hide} class="pill-btn is-sm is-ghost gap-1.5">
 							<EyeOff class="h-3.5 w-3.5" />
 							{m.reqs_hide_game()}
 						</button>

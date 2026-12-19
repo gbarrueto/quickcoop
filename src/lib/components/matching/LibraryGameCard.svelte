@@ -1,7 +1,6 @@
 <script lang="ts">
 	import PlatformBadge from '$lib/components/PlatformBadge.svelte';
 	import GameCover from '$lib/components/GameCover.svelte';
-	import { formatGamePrice } from '$lib/domain/matching';
 	import { matchingStore } from '$lib/stores/matching.svelte';
 	import { storePricesStore } from '$lib/stores/store-prices.svelte';
 	import type { GameCard } from '$lib/types';
@@ -22,9 +21,7 @@
 	const COVER_SIZES = '(min-width: 1536px) 20vw, (min-width: 1280px) 25vw, (min-width: 640px) 33vw, 50vw';
 
 	let formattedPrice = $derived(
-		formatGamePrice(
-			storePricesStore.priceFor(game.platform === 'steam' ? game.appId : null, game.price)
-		)
+		storePricesStore.formattedPrice(game.platform === 'steam' ? game.appId : null, game.price)
 	);
 	let displayTags = $derived((game.tags.length > 0 ? game.tags : (game.coopModes ?? [])).slice(0, 2));
 </script>
@@ -67,7 +64,7 @@
 			{#each displayTags as tag (tag)}
 				<span
 					class="min-w-0 truncate rounded-md border border-border/60 bg-muted/45 px-1.5 py-0.5 text-[10px] text-muted-foreground"
-					>
+				>
 					{tag}
 				</span>
 			{/each}

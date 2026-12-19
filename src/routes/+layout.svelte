@@ -15,7 +15,6 @@
 		void sessionStore.hydrate();
 	});
 
-	// New cloud pattern on every page view: reseed the app.css grain.
 	afterNavigate(() => {
 		const root = document.documentElement;
 		root.style.removeProperty('--grain');

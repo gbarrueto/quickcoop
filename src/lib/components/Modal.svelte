@@ -10,19 +10,26 @@
 		open = $bindable(false),
 		onClose,
 		maxWidthClass = 'max-w-xl',
+		title,
+		subtitle,
+		icon,
+		headerStyle = 'inline',
 		children
 	}: {
 		open: boolean;
 		onClose?: () => void;
 		maxWidthClass?: string;
+		title?: string;
+		subtitle?: string;
+		icon?: Snippet;
+		headerStyle?: 'inline' | 'banner';
 		children: Snippet;
 	} = $props();
 
-	/** A guide opened from a "How?" link inside this dialog. */
+	let dialogEl = $state<HTMLDialogElement | null>(null);
 	let guide = $state<SteamGuideTopic | null>(null);
-	/** The element that opened the guide, focused again when the guide closes. */
 	let guideOpener: HTMLElement | null = null;
-	/** Wide screens show the guide beside the dialog; narrow ones show it in its place. */
+	let previousFocus: HTMLElement | null = null;
 	const wide = new MediaQuery('min-width: 64rem', false);
 
 	setGuidePanel({
@@ -33,7 +40,21 @@
 	});
 
 	$effect(() => {
-		if (!open) guide = null;
+		const el = dialogEl;
+		if (!el) return;
+		if (open) {
+			if (!el.open) {
+				previousFocus =
+					document.activeElement instanceof HTMLElement ? document.activeElement : null;
+				el.showModal();
+			}
+		} else {
+			guide = null;
+			if (el.open) el.close();
+			const target = previousFocus;
+			previousFocus = null;
+			if (target?.isConnected) target.focus();
+		}
 	});
 
 	async function closeGuide() {
@@ -56,44 +77,28 @@
 	 */
 	let pressedOutside = false;
 
-	/**
-	 * Moves the dialog to the end of `body`, so no stacking context of the page that opened it
-	 * can draw over it.
-	 */
-	function toBody(node: HTMLElement) {
-		document.body.append(node);
-		return () => node.remove();
-	}
-
-	function handleKeydown(event: KeyboardEvent) {
-		if (!open || event.key !== 'Escape') return;
+	function handleCancel(event: Event) {
+		event.preventDefault();
 		if (guide) void closeGuide();
 		else close();
 	}
 </script>
 
-<svelte:window onkeydown={handleKeydown} />
-
-{#if open}
-	<div
-		{@attach toBody}
-		class="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4 backdrop-blur-xs"
-		role="presentation"
-		onpointerdown={(e) => {
-			pressedOutside = e.target === e.currentTarget;
-		}}
-		onclick={(e) => {
-			if (pressedOutside && e.target === e.currentTarget) close();
-			pressedOutside = false;
-		}}
-	>
+<dialog
+	bind:this={dialogEl}
+	oncancel={handleCancel}
+	onpointerdown={(e) => {
+		pressedOutside = e.target === dialogEl;
+	}}
+	onclick={(e) => {
+		if (pressedOutside && e.target === dialogEl) close();
+		pressedOutside = false;
+	}}
+	class="fixed inset-0 z-50 m-0 h-dvh max-h-none w-dvw max-w-none border-0 bg-transparent p-4 text-inherit backdrop:bg-black/65 backdrop:backdrop-blur-xs open:flex open:items-center open:justify-center"
+>
+	{#if open}
 		<!-- Presses between the dialog and its guide fall through to the backdrop. -->
-		<div
-			role="dialog"
-			aria-modal="true"
-			tabindex="-1"
-			class="pointer-events-none flex w-full items-center justify-center gap-4"
-		>
+		<div class="pointer-events-none flex w-full items-center justify-center gap-4">
 			<div
 				class="pointer-events-auto relative w-full {maxWidthClass} max-h-[90vh] overflow-y-auto rounded-2xl border border-border bg-card/95 text-card-foreground shadow-2xl backdrop-blur-xl"
 			>
@@ -115,6 +120,33 @@
 				{/if}
 				<!-- Kept mounted while a guide covers it, so nothing typed in it is lost. -->
 				<div class={guide && !wide.current ? 'hidden' : 'contents'}>
+					{#if title}
+						{#if headerStyle === 'banner'}
+							<div class="bg-primary/20 pt-6 pb-6 text-center">
+								<div class="flex flex-col items-center gap-2">
+									{#if icon}
+										<div class="flex h-14 w-14 items-center justify-center rounded-2xl">
+											{@render icon()}
+										</div>
+									{/if}
+									<h2 class="text-lg font-semibold">{title}</h2>
+									{#if subtitle}
+										<p class="text-xs text-muted-foreground">{subtitle}</p>
+									{/if}
+								</div>
+							</div>
+						{:else}
+							<header class="space-y-1 px-5 pt-5 pr-11 sm:px-6 sm:pt-6">
+								<div class="flex items-center gap-2">
+									{@render icon?.()}
+									<h2 class="text-lg font-semibold text-foreground">{title}</h2>
+								</div>
+								{#if subtitle}
+									<p class="text-xs text-muted-foreground">{subtitle}</p>
+								{/if}
+							</header>
+						{/if}
+					{/if}
 					{@render children()}
 				</div>
 			</div>
@@ -133,5 +165,5 @@
 				</aside>
 			{/if}
 		</div>
-	</div>
-{/if}
+	{/if}
+</dialog>

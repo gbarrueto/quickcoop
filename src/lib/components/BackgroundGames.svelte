@@ -1,6 +1,5 @@
 <script lang="ts">
 	import { Gamepad2 } from '@lucide/svelte';
-	import { untrack } from 'svelte';
 	import { prefersReducedMotion } from 'svelte/motion';
 	import { fade } from 'svelte/transition';
 	import { coverImageUrl } from '$lib/domain/covers';
@@ -16,29 +15,16 @@
 	const CROSSFADE_MS = 700;
 	// The cover is blurred across the screen, so a small one looks the same and decodes faster.
 	const BLURRED_COVER_WIDTH = 480;
-
-	// Only the active image and, during a crossfade, the one it replaces are mounted: the new
-	// image fades in over the old one, which is dropped once the fade ends.
-	let shown = $state([untrack(() => activeIndex)]);
-
-	$effect(() => {
-		const next = activeIndex;
-		const current = untrack(() => shown.at(-1));
-		if (current === undefined || next === current) return;
-		shown = [current, next];
-		const timer = setTimeout(() => (shown = [next]), CROSSFADE_MS);
-		return () => clearTimeout(timer);
-	});
 </script>
 
 <div class="pointer-events-none absolute top-0 left-0 h-full w-full">
 	<div class="relative h-full w-full overflow-hidden">
-		{#each shown as index (index)}
-			{@const game = games[index]}
+		{#key activeIndex}
+			{@const game = games[activeIndex]}
 			{#if game}
 				<div
 					class="absolute inset-0"
-					in:fade={{ duration: prefersReducedMotion.current ? 0 : CROSSFADE_MS }}
+					transition:fade={{ duration: prefersReducedMotion.current ? 0 : CROSSFADE_MS }}
 				>
 					{#if game.imageUrl}
 						<img
@@ -55,7 +41,7 @@
 					{/if}
 				</div>
 			{/if}
-		{/each}
+		{/key}
 	</div>
 	<div class="absolute top-0 left-0 h-full w-full bg-[#575466]/70"></div>
 </div>

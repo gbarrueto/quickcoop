@@ -8,44 +8,37 @@
 	import type { PlayerSystemSpecs } from '$lib/types';
 
 	let {
-		open = $bindable(false),
-		participantId = 'self',
-		participantName = m.specs_your_pc()
+		open = $bindable(false)
 	}: {
 		open: boolean;
-		participantId?: string;
-		participantName?: string;
 	} = $props();
 
 	let draft = $state<PlayerSystemSpecs>({ ...DEFAULT_PLAYER_SPECS });
 
 	$effect(() => {
 		if (open) {
-			draft = { ...requirementsStore.getSpecs(participantId) };
+			draft = { ...requirementsStore.getSpecs('self') };
 		}
 	});
 
 	function handleSave(event: SubmitEvent) {
 		event.preventDefault();
-		requirementsStore.updateParticipantSpecs(participantId, draft);
+		requirementsStore.updateParticipantSpecs('self', draft);
 		open = false;
 	}
 </script>
 
-<Modal bind:open maxWidthClass="max-w-xl">
-	<form onsubmit={handleSave} class="space-y-5 p-5 sm:p-6">
-		<header class="space-y-1 pr-6">
-			<div class="flex items-center gap-2 text-secondary">
-				<Cpu class="h-5 w-5" />
-				<h2 class="text-lg font-semibold text-foreground">
-					{m.specs_dialog_title({ name: participantName })}
-				</h2>
-			</div>
-			<p class="text-xs text-muted-foreground">
-				{m.specs_dialog_desc()}
-			</p>
-		</header>
+<Modal
+	bind:open
+	maxWidthClass="max-w-xl"
+	title={m.specs_dialog_title({ name: m.specs_your_pc() })}
+	subtitle={m.specs_dialog_desc()}
+>
+	{#snippet icon()}
+		<Cpu class="h-5 w-5 text-secondary" />
+	{/snippet}
 
+	<form onsubmit={handleSave} class="space-y-5 p-5 pt-4 sm:p-6 sm:pt-4">
 		<SpecsFields specs={draft} onChange={(next) => (draft = next)} />
 
 		<footer class="flex items-center justify-end gap-2 border-t border-border/60 pt-4">

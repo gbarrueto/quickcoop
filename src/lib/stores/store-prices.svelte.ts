@@ -1,14 +1,14 @@
 import { SvelteMap } from 'svelte/reactivity';
 import { apiClient } from '$lib/api-client';
 import type { SteamCurrency } from '$lib/domain/currency';
+import { formatGamePrice } from '$lib/domain/matching';
 import type { GamePrice } from '$lib/types';
 import { sessionStore } from './session.svelte';
 
 /** Most apps one request asks the server for, as `/api/steam/prices` accepts. */
 const PRICES_PER_REQUEST = 100;
 
-/** A Steam app's price in the player's currency: still loading, read, or not available. */
-export type RegionalPrice =
+type RegionalPrice =
 	| { state: 'loading' }
 	| { state: 'read'; price: GamePrice | null }
 	| { state: 'unavailable' };
@@ -25,8 +25,7 @@ class StorePricesStore {
 	#sent = new Set<string>();
 	#flushScheduled = false;
 
-	/** The price of a Steam app in the player's currency; asks the server the first time. */
-	lookup(steamAppId: number): RegionalPrice {
+	#lookup(steamAppId: number): RegionalPrice {
 		const currency = sessionStore.preferredCurrency;
 		if (!currency) return { state: 'unavailable' };
 		const key = `${currency}:${steamAppId}`;
@@ -38,17 +37,24 @@ class StorePricesStore {
 	}
 
 	/**
-	 * The price to show for a game: for a Steam game with a preferred currency, the price in it
-	 * (null while it loads or when Steam has none there); otherwise the catalog price.
+	 * Formatted price to show for a game: for a Steam game with a preferred currency, the price in
+	 * it (null while loading or when Steam has none there); otherwise the catalog price.
 	 */
-	priceFor(
-		steamAppId: number | null,
-		catalogPrice: GamePrice | null | undefined
-	): GamePrice | null {
-		const fallback = catalogPrice ?? null;
-		if (steamAppId === null || isFree(fallback)) return fallback;
-		const regional = this.lookup(steamAppId);
-		if (regional.state === 'read') return regional.price;
+	formattedPrice(
+		steamAppId: number | null | undefined,
+		catalog: GamePrice | string | null | undefined
+	): string | null {
+		const fallback =
+			typeof catalog === 'string'
+				? catalog && catalog !== '—'
+					? catalog
+					: null
+				: formatGamePrice(catalog);
+		const alreadyFreeOrOwned =
+			typeof catalog === 'string' ? catalog === 'Free' || catalog === 'Owned' : isFree(catalog);
+		if (!steamAppId || alreadyFreeOrOwned) return fallback;
+		const regional = this.#lookup(steamAppId);
+		if (regional.state === 'read') return formatGamePrice(regional.price);
 		return regional.state === 'loading' ? null : fallback;
 	}
 

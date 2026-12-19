@@ -5,24 +5,25 @@
 	import { libraryStore } from '$lib/stores/library.svelte';
 	import { matchingStore } from '$lib/stores/matching.svelte';
 
+	type DrawerId = 'categories' | 'friends';
+
 	let {
 		recommendationsOpen = false,
-		categoriesOpen = false,
-		friendsOpen = false,
+		activeDrawer = null,
 		onOpenRecommendations,
-		onToggleCategories,
-		onToggleFriends
+		onToggleDrawer
 	}: {
 		recommendationsOpen?: boolean;
-		categoriesOpen?: boolean;
-		friendsOpen?: boolean;
+		activeDrawer?: DrawerId | null;
 		onOpenRecommendations: () => void;
-		onToggleCategories: () => void;
-		onToggleFriends: () => void;
+		onToggleDrawer: (drawer: DrawerId) => void;
 	} = $props();
 
 	let selectedFriendsCount = $derived(friendsStore.selectedProfiles.length);
 	let activeCategoriesCount = $derived(matchingStore.selectedCategories.length);
+
+	const BTN_BASE =
+		'inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors sm:text-sm';
 
 	let countSubtitle = $derived.by(() => {
 		if (libraryStore.loadingLibraries) {
@@ -52,6 +53,21 @@
 		}
 		return total === 1 ? m.library_sub_total_one() : m.library_sub_total_many({ total });
 	});
+
+	let drawerButtons = $derived([
+		{
+			id: 'categories' as const,
+			label: m.categories_title(),
+			Icon: Filter,
+			count: activeCategoriesCount
+		},
+		{
+			id: 'friends' as const,
+			label: m.lobby_friends(),
+			Icon: Users,
+			count: selectedFriendsCount
+		}
+	]);
 </script>
 
 <header
@@ -69,7 +85,7 @@
 			type="button"
 			onclick={() => matchingStore.toggleCoopOnly()}
 			aria-pressed={matchingStore.coopOnly}
-			class="inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors sm:text-sm {matchingStore.coopOnly
+			class="{BTN_BASE} {matchingStore.coopOnly
 				? 'border-secondary bg-secondary/20 text-secondary shadow-xs'
 				: 'border-border/80 bg-background/40 text-foreground/85 hover:border-secondary/60 hover:text-foreground'}"
 		>
@@ -80,7 +96,7 @@
 		<button
 			type="button"
 			onclick={onOpenRecommendations}
-			class="inline-flex items-center gap-1.5 rounded-lg border border-quaternary/60 px-3 py-1.5 text-xs font-medium text-quaternary-foreground transition-colors sm:text-sm {recommendationsOpen
+			class="{BTN_BASE} border-quaternary/60 text-quaternary-foreground {recommendationsOpen
 				? 'bg-quaternary'
 				: 'bg-quaternary/30 hover:bg-quaternary/55'}"
 		>
@@ -88,42 +104,26 @@
 			<span>{m.library_recommendations()}</span>
 		</button>
 
-		<button
-			type="button"
-			onclick={onToggleCategories}
-			aria-expanded={categoriesOpen}
-			class="inline-flex items-center gap-1.5 rounded-lg border border-primary/50 px-3 py-1.5 text-xs font-medium transition-colors sm:text-sm {categoriesOpen
-				? 'bg-primary text-foreground'
-				: 'bg-primary/15 text-foreground hover:bg-primary/30'}"
-		>
-			<Filter class="h-3.5 w-3.5" />
-			<span>{m.categories_title()}</span>
-			{#if activeCategoriesCount > 0}
-				<span
-					class="ml-0.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-secondary px-1 text-[10px] font-bold text-background"
-				>
-					{activeCategoriesCount}
-				</span>
-			{/if}
-		</button>
-
-		<button
-			type="button"
-			onclick={onToggleFriends}
-			aria-expanded={friendsOpen}
-			class="inline-flex items-center gap-1.5 rounded-lg border border-primary/50 px-3 py-1.5 text-xs font-medium transition-colors sm:text-sm {friendsOpen
-				? 'bg-primary text-foreground'
-				: 'bg-primary/15 text-foreground hover:bg-primary/30'}"
-		>
-			<Users class="h-3.5 w-3.5" />
-			<span>{m.lobby_friends()}</span>
-			{#if selectedFriendsCount > 0}
-				<span
-					class="ml-0.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-secondary px-1 text-[10px] font-bold text-background"
-				>
-					{selectedFriendsCount}
-				</span>
-			{/if}
-		</button>
+		{#each drawerButtons as btn (btn.id)}
+			{@const isOpen = activeDrawer === btn.id}
+			<button
+				type="button"
+				onclick={() => onToggleDrawer(btn.id)}
+				aria-expanded={isOpen}
+				class="{BTN_BASE} border-primary/50 text-foreground {isOpen
+					? 'bg-primary'
+					: 'bg-primary/15 hover:bg-primary/30'}"
+			>
+				<btn.Icon class="h-3.5 w-3.5" />
+				<span>{btn.label}</span>
+				{#if btn.count > 0}
+					<span
+						class="ml-0.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-secondary px-1 text-[10px] font-bold text-background"
+					>
+						{btn.count}
+					</span>
+				{/if}
+			</button>
+		{/each}
 	</div>
 </header>
