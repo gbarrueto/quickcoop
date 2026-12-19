@@ -6,6 +6,7 @@ import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { deflateSync } from 'node:zlib';
+import { SHIPPED_FILES } from './shipped-files.mjs';
 
 const PROD_APP = 'https://quickcoop.me';
 const DEV_APP = 'http://localhost:5173';
@@ -29,14 +30,7 @@ function replaceOnce(text, from, to, file) {
 
 rmSync(out, { recursive: true, force: true });
 mkdirSync(out, { recursive: true });
-for (const file of [
-	'background.js',
-	'content-app.js',
-	'content-epic.js',
-	'popup.html',
-	'popup.css',
-	'manifest.json'
-]) {
+for (const file of SHIPPED_FILES) {
 	cpSync(join(source, file), join(out, file));
 }
 

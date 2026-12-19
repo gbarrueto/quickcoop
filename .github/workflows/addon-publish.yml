@@ -1,0 +1,61 @@
+name: Publish QCoop Connector
+
+on:
+  push:
+    tags: ['addon-v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: addon-publish
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Build and submit to the Chrome Web Store
+    runs-on: ubuntu-latest
+    environment: chrome-web-store
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Tag names the manifest version and is on development or main
+        run: |
+          version=$(node -p "require('./addon/manifest.json').version")
+          if [ "$GITHUB_REF_NAME" != "addon-v$version" ]; then
+            echo "Tag $GITHUB_REF_NAME does not match addon/manifest.json version $version."
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/development &&
+             ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "Tag $GITHUB_REF_NAME is not on development or main."
+            exit 1
+          fi
+
+      - name: Build the package
+        run: |
+          node addon/build.mjs prod
+          (cd build/addon && zip -r ../qcoop-connector.zip .)
+
+      - name: Keep the package
+        uses: actions/upload-artifact@v4
+        with:
+          name: qcoop-connector-${{ github.ref_name }}
+          path: build/qcoop-connector.zip
+
+      - name: Upload and submit for review
+        env:
+          CWS_CLIENT_ID: ${{ secrets.CWS_CLIENT_ID }}
+          CWS_CLIENT_SECRET: ${{ secrets.CWS_CLIENT_SECRET }}
+          CWS_REFRESH_TOKEN: ${{ secrets.CWS_REFRESH_TOKEN }}
+          CWS_PUBLISHER_ID: ${{ vars.CWS_PUBLISHER_ID }}
+          CWS_ITEM_ID: ${{ vars.CWS_ITEM_ID }}
+        run: node addon/publish.mjs build/qcoop-connector.zip
