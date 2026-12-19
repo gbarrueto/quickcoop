@@ -5,11 +5,41 @@
 	import { navigating } from '$app/state';
 	import { QueryClientProvider } from '@tanstack/svelte-query';
 	import '../app.css';
+	import SteamAccessDialog from '$lib/components/account/SteamAccessDialog.svelte';
+	import SteamFamilyDialog from '$lib/components/family/SteamFamilyDialog.svelte';
+	import AuthDialog from '$lib/components/landing/AuthDialog.svelte';
+	import ImportGamesDialog from '$lib/components/landing/ImportGamesDialog.svelte';
+	import StoreConnectDialog from '$lib/components/landing/StoreConnectDialog.svelte';
+	import SpecsDialog from '$lib/components/matching/SpecsDialog.svelte';
 	import * as m from '$lib/paraglide/messages.js';
+	import type { AccountStore } from '$lib/platforms';
 	import { queryClient } from '$lib/query-client.svelte';
-	import { sessionStore } from '$lib/stores/session.svelte';
+	import { sessionStore, type GlobalDialog } from '$lib/stores/session.svelte';
 
 	let { children }: { children: Snippet } = $props();
+	let storeDialog = $state<AccountStore>('steam');
+
+	$effect.pre(() => {
+		if (sessionStore.activeDialog === 'steam' || sessionStore.activeDialog === 'epic') {
+			storeDialog = sessionStore.activeDialog;
+		}
+	});
+
+	function openBinding(dialog: GlobalDialog) {
+		return {
+			get: () => sessionStore.activeDialog === dialog,
+			set: (open: boolean) => {
+				if (open) sessionStore.activeDialog = dialog;
+				else if (sessionStore.activeDialog === dialog) sessionStore.activeDialog = null;
+			}
+		};
+	}
+
+	const authBinding = openBinding('auth');
+	const importBinding = openBinding('import');
+	const familyBinding = openBinding('family');
+	const accessBinding = openBinding('steam-access');
+	const specsBinding = openBinding('specs');
 
 	onMount(() => {
 		void sessionStore.hydrate();
@@ -39,4 +69,21 @@
 
 <QueryClientProvider client={queryClient}>
 	{@render children()}
+
+	<AuthDialog bind:open={authBinding.get, authBinding.set} />
+	<StoreConnectDialog
+		store={storeDialog}
+		bind:open={
+			() => sessionStore.activeDialog === 'steam' || sessionStore.activeDialog === 'epic',
+			(open) => {
+				if (!open && (sessionStore.activeDialog === 'steam' || sessionStore.activeDialog === 'epic')) {
+					sessionStore.activeDialog = null;
+				}
+			}
+		}
+	/>
+	<ImportGamesDialog bind:open={importBinding.get, importBinding.set} />
+	<SteamFamilyDialog bind:open={familyBinding.get, familyBinding.set} />
+	<SteamAccessDialog bind:open={accessBinding.get, accessBinding.set} />
+	<SpecsDialog bind:open={specsBinding.get, specsBinding.set} />
 </QueryClientProvider>

@@ -200,22 +200,39 @@
 	</button>
 {/snippet}
 
-<Modal bind:open maxWidthClass="max-w-md" onClose={handleClose}>
-	{#if pendingGuest}
-		<div class="bg-primary/20 px-6 py-6 text-center">
-			<div
-				class="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-xl bg-primary text-primary-foreground shadow-lg shadow-primary/20"
-			>
+<Modal
+	bind:open
+	maxWidthClass="max-w-md"
+	headerStyle="banner"
+	title={pendingGuest
+		? m.auth_link_title()
+		: mode === 'signin'
+			? m.auth_welcome_back()
+			: m.auth_create_title()}
+	onClose={handleClose}
+>
+	{#snippet icon()}
+		<div
+			class="mb-1 flex h-12 w-12 items-center justify-center rounded-xl bg-primary text-primary-foreground shadow-lg shadow-primary/20"
+		>
+			{#if pendingGuest}
 				<Link2 class="h-6 w-6" />
-			</div>
-			<h2 class="text-lg font-semibold">{m.auth_link_title()}</h2>
-			<p class="mt-1 text-xs text-muted-foreground">
-				{m.auth_link_desc_prefix()}
-				<strong class="hl">{m.auth_link_desc_hl()}</strong>.
-			</p>
+			{:else}
+				<Gamepad2 class="h-6 w-6" />
+			{/if}
 		</div>
+	{/snippet}
+	{#snippet subtitle()}
+		{#if pendingGuest}
+			{m.auth_link_desc_prefix()}
+			<strong class="hl">{m.auth_link_desc_hl()}</strong>.
+		{:else}
+			{m.auth_subtitle()}
+		{/if}
+	{/snippet}
 
-		<div class="space-y-4 p-6">
+	<div class="space-y-5 p-6">
+		{#if pendingGuest}
 			<div class="space-y-2.5">
 				{#if pendingGuest.steamId}
 					{@render guestOption(
@@ -236,14 +253,6 @@
 				{/if}
 			</div>
 
-			{#if error}
-				<p
-					class="rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-red-300"
-				>
-					{error}
-				</p>
-			{/if}
-
 			<div class="space-y-2">
 				{@render submitBtn('button', m.auth_link_selected(), m.auth_linking(), handleConfirmLink)}
 				<button
@@ -255,23 +264,7 @@
 					{m.auth_skip_fresh()}
 				</button>
 			</div>
-		</div>
-	{:else}
-		<div class="bg-primary/20 px-6 py-6 text-center">
-			<div
-				class="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-xl bg-primary text-primary-foreground shadow-lg shadow-primary/20"
-			>
-				<Gamepad2 class="h-6 w-6" />
-			</div>
-			<h2 class="text-lg font-semibold">
-				{mode === 'signin' ? m.auth_welcome_back() : m.auth_create_title()}
-			</h2>
-			<p class="mt-1 text-xs text-muted-foreground">
-				{m.auth_subtitle()}
-			</p>
-		</div>
-
-		<div class="space-y-5 p-6">
+		{:else}
 			<div class="grid grid-cols-2 rounded-xl border border-border bg-background/50 p-1 text-sm">
 				{#each ['signin', 'signup'] as const as tab (tab)}
 					<button
@@ -337,20 +330,20 @@
 					</div>
 				{/if}
 
-				{#if error}
-					<p
-						class="rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-red-300"
-					>
-						{error}
-					</p>
-				{/if}
-
 				{@render submitBtn(
 					'submit',
 					mode === 'signin' ? m.auth_tab_signin() : m.auth_submit_create(),
 					mode === 'signin' ? m.auth_signing_in() : m.auth_creating_account()
 				)}
 			</form>
-		</div>
-	{/if}
+		{/if}
+
+		{#if error}
+			<p
+				class="rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-red-300"
+			>
+				{error}
+			</p>
+		{/if}
+	</div>
 </Modal>

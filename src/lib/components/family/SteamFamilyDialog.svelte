@@ -5,7 +5,6 @@
 	import Modal from '$lib/components/Modal.svelte';
 	import SearchField from '$lib/components/SearchField.svelte';
 	import { api, unwrap, type SteamProfile } from '$lib/api-client';
-	import SteamAccessDialog from '$lib/components/account/SteamAccessDialog.svelte';
 	import { getInitials } from '$lib/domain/friends';
 	import { formatShortDate } from '$lib/format';
 	import * as m from '$lib/paraglide/messages.js';
@@ -17,7 +16,6 @@
 
 	const MAX_MEMBERS = 6;
 
-	let accessOpen = $state(false);
 	let others = $state<SteamProfile[]>([]);
 	let query = $state('');
 	let notice = $state<string | null>(null);
@@ -103,8 +101,7 @@
 	}
 
 	function openImport() {
-		open = false;
-		accessOpen = true;
+		sessionStore.activeDialog = 'steam-access';
 	}
 </script>
 
@@ -259,7 +256,7 @@
 					type="button"
 					onclick={save}
 					disabled={familyStore.saving || others.length === 0}
-					class="h-11 shrink-0 cursor-pointer rounded-full bg-secondary px-5 text-[15px] font-semibold text-background transition-[filter] hover:brightness-110 active:brightness-95 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:brightness-100"
+					class="pill-btn is-accent"
 				>
 					{familyStore.saving ? m.family_saving() : m.family_save()}
 				</button>
@@ -267,5 +264,3 @@
 		</div>
 	</div>
 </Modal>
-
-<SteamAccessDialog bind:open={accessOpen} />

@@ -13,13 +13,34 @@
 		type SteamAccessReadResult
 	} from '$lib/stores/steam-access.svelte';
 
-	let {
-		open = $bindable(false),
-		onSignIn
-	}: {
-		open: boolean;
-		onSignIn?: () => void;
-	} = $props();
+	let { open = $bindable(false) }: { open: boolean } = $props();
+
+	type CredentialKind = 'session' | 'apiKey';
+	const CREDENTIAL_FORMS: Record<
+		CredentialKind,
+		{
+			headingId: string;
+			heading: () => string;
+			ariaLabel: () => string;
+			placeholder: () => string;
+			toggleLabel: () => string;
+		}
+	> = {
+		session: {
+			headingId: 'steam-access-session',
+			heading: m.access_session_heading,
+			ariaLabel: m.access_session_input_aria,
+			placeholder: m.access_session_input_placeholder,
+			toggleLabel: m.access_use_session_btn
+		},
+		apiKey: {
+			headingId: 'steam-access-api-key',
+			heading: m.access_apikey_heading,
+			ariaLabel: m.access_apikey_input_aria,
+			placeholder: m.access_apikey_input_placeholder,
+			toggleLabel: m.access_use_apikey_btn
+		}
+	};
 
 	let linkedBefore = $state(false);
 	let done = $state(false);
@@ -130,46 +151,9 @@
 	}
 
 	function signInInstead() {
-		open = false;
-		onSignIn?.();
+		sessionStore.activeDialog = 'steam';
 	}
 </script>
-
-{#snippet credentialForm(
-	kind: 'session' | 'apiKey',
-	headingId: string,
-	heading: string,
-	ariaLabel: string,
-	placeholder: string,
-	body: typeof sessionBody
-)}
-	<form
-		onsubmit={(e) => void readCredential(e, kind)}
-		class="flex flex-col gap-4"
-		aria-labelledby={headingId}
-	>
-		<h3 id={headingId} class="text-[15px] font-semibold">{heading}</h3>
-		{@render body()}
-		<div class="flex flex-col gap-3 sm:flex-row">
-			<input
-				type="password"
-				bind:value={credential}
-				autocomplete="off"
-				spellcheck="false"
-				aria-label={ariaLabel}
-				{placeholder}
-				class="h-11 min-w-0 flex-1 rounded-full bg-background/70 px-4 text-sm text-foreground shadow-inset-well placeholder:text-muted-foreground focus:ring-2 focus:ring-ring/50 focus:outline-none"
-			/>
-			<button
-				type="submit"
-				disabled={!credential.trim() || reading}
-				class="pill-btn h-11 shrink-0"
-			>
-				{reading ? m.access_reading() : m.access_read_account()}
-			</button>
-		</div>
-	</form>
-{/snippet}
 
 {#snippet sessionBody()}
 	<p class="text-sm text-muted-foreground">
@@ -307,7 +291,7 @@
 							type="button"
 							onclick={readWithConnector}
 							disabled={reading}
-							class="h-11 shrink-0 cursor-pointer self-center rounded-full bg-secondary px-5 text-[15px] font-semibold text-background transition-[filter] hover:brightness-110 active:brightness-95 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:brightness-100"
+							class="pill-btn is-accent self-center"
 						>
 							{reading ? m.access_reading_steam() : m.access_read_with_connector()}
 						</button>
@@ -335,36 +319,50 @@
 					{/if}
 				</section>
 
-				{#if shown === 'session'}
-					{@render credentialForm(
-						'session',
-						'steam-access-session',
-						m.access_session_heading(),
-						m.access_session_input_aria(),
-						m.access_session_input_placeholder(),
-						sessionBody
-					)}
-				{:else if shown === 'apiKey'}
-					{@render credentialForm(
-						'apiKey',
-						'steam-access-api-key',
-						m.access_apikey_heading(),
-						m.access_apikey_input_aria(),
-						m.access_apikey_input_placeholder(),
-						apiKeyBody
-					)}
+				{#if shown !== 'none'}
+					{@const form = CREDENTIAL_FORMS[shown]}
+					<form
+						onsubmit={(e) => void readCredential(e, shown as CredentialKind)}
+						class="flex flex-col gap-4"
+						aria-labelledby={form.headingId}
+					>
+						<h3 id={form.headingId} class="text-[15px] font-semibold">{form.heading()}</h3>
+						{#if shown === 'session'}
+							{@render sessionBody()}
+						{:else}
+							{@render apiKeyBody()}
+						{/if}
+						<div class="flex flex-col gap-3 sm:flex-row">
+							<input
+								type="password"
+								bind:value={credential}
+								autocomplete="off"
+								spellcheck="false"
+								aria-label={form.ariaLabel()}
+								placeholder={form.placeholder()}
+								class="h-11 min-w-0 flex-1 rounded-full bg-background/70 px-4 text-sm text-foreground shadow-inset-well placeholder:text-muted-foreground focus:ring-2 focus:ring-ring/50 focus:outline-none"
+							/>
+							<button
+								type="submit"
+								disabled={!credential.trim() || reading}
+								class="pill-btn h-11 shrink-0"
+							>
+								{reading ? m.access_reading() : m.access_read_account()}
+							</button>
+						</div>
+					</form>
 				{/if}
 
-				{#each [{ kind: 'session' as const, label: m.access_use_session_btn(), show: shown !== 'session' }, { kind: 'apiKey' as const, label: m.access_use_apikey_btn(), show: linked && shown !== 'apiKey' }] as opt (opt.kind)}
-					{#if opt.show}
+				{#each ['session', 'apiKey'] as const as kind (kind)}
+					{#if shown !== kind && (kind === 'session' || linked)}
 						<button
 							type="button"
-							onclick={() => showForm(opt.kind)}
+							onclick={() => showForm(kind)}
 							aria-expanded="false"
 							class="pill-btn is-sm is-ghost gap-1.5 self-start"
 						>
 							<ChevronDown class="h-3.5 w-3.5" />
-							{opt.label}
+							{CREDENTIAL_FORMS[kind].toggleLabel()}
 						</button>
 					{/if}
 				{/each}
@@ -374,7 +372,7 @@
 				{/if}
 			</div>
 
-			{#if !linked && onSignIn}
+			{#if !linked}
 				<div class="flex flex-col gap-2 border-t border-border/60 pt-5">
 					<p class="text-sm text-muted-foreground">
 						{m.access_or_signin_desc()}

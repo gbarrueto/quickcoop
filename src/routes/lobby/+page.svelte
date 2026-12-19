@@ -2,8 +2,6 @@
 	import { goto } from '$app/navigation';
 	import { ArrowRight, Loader2 } from '@lucide/svelte';
 	import AppHeader from '$lib/components/AppHeader.svelte';
-	import EpicConnectDialog from '$lib/components/landing/EpicConnectDialog.svelte';
-	import SteamConnectDialog from '$lib/components/landing/SteamConnectDialog.svelte';
 	import LobbyPanel from '$lib/components/lobby/LobbyPanel.svelte';
 	import PartyCarousel, { type PartyMember } from '$lib/components/lobby/PartyCarousel.svelte';
 	import { SOURCE_META } from '$lib/platforms';
@@ -15,9 +13,6 @@
 	import { libraryStore } from '$lib/stores/library.svelte';
 	import { matchingStore } from '$lib/stores/matching.svelte';
 	import { sessionStore } from '$lib/stores/session.svelte';
-
-	let steamModalOpen = $state(false);
-	let epicModalOpen = $state(false);
 
 	$effect(() => {
 		if (sessionStore.hydrated && !sessionStore.canBeginMatching) {
@@ -204,15 +199,9 @@
 				</main>
 
 				<div class="flex max-h-[80dvh] max-w-100 flex-[1_1_340px] flex-col xl:max-h-none">
-					<LobbyPanel
-						onConnectSteam={() => (steamModalOpen = true)}
-						onOpenEpic={() => (epicModalOpen = true)}
-					/>
+					<LobbyPanel />
 				</div>
 			</div>
 		{/if}
 	</div>
 </div>
-
-<SteamConnectDialog bind:open={steamModalOpen} />
-<EpicConnectDialog bind:open={epicModalOpen} />
