@@ -39,11 +39,6 @@
 		}
 	});
 
-	function beginMatching() {
-		if (!sessionStore.canBeginMatching) return;
-		void goto('/lobby');
-	}
-
 	const STORE_BUTTON =
 		'flex cursor-pointer items-center justify-between gap-3 rounded-3xl border border-transparent px-6 py-2 text-sm font-medium transition-all duration-300 ease-in-out outline-none focus-visible:ring-2 focus-visible:ring-ring/60';
 
@@ -53,20 +48,35 @@
 			: 'bg-primary/60 text-secondary/60 shadow-sm shadow-background hover:border-border hover:bg-primary/90 hover:text-secondary/80 active:inset-shadow-sm active:inset-shadow-background';
 		return `${STORE_BUTTON} ${state}`;
 	}
+
+	let storeButtons = $derived([
+		{
+			store: STORES.steam,
+			connected: Boolean(sessionStore.steamId),
+			ariaLabel: sessionStore.steamId ? m.landing_steam_connected() : m.landing_connect_steam(),
+			onclick: (): void => {
+				steamModalOpen = true;
+			},
+			isSwitch: false
+		},
+		{
+			store: STORES.epic,
+			connected: Boolean(sessionStore.epicAccountId),
+			ariaLabel: sessionStore.epicAccountId ? m.landing_epic_connected() : m.landing_connect_epic(),
+			onclick: (): void => {
+				epicModalOpen = true;
+			},
+			isSwitch: false
+		},
+		{
+			store: STORES.xbox,
+			connected: Boolean(sessionStore.hasGamePass),
+			ariaLabel: m.landing_toggle_gamepass(),
+			onclick: (): void => sessionStore.toggleGamePass(),
+			isSwitch: true
+		}
+	]);
 </script>
-
-{#snippet storeButtonContent(src: string, alt: string, connected: boolean)}
-	<img class="h-10 w-10" {src} {alt} />
-	{#if connected}
-		<CircleCheckBig class="h-6 w-6" />
-	{:else}
-		<Link2Off class="h-6 w-6" />
-	{/if}
-{/snippet}
-
-<svelte:head>
-	<title>{m.app_title()}</title>
-</svelte:head>
 
 <div class="min-h-screen overflow-hidden bg-background">
 	<BackgroundEffects />
@@ -93,46 +103,23 @@
 						<section class="w-full content-end" aria-label={m.landing_quick_start()}>
 							<div class="grid h-full grid-rows-2">
 								<div class="flex flex-wrap items-center justify-center gap-4 p-4 text-tertiary sm:gap-6">
-									<button
-										type="button"
-										onclick={() => (steamModalOpen = true)}
-										aria-label={sessionStore.steamId ? m.landing_steam_connected() : m.landing_connect_steam()}
-										class={storeButtonClass(Boolean(sessionStore.steamId))}
-									>
-										{@render storeButtonContent(
-											STORES.steam.icon,
-											STORES.steam.name,
-											Boolean(sessionStore.steamId)
-										)}
-									</button>
-
-									<button
-										type="button"
-										onclick={() => (epicModalOpen = true)}
-										aria-label={sessionStore.epicAccountId ? m.landing_epic_connected() : m.landing_connect_epic()}
-										class={storeButtonClass(Boolean(sessionStore.epicAccountId))}
-									>
-										{@render storeButtonContent(
-											STORES.epic.icon,
-											STORES.epic.name,
-											Boolean(sessionStore.epicAccountId)
-										)}
-									</button>
-
-									<button
-										type="button"
-										role="switch"
-										aria-checked={sessionStore.hasGamePass}
-										aria-label={m.landing_toggle_gamepass()}
-										onclick={() => sessionStore.toggleGamePass()}
-										class={storeButtonClass(Boolean(sessionStore.hasGamePass))}
-									>
-										{@render storeButtonContent(
-											STORES.xbox.icon,
-											STORES.xbox.name,
-											Boolean(sessionStore.hasGamePass)
-										)}
-									</button>
+									{#each storeButtons as btn (btn.store.name)}
+										<button
+											type="button"
+											role={btn.isSwitch ? 'switch' : undefined}
+											aria-checked={btn.isSwitch ? btn.connected : undefined}
+											aria-label={btn.ariaLabel}
+											onclick={btn.onclick}
+											class={storeButtonClass(btn.connected)}
+										>
+											<img class="h-10 w-10" src={btn.store.icon} alt={btn.store.name} />
+											{#if btn.connected}
+												<CircleCheckBig class="h-6 w-6" />
+											{:else}
+												<Link2Off class="h-6 w-6" />
+											{/if}
+										</button>
+									{/each}
 
 									<button
 										type="button"
@@ -164,7 +151,7 @@
 									<button
 										type="button"
 										disabled={!sessionStore.canBeginMatching}
-										onclick={beginMatching}
+										onclick={() => void goto('/lobby')}
 										class="w-full max-w-md cursor-pointer rounded-3xl border border-transparent bg-quaternary/80 px-8 py-4 text-lg font-medium text-white/80 shadow-sm shadow-background transition-all duration-300 ease-in-out outline-none hover:scale-110 hover:border-border hover:bg-quaternary hover:text-white focus-visible:ring-2 focus-visible:ring-ring/60 active:inset-shadow-sm active:inset-shadow-background disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:scale-100 disabled:hover:bg-quaternary/80 sm:w-[50%]"
 									>
 										{m.landing_begin_cta()}

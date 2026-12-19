@@ -7,6 +7,15 @@
 	import { matchingStore } from '$lib/stores/matching.svelte';
 
 	let selectedFriendsCount = $derived(friendsStore.selectedProfiles.length);
+	let noUserGames = $derived(libraryStore.allUserGames.length === 0);
+	let noSharedGames = $derived(selectedFriendsCount > 0 && matchingStore.sharedGames.length === 0);
+	let heading = $derived(
+		noUserGames
+			? m.library_empty_no_games_title()
+			: noSharedGames
+				? m.library_empty_no_shared_title()
+				: m.library_empty_filtered_title()
+	);
 </script>
 
 <div class="flex h-full min-h-56 flex-col items-center justify-center gap-3 text-center">
@@ -14,32 +23,26 @@
 		<Gamepad2 class="h-7 w-7 text-muted-foreground" />
 	</div>
 	<div class="max-w-md space-y-1">
-		{#if libraryStore.allUserGames.length === 0}
-			<h3 class="text-base font-semibold text-foreground">{m.library_empty_no_games_title()}</h3>
-			<p class="text-xs text-muted-foreground">
+		<h3 class="text-base font-semibold text-foreground">{heading}</h3>
+		<p class="text-xs text-muted-foreground">
+			{#if noUserGames}
 				{#if libraryStore.ownSteamPrivate}
 					{m.library_empty_private_desc()}
 					<HelpLink topic="privacy" />
 				{:else}
 					{m.library_empty_none_returned()}
 				{/if}
-			</p>
-		{:else if selectedFriendsCount > 0 && matchingStore.sharedGames.length === 0}
-			<h3 class="text-base font-semibold text-foreground">{m.library_empty_no_shared_title()}</h3>
-			<p class="text-xs text-muted-foreground">
+			{:else if noSharedGames}
 				{m.library_empty_no_shared_prefix()}
 				<strong class="hl">{m.library_empty_no_shared_hl1()}</strong>
 				{m.library_empty_no_shared_mid()}
 				<strong class="hl">{m.library_empty_no_shared_hl2()}</strong>{m.library_empty_no_shared_suffix()}
-			</p>
-		{:else}
-			<h3 class="text-base font-semibold text-foreground">{m.library_empty_filtered_title()}</h3>
-			<p class="text-xs text-muted-foreground">
+			{:else}
 				{m.library_empty_filtered_prefix()}
 				<strong class="hl">{m.library_coop_toggle()}</strong>
 				{m.library_empty_filtered_suffix()}
-			</p>
-		{/if}
+			{/if}
+		</p>
 	</div>
 	<div class="flex flex-wrap items-center justify-center gap-2">
 		{#if matchingStore.selectedCategories.length > 0 || matchingStore.coopOnly}

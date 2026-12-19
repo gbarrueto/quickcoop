@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { Snippet } from 'svelte';
 	import { AlertTriangle, EyeOff, Info, Loader2, RefreshCw, X } from '@lucide/svelte';
 	import SteamAccessDialog from '$lib/components/account/SteamAccessDialog.svelte';
 	import HelpLink from '$lib/components/help/HelpLink.svelte';
@@ -9,6 +10,25 @@
 	import { gameVisibilityStore } from '$lib/stores/game-visibility.svelte';
 	import { libraryStore } from '$lib/stores/library.svelte';
 	import { steamAccessStore } from '$lib/stores/steam-access.svelte';
+
+	const TONES = {
+		error: {
+			box: 'border-destructive/40 bg-destructive/15 py-2 text-red-200',
+			icon: ''
+		},
+		warn: {
+			box: 'border-amber-400/40 bg-amber-500/10 py-2.5 text-amber-200',
+			icon: 'mt-0.5 text-amber-300'
+		},
+		info: {
+			box: 'border-sky-400/35 bg-sky-500/10 py-2 text-sky-100',
+			icon: 'mt-0.5 text-sky-300'
+		},
+		loading: {
+			box: 'border-primary/40 bg-primary/10 py-2.5 text-foreground',
+			icon: 'mt-0.5 animate-spin text-secondary'
+		}
+	} as const;
 
 	let accessOpen = $state(false);
 	let privateFriends = $derived(
@@ -40,6 +60,22 @@
 			{m.notice_read_with_access()}
 		</button>
 	{/if}
+{/snippet}
+
+{#snippet noticeBox(
+	tone: keyof typeof TONES,
+	Icon: typeof AlertTriangle,
+	body: Snippet,
+	opts?: { role?: 'alert' | 'status'; align?: 'center' | 'start'; extraClass?: string }
+)}
+	<div
+		role={opts?.role}
+		aria-live={opts?.role === 'status' ? 'polite' : undefined}
+		class="flex {opts?.align === 'center' ? 'items-center gap-2' : 'items-start gap-2.5'} rounded-xl border px-3.5 text-xs {TONES[tone].box} {opts?.extraClass ?? ''}"
+	>
+		<Icon class="h-4 w-4 shrink-0 {TONES[tone].icon}" />
+		{@render body()}
+	</div>
 {/snippet}
 
 <div class="flex flex-col gap-2 px-4 pt-3 sm:px-5 empty:hidden">
@@ -74,21 +110,13 @@
 			</TimedNotice>
 		{/key}
 	{:else if gameVisibilityStore.error}
-		<div
-			role="alert"
-			class="flex items-center gap-2 rounded-xl border border-destructive/40 bg-destructive/15 px-3.5 py-2 text-xs text-red-200"
-		>
-			<AlertTriangle class="h-4 w-4 shrink-0" />
+		{#snippet visibilityError()}
 			<span>{gameVisibilityStore.error}</span>
-		</div>
+		{/snippet}
+		{@render noticeBox('error', AlertTriangle, visibilityError, { role: 'alert', align: 'center' })}
 	{:else if libraryStore.loadError}
-		<div
-			class="flex items-center justify-between gap-2 rounded-xl border border-destructive/40 bg-destructive/15 px-3.5 py-2 text-xs text-red-200"
-		>
-			<div class="flex items-center gap-2">
-				<AlertTriangle class="h-4 w-4 shrink-0" />
-				<span>{libraryStore.loadError}</span>
-			</div>
+		{#snippet loadErrorBody()}
+			<span class="flex-1">{libraryStore.loadError}</span>
 			<button
 				type="button"
 				onclick={() => libraryStore.loadAll(true)}
@@ -97,12 +125,13 @@
 				<RefreshCw class="h-3 w-3" />
 				{m.common_retry()}
 			</button>
-		</div>
+		{/snippet}
+		{@render noticeBox('error', AlertTriangle, loadErrorBody, {
+			align: 'center',
+			extraClass: 'justify-between'
+		})}
 	{:else if libraryStore.ownSteamPrivate}
-		<div
-			class="flex items-start gap-2.5 rounded-xl border border-amber-400/40 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-200"
-		>
-			<AlertTriangle class="mt-0.5 h-4 w-4 shrink-0 text-amber-300" />
+		{#snippet ownPrivateBody()}
 			<div>
 				<p class="font-medium text-amber-100">{m.notice_steam_private_title()}</p>
 				<p class="mt-0.5 text-amber-200/85">
@@ -115,12 +144,10 @@
 				</p>
 				{@render readWithAccess()}
 			</div>
-		</div>
+		{/snippet}
+		{@render noticeBox('warn', AlertTriangle, ownPrivateBody)}
 	{:else if friendsStore.selectedFriendNotices.length > 0}
-		<div
-			class="flex items-start gap-2.5 rounded-xl border border-sky-400/35 bg-sky-500/10 px-3.5 py-2 text-xs text-sky-100"
-		>
-			<Info class="mt-0.5 h-4 w-4 shrink-0 text-sky-300" />
+		{#snippet friendNoticesBody()}
 			<div class="space-y-0.5">
 				{#each friendsStore.selectedFriendNotices as notice (`${notice.profileId}-${notice.kind ?? notice.message}`)}
 					<p>
@@ -147,15 +174,11 @@
 					</div>
 				{/if}
 			</div>
-		</div>
+		{/snippet}
+		{@render noticeBox('info', Info, friendNoticesBody)}
 	{:else if libraryStore.indexingNotice}
 		{@const notice = libraryStore.indexingNotice}
-		<div
-			role="status"
-			aria-live="polite"
-			class="flex items-start gap-2.5 rounded-xl border border-primary/40 bg-primary/10 px-3.5 py-2.5 text-xs text-foreground"
-		>
-			<Loader2 class="mt-0.5 h-4 w-4 shrink-0 animate-spin text-secondary" />
+		{#snippet indexingBody()}
 			<div>
 				<p class="font-medium text-foreground">{m.notice_indexing_title()}</p>
 				<p class="mt-0.5 text-muted-foreground">
@@ -166,7 +189,8 @@
 					{/if}
 				</p>
 			</div>
-		</div>
+		{/snippet}
+		{@render noticeBox('loading', Loader2, indexingBody, { role: 'status' })}
 	{/if}
 </div>
 

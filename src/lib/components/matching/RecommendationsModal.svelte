@@ -6,38 +6,25 @@
 	import { libraryStore } from '$lib/stores/library.svelte';
 	import { matchingStore } from '$lib/stores/matching.svelte';
 	import { storePricesStore } from '$lib/stores/store-prices.svelte';
-	import { formatGamePrice } from '$lib/domain/matching';
-	import type { RecommendedGame } from '$lib/types';
 
 	let {
 		open = $bindable(false)
 	}: {
 		open: boolean;
 	} = $props();
-
-	/** The price label: in the player's currency once read, otherwise the catalog label. */
-	function priceLabel(game: RecommendedGame): string | null {
-		const catalog = game.price && game.price !== '—' ? game.price : null;
-		if (!game.steamAppId || catalog === 'Free' || catalog === 'Owned') return catalog;
-		const regional = storePricesStore.lookup(game.steamAppId);
-		if (regional.state === 'loading') return null;
-		if (regional.state === 'unavailable') return catalog;
-		return formatGamePrice(regional.price);
-	}
 </script>
 
-<Modal bind:open maxWidthClass="max-w-3xl">
-	<div class="space-y-4 p-5 sm:p-6">
-		<header class="space-y-1 pr-6">
-			<div class="flex items-center gap-2">
-				<Sparkles class="h-5 w-5 text-quaternary" />
-				<h2 class="text-lg font-semibold text-foreground">{m.recs_title()}</h2>
-			</div>
-			<p class="text-xs text-muted-foreground">
-				{m.recs_subtitle()}
-			</p>
-		</header>
+<Modal
+	bind:open
+	maxWidthClass="max-w-3xl"
+	title={m.recs_title()}
+	subtitle={m.recs_subtitle()}
+>
+	{#snippet icon()}
+		<Sparkles class="h-5 w-5 text-quaternary" />
+	{/snippet}
 
+	<div class="p-5 pt-4 sm:p-6 sm:pt-4">
 		{#if libraryStore.loadingRecommendations && matchingStore.recommendedGames.length === 0}
 			<div class="flex flex-col items-center justify-center gap-2 py-14 text-muted-foreground">
 				<Loader2 class="h-6 w-6 animate-spin text-quaternary" />
@@ -65,7 +52,7 @@
 								sizes="(min-width: 640px) 360px, 100vw"
 								iconClass="h-7 w-7"
 								rating={game.rating}
-								price={priceLabel(game)}
+								price={storePricesStore.formattedPrice(game.steamAppId, game.price)}
 								priceHighlight={game.price === 'Owned'}
 							/>
 						</div>

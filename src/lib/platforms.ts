@@ -54,6 +54,6 @@ export const SOURCE_META: Record<LibrarySource, { label: string; color: string }
 	steam: { label: STORES.steam.shortName, color: 'oklch(62% 0.13 255)' },
 	family: { label: 'Steam Family', color: 'oklch(80% 0.07 235)' },
 	epic: { label: STORES.epic.shortName, color: 'oklch(88% 0.01 270)' },
-	gamepass: { label: STORES.xbox.shortName, color: 'var(--secondary)' },
-	import: { label: 'Imported list', color: 'var(--quaternary)' }
+	gamepass: { label: STORES.xbox.shortName, color: 'var(--color-secondary)' },
+	import: { label: 'Imported list', color: 'var(--color-quaternary)' }
 };

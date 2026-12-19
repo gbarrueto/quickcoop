@@ -1,11 +1,29 @@
 <script lang="ts">
+	import type { Snippet } from 'svelte';
 	import { Database, HardDrive, KeyRound, Trash2 } from '@lucide/svelte';
 	import AppHeader from '$lib/components/AppHeader.svelte';
 	import * as m from '$lib/paraglide/messages.js';
 	import { STORES } from '$lib/platforms';
 	import BackgroundEffects from '$lib/components/landing/BackgroundEffects.svelte';
 	import SiteFooter from '$lib/components/landing/SiteFooter.svelte';
+
+	const SECTIONS = [
+		{ title: m.privacy_steam_title, body: m.privacy_steam_body, img: STORES.steam.icon },
+		{ title: m.privacy_epic_title, body: m.privacy_epic_body, Icon: KeyRound },
+		{ title: m.privacy_account_title, body: m.privacy_account_body, Icon: Database },
+		{ title: m.privacy_storage_title, body: m.privacy_storage_body, Icon: HardDrive }
+	] as const;
 </script>
+
+{#snippet sectionCard(title: string, icon: Snippet, body: Snippet)}
+	<section class="rounded-2xl border border-border bg-card/80 p-6 backdrop-blur-xs">
+		<div class="mb-3 flex items-center gap-2.5">
+			{@render icon()}
+			<h2 class="text-lg font-semibold">{title}</h2>
+		</div>
+		{@render body()}
+	</section>
+{/snippet}
 
 <svelte:head>
 	<title>{m.privacy_page_title()}</title>
@@ -27,51 +45,24 @@
 		</div>
 
 		<div class="grid gap-5">
-			<section class="rounded-2xl border border-border bg-card/80 p-6 backdrop-blur-xs">
-				<div class="mb-3 flex items-center gap-2.5">
-					<img src={STORES.steam.icon} alt="Steam" class="h-5 w-5" />
-					<h2 class="text-lg font-semibold">{m.privacy_steam_title()}</h2>
-				</div>
-				<p class="text-sm leading-relaxed text-muted-foreground">
-					{m.privacy_steam_body()}
-				</p>
-			</section>
+			{#each SECTIONS as item (item.title())}
+				{#snippet icon()}
+					{#if 'img' in item}
+						<img src={item.img} alt="Steam" class="h-5 w-5" />
+					{:else}
+						<item.Icon class="h-5 w-5 text-primary" />
+					{/if}
+				{/snippet}
+				{#snippet body()}
+					<p class="text-sm leading-relaxed text-muted-foreground">{item.body()}</p>
+				{/snippet}
+				{@render sectionCard(item.title(), icon, body)}
+			{/each}
 
-			<section class="rounded-2xl border border-border bg-card/80 p-6 backdrop-blur-xs">
-				<div class="mb-3 flex items-center gap-2.5">
-					<KeyRound class="h-5 w-5 text-primary" />
-					<h2 class="text-lg font-semibold">{m.privacy_epic_title()}</h2>
-				</div>
-				<p class="text-sm leading-relaxed text-muted-foreground">
-					{m.privacy_epic_body()}
-				</p>
-			</section>
-
-			<section class="rounded-2xl border border-border bg-card/80 p-6 backdrop-blur-xs">
-				<div class="mb-3 flex items-center gap-2.5">
-					<Database class="h-5 w-5 text-primary" />
-					<h2 class="text-lg font-semibold">{m.privacy_account_title()}</h2>
-				</div>
-				<p class="text-sm leading-relaxed text-muted-foreground">
-					{m.privacy_account_body()}
-				</p>
-			</section>
-
-			<section class="rounded-2xl border border-border bg-card/80 p-6 backdrop-blur-xs">
-				<div class="mb-3 flex items-center gap-2.5">
-					<HardDrive class="h-5 w-5 text-primary" />
-					<h2 class="text-lg font-semibold">{m.privacy_storage_title()}</h2>
-				</div>
-				<p class="text-sm leading-relaxed text-muted-foreground">
-					{m.privacy_storage_body()}
-				</p>
-			</section>
-
-			<section class="rounded-2xl border border-border bg-card/80 p-6 backdrop-blur-xs">
-				<div class="mb-3 flex items-center gap-2.5">
-					<Trash2 class="h-5 w-5 text-primary" />
-					<h2 class="text-lg font-semibold">{m.privacy_clearing_title()}</h2>
-				</div>
+			{#snippet clearingIcon()}
+				<Trash2 class="h-5 w-5 text-primary" />
+			{/snippet}
+			{#snippet clearingBody()}
 				<ul class="list-inside list-disc space-y-1.5 text-sm leading-relaxed text-muted-foreground">
 					<li>
 						<strong class="text-foreground">{m.privacy_clearing_platform_hl()}</strong>
@@ -82,7 +73,8 @@
 						{m.privacy_clearing_browser_body()}
 					</li>
 				</ul>
-			</section>
+			{/snippet}
+			{@render sectionCard(m.privacy_clearing_title(), clearingIcon, clearingBody)}
 		</div>
 	</main>
 
