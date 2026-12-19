@@ -168,14 +168,6 @@ class MatchingStore {
 		}
 	}
 
-	setCategoryFilterMode(mode: CategoryFilterMode): void {
-		this.categoryFilterMode = mode;
-	}
-
-	toggleCoopOnly(): void {
-		this.coopOnly = !this.coopOnly;
-	}
-
 	clearCategoryFilters(): void {
 		this.selectedCategories = [];
 		this.coopOnly = false;

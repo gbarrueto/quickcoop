@@ -13,7 +13,12 @@ import {
 } from '../db/catalog';
 import { chunk } from '../db/chunk';
 import { getCacheMany, getOrFetchCached, setCacheMany } from '../db/kv-cache';
-import { STEAM_CURRENCY_COUNTRIES, type SteamCurrency } from '$lib/domain/currency';
+import {
+	STEAM_CURRENCY_COUNTRIES,
+	STEAM_PRICE_BATCH,
+	type SteamCurrency
+} from '$lib/domain/currency';
+export { STEAM_PRICE_BATCH };
 import { enrichListingsBatch } from './enrichment';
 import {
 	buildParsedRequirements,
@@ -36,7 +41,6 @@ const STEAM_ADULT_DESCRIPTORS = new Set([3, 4]);
 /** Steam store category id for games that Steam Families can lend. */
 const STEAM_FAMILY_SHARING_CATEGORY = 62;
 const STEAM_REGIONAL_PRICE_TTL_SECONDS = 6 * 60 * 60;
-export const STEAM_PRICE_BATCH = 100;
 
 export type SteamOwnedGame = {
 	appid: number;

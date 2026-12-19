@@ -4,11 +4,12 @@ import { sanitizePlayerSpecs } from '$lib/domain/specs';
 import type { SteamCurrency } from '$lib/domain/currency';
 import { browser } from '$app/environment';
 import { apiClient, type PendingGuestConnections } from '$lib/api-client';
+import { errorMessage } from '$lib/api-errors';
 import { getAuthClient } from '$lib/auth-client';
 import { clearLocalState, loadLocalState, saveLocalState } from '$lib/domain/local-state';
 import * as m from '$lib/paraglide/messages.js';
 import { getLocale } from '$lib/paraglide/runtime.js';
-import { queryClient } from '$lib/query-client';
+import { queryClient } from '$lib/query-client.svelte';
 import type { AuthUser, ImportedGame, PlayerSystemSpecs } from '$lib/types';
 
 class SessionStore {
@@ -35,10 +36,7 @@ class SessionStore {
 	hydrated = $state(false);
 	/** Whether the server answered who is signed in; false while it could not be reached. */
 	serverAnswered = $state(false);
-	/**
-	 * Set by a page that needs an account (such as /account) once its redirect has landed; the app
-	 * header of the page it landed on opens the sign-in dialog and clears it.
-	 */
+	/** Requests that the sign-in dialog be opened once the target page mounts. */
 	signInRequested = $state(false);
 
 	private hydratePromise: Promise<void> | null = null;
@@ -69,11 +67,8 @@ class SessionStore {
 		);
 	}
 
-	registerLogoutCleanup(fn: () => void): () => void {
+	registerLogoutCleanup(fn: () => void): void {
 		this.logoutCleanups.push(fn);
-		return () => {
-			this.logoutCleanups = this.logoutCleanups.filter((entry) => entry !== fn);
-		};
 	}
 
 	hydrate(): Promise<void> {
@@ -86,28 +81,31 @@ class SessionStore {
 		return this.hydratePromise;
 	}
 
+	private applyMe(me: Awaited<ReturnType<typeof apiClient.getMe>>): void {
+		this.user = me.user;
+		this.serverAnswered = true;
+		// Server is the source of truth for Epic synced snapshots.
+		this.epicAccountId = me.accounts.epicAccountId;
+		this.epicDisplayName = me.accounts.epicDisplayName ?? null;
+		this.epicLastSyncedAt = me.accounts.epicLastSyncedAt ?? null;
+		this.epicNeedsResync = Boolean(me.accounts.epicNeedsResync);
+		if (me.user) this.steamId = me.accounts.steamId;
+		this.preferredCurrency = me.user ? me.preferredCurrency : null;
+		const specs = sanitizePlayerSpecs(me.playerSpecs);
+		if (specs) this.playerSpecs = specs;
+
+		saveLocalState({
+			steamId: this.steamId,
+			epicAccountId: this.epicAccountId,
+			playerSpecs: this.playerSpecs
+		});
+	}
+
 	private async runHydrate(): Promise<void> {
 		this.initLocal();
 
 		try {
-			const me = await apiClient.getMe();
-			this.user = me.user;
-			this.serverAnswered = true;
-			// Server is the source of truth for Epic synced snapshots.
-			this.epicAccountId = me.accounts.epicAccountId;
-			this.epicDisplayName = me.accounts.epicDisplayName ?? null;
-			this.epicLastSyncedAt = me.accounts.epicLastSyncedAt ?? null;
-			this.epicNeedsResync = Boolean(me.accounts.epicNeedsResync);
-			if (me.user) this.steamId = me.accounts.steamId;
-			this.preferredCurrency = me.user ? me.preferredCurrency : null;
-			const specs = sanitizePlayerSpecs(me.playerSpecs);
-			if (specs) this.playerSpecs = specs;
-
-			saveLocalState({
-				steamId: this.steamId,
-				epicAccountId: this.epicAccountId,
-				playerSpecs: this.playerSpecs
-			});
+			this.applyMe(await apiClient.getMe());
 		} catch {
 			// Offline or initial cold load — local state still works
 		} finally {
@@ -250,7 +248,9 @@ class SessionStore {
 		}
 
 		this.pendingGuest = null;
-		await this.hydrate();
+		this.initLocal();
+		this.applyMe(me);
+		this.hydrated = true;
 		return null;
 	}
 
@@ -260,29 +260,19 @@ class SessionStore {
 	}): Promise<{ errors: string[] }> {
 		const pending = this.pendingGuest;
 		const errors: string[] = [];
+		const link = (run: Promise<unknown>, fallback: string) =>
+			run
+				.then(() => {})
+				.catch((err: unknown) => {
+					errors.push(errorMessage(err, fallback));
+				});
 
 		const tasks: Array<Promise<void>> = [];
 		if (choices.linkSteam && pending?.steamId) {
-			const steamId = pending.steamId;
-			tasks.push(
-				apiClient
-					.steamLink(steamId)
-					.then(() => {})
-					.catch((err: unknown) => {
-						errors.push(err instanceof Error ? err.message : m.store_err_link_steam());
-					})
-			);
+			tasks.push(link(apiClient.steamLink(pending.steamId), m.store_err_link_steam()));
 		}
-
 		if (choices.linkEpic && pending?.epic) {
-			tasks.push(
-				apiClient
-					.epicMigrateSession()
-					.then(() => {})
-					.catch((err: unknown) => {
-						errors.push(err instanceof Error ? err.message : m.store_err_link_epic());
-					})
-			);
+			tasks.push(link(apiClient.epicMigrateSession(), m.store_err_link_epic()));
 		}
 
 		await Promise.all(tasks);

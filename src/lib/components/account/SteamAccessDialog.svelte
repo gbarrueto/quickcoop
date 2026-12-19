@@ -23,8 +23,6 @@
 	let shown = $state<'none' | 'session' | 'apiKey'>('none');
 	let credential = $state('');
 
-	$effect(() => steamAccessStore.followSession());
-
 	$effect(() => {
 		if (!open) return;
 		linkedBefore = sessionStore.steamId !== null;

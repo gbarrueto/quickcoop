@@ -12,11 +12,7 @@
 	import type { SteamCurrency } from '$lib/domain/currency';
 	import { DEFAULT_PLAYER_SPECS } from '$lib/domain/specs';
 	import * as m from '$lib/paraglide/messages.js';
-	import { familyStore } from '$lib/stores/family.svelte';
-	import { gameVisibilityStore } from '$lib/stores/game-visibility.svelte';
-	import { secondAccountsStore } from '$lib/stores/second-accounts.svelte';
 	import { sessionStore } from '$lib/stores/session.svelte';
-	import { steamAccessStore } from '$lib/stores/steam-access.svelte';
 
 	let specsOpen = $state(false);
 	let specs = $derived(sessionStore.playerSpecs ?? DEFAULT_PLAYER_SPECS);
@@ -35,11 +31,6 @@
 			});
 		}
 	});
-
-	$effect(() => gameVisibilityStore.followSession());
-	$effect(() => familyStore.followSession());
-	$effect(() => secondAccountsStore.followSession());
-	$effect(() => steamAccessStore.followSession());
 </script>
 
 <svelte:head>

@@ -16,7 +16,7 @@
 	let updating = $state<SecondAccount | null>(null);
 
 	let accounts = $derived(secondAccountsStore.of(store));
-	let full = $derived(!secondAccountsStore.canAdd(store));
+	let full = $derived(accounts.length >= MAX_SECONDARY_ACCOUNTS);
 
 	function nameOf(account: SecondAccount): string {
 		return account.displayName ?? account.accountId;

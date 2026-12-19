@@ -1,3 +1,4 @@
+import { openDB, type IDBPDatabase } from 'idb';
 import type { SteamFriendListEntry, FriendLibraryRead } from '$lib/api-client';
 import type { GameCard } from '$lib/types';
 
@@ -19,53 +20,30 @@ export function steamAccountReader(steamId: string): string {
 	return `steam:${steamId}`;
 }
 
-/** What one read with the player's own Steam access found, in this browser only. */
+/** What one read with the player's own Steam access found. */
 export type SavedSteamRead = {
 	reader: string;
 	readAt: number;
-	/** The player's own games; null when the server keeps them (signed-in players). */
 	games: GameCard[] | null;
-	/** The player's Steam friends; null when the server keeps them or the read did not include them. */
 	friends: SteamFriendListEntry[] | null;
-	/** By friend SteamID. */
 	friendGames: Record<string, FriendLibraryRead['games']>;
 };
 
-let dbPromise: Promise<IDBDatabase> | null = null;
+let dbPromise: Promise<IDBPDatabase> | null = null;
 
-function openDb(): Promise<IDBDatabase> {
-	dbPromise ??= new Promise<IDBDatabase>((resolve, reject) => {
-		const request = indexedDB.open(DB_NAME, DB_VERSION);
-		request.addEventListener('upgradeneeded', () => {
-			const db = request.result;
-			// Version 1 kept only friends' games under another key; a new read brings them back.
-			if (db.objectStoreNames.contains('steamFriendGames'))
+function openDb(): Promise<IDBPDatabase> {
+	dbPromise ??= openDB(DB_NAME, DB_VERSION, {
+		upgrade(db) {
+			if (db.objectStoreNames.contains('steamFriendGames')) {
 				db.deleteObjectStore('steamFriendGames');
+			}
 			if (!db.objectStoreNames.contains(STORE)) db.createObjectStore(STORE, { keyPath: 'reader' });
-		});
-		request.addEventListener('success', () => resolve(request.result));
-		request.addEventListener('error', () =>
-			reject(request.error ?? new Error('IndexedDB did not open'))
-		);
+		}
 	}).catch((err: unknown) => {
 		dbPromise = null;
 		throw err;
 	});
 	return dbPromise;
-}
-
-async function run<T>(
-	mode: IDBTransactionMode,
-	action: (store: IDBObjectStore) => IDBRequest<T>
-): Promise<T> {
-	const db = await openDb();
-	return new Promise<T>((resolve, reject) => {
-		const request = action(db.transaction(STORE, mode).objectStore(STORE));
-		request.addEventListener('success', () => resolve(request.result));
-		request.addEventListener('error', () =>
-			reject(request.error ?? new Error('IndexedDB request failed'))
-		);
-	});
 }
 
 /** Replaces the reader's last saved read. */
@@ -85,16 +63,14 @@ export async function saveSteamRead(
 		friends: read.friends,
 		friendGames: Object.fromEntries(read.friendLibraries.map((f) => [f.steamId, f.games]))
 	};
-	await run('readwrite', (store) => store.put(saved));
+	await (await openDb()).put(STORE, saved);
 }
 
 /** The reader's last saved read, or null when there is none or this browser keeps no site data. */
 export async function savedSteamRead(reader: string): Promise<SavedSteamRead | null> {
 	if (typeof indexedDB === 'undefined') return null;
 	try {
-		const saved = (await run('readonly', (store) => store.get(reader))) as
-			| SavedSteamRead
-			| undefined;
+		const saved = (await (await openDb()).get(STORE, reader)) as SavedSteamRead | undefined;
 		return saved ?? null;
 	} catch {
 		return null;
@@ -121,7 +97,8 @@ export async function savedFriendIds(reader: string): Promise<string[]> {
 export async function clearSteamReads(reader?: string): Promise<void> {
 	if (typeof indexedDB === 'undefined') return;
 	try {
-		await run('readwrite', (store) => (reader ? store.delete(reader) : store.clear()));
+		const db = await openDb();
+		await (reader ? db.delete(STORE, reader) : db.clear(STORE));
 	} catch {
 		// Nothing was saved, or the browser does not keep site data.
 	}

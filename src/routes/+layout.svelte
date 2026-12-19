@@ -6,7 +6,7 @@
 	import { QueryClientProvider } from '@tanstack/svelte-query';
 	import '../app.css';
 	import * as m from '$lib/paraglide/messages.js';
-	import { queryClient } from '$lib/query-client';
+	import { queryClient } from '$lib/query-client.svelte';
 	import { sessionStore } from '$lib/stores/session.svelte';
 
 	let { children }: { children: Snippet } = $props();

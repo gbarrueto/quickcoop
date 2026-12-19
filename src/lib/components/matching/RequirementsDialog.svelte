@@ -1,5 +1,6 @@
 <script lang="ts">
-	import { untrack } from 'svelte';
+	import { browser } from '$app/environment';
+	import { createQuery } from '@tanstack/svelte-query';
 	import {
 		AlertTriangle,
 		CheckCircle2,
@@ -11,6 +12,8 @@
 		Star,
 		XCircle
 	} from '@lucide/svelte';
+	import { apiClient } from '$lib/api-client';
+	import { errorMessage } from '$lib/api-errors';
 	import GameCover from '$lib/components/GameCover.svelte';
 	import Modal from '$lib/components/Modal.svelte';
 	import { coverImageUrl } from '$lib/domain/covers';
@@ -20,17 +23,19 @@
 	import { storePricesStore } from '$lib/stores/store-prices.svelte';
 	import {
 		evaluateParticipantCompatibility,
+		hasRequirementDetails,
 		inferCpuTier,
 		inferGpuTier
 	} from '$lib/domain/specs';
 	import { getProfileDisplayName } from '$lib/domain/friends';
 	import * as m from '$lib/paraglide/messages.js';
+	import { queryKeys } from '$lib/query-client.svelte';
 	import { friendsStore } from '$lib/stores/friends.svelte';
 	import { gameVisibilityStore } from '$lib/stores/game-visibility.svelte';
 	import { matchingStore } from '$lib/stores/matching.svelte';
 	import { sessionStore } from '$lib/stores/session.svelte';
 	import { requirementsStore } from '$lib/stores/requirements.svelte';
-	import type { GameCard, RequirementsParticipant } from '$lib/types';
+	import type { GameCard } from '$lib/types';
 
 	let {
 		game = null,
@@ -43,14 +48,25 @@
 	let editingParticipantId = $state<string | null>(null);
 	let bannerBroken = $state(false);
 
+	let embeddedRequirements = $derived(
+		game && hasRequirementDetails(game.requirements) ? game.requirements : null
+	);
+	let needsFetch = $derived(Boolean(game && !embeddedRequirements));
+	const requirementsQuery = createQuery(() => {
+		const current = game;
+		const steamAppId = current?.platform === 'steam' ? current.appId : 0;
+		return {
+			queryKey: queryKeys.requirements(current?.storeGameId ?? ''),
+			queryFn: () => apiClient.steamRequirements(steamAppId, current?.name ?? ''),
+			enabled: browser && Boolean(current && !hasRequirementDetails(current.requirements)),
+			staleTime: 30 * 60_000
+		};
+	});
+
 	$effect(() => {
 		if (!game) return;
 		bannerBroken = false;
 		editingParticipantId = null;
-		const current = game;
-		untrack(() => {
-			void requirementsStore.loadRequirements(current);
-		});
 	});
 
 	let canHide = $derived(
@@ -69,9 +85,14 @@
 		game ? [...new Set([...game.tags, ...(game.coopModes ?? [])])].slice(0, 6) : []
 	);
 
-	let requirements = $derived(game ? requirementsStore.getCachedRequirements(game) : null);
-	let isLoadingRequirements = $derived(
-		Boolean(game && requirementsStore.loadingRequirementsFor === game.storeGameId)
+	let requirements = $derived(
+		embeddedRequirements ?? (needsFetch ? (requirementsQuery.data?.requirements ?? null) : null)
+	);
+	let isLoadingRequirements = $derived(needsFetch && requirementsQuery.isPending);
+	let requirementsError = $derived(
+		needsFetch && requirementsQuery.error
+			? errorMessage(requirementsQuery.error, m.store_err_requirements())
+			: null
 	);
 	let formattedPrice = $derived(
 		game
@@ -80,7 +101,7 @@
 	);
 	let dlcCount = $derived(game?.dlcs?.length ?? 0);
 
-	let participants = $derived.by<RequirementsParticipant[]>(() => [
+	let participants = $derived<{ id: string; name: string }[]>([
 		{ id: 'self', name: m.common_you() },
 		...friendsStore.selectedProfiles.map((profile) => ({
 			id: profile.profileId,
@@ -211,12 +232,12 @@
 							<Loader2 class="h-4 w-4 animate-spin text-primary" />
 							<span>{m.reqs_loading()}</span>
 						</div>
-					{:else if requirementsStore.requirementsError}
+					{:else if requirementsError}
 						<div
 							class="flex items-center gap-2 rounded-xl border border-amber-400/35 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-200"
 						>
 							<AlertTriangle class="h-4 w-4 shrink-0" />
-							<span>{requirementsStore.requirementsError}</span>
+							<span>{requirementsError}</span>
 						</div>
 					{:else if specRows.length > 0}
 						<dl

@@ -4,7 +4,7 @@
 	import { createQuery } from '@tanstack/svelte-query';
 	import { CircleCheckBig, Link2Off, Upload } from '@lucide/svelte';
 	import { apiClient } from '$lib/api-client';
-	import { queryKeys } from '$lib/query-client';
+	import { queryKeys } from '$lib/query-client.svelte';
 	import { sessionStore } from '$lib/stores/session.svelte';
 	import { STORES } from '$lib/platforms';
 	import * as m from '$lib/paraglide/messages.js';
