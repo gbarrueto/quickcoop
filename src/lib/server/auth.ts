@@ -27,6 +27,11 @@ function createAuth(deps: ServerDeps) {
 		}),
 		emailAndPassword: {
 			enabled: true
+		},
+		user: {
+			deleteUser: {
+				enabled: true
+			}
 		}
 	});
 }
