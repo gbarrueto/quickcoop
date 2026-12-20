@@ -15,6 +15,10 @@
 
 	let searchQuery = $state('');
 	let linkingKey = $state<string | null>(null);
+	let listOuterWidth = $state(0);
+	let listInnerWidth = $state(0);
+	/** Width the list's scrollbar takes from its content: 0 where scrollbars overlay. */
+	let scrollbarWidth = $derived(Math.max(0, listOuterWidth - listInnerWidth));
 
 	let filteredFriends = $derived.by(() => {
 		const q = searchQuery.trim().toLowerCase();
@@ -67,7 +71,13 @@
 		<p class="px-1 text-xs text-amber-200">{m.friends_epic_needs_resync()}</p>
 	{/if}
 
-	<div class="-mx-2 flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto px-2">
+	<!-- The scrollbar moves into the panel's padding, so the row buttons line up with the controls above the list. -->
+	<div
+		bind:offsetWidth={listOuterWidth}
+		bind:clientWidth={listInnerWidth}
+		style:margin-right="-{scrollbarWidth}px"
+		class="-ml-2 flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto pl-2"
+	>
 		{#if libraryStore.isAnyFriendsLoading && friendsStore.friends.length === 0}
 			<div class="flex items-center justify-center gap-2 py-10 text-sm text-muted-foreground">
 				<Loader2 class="h-4 w-4 animate-spin motion-reduce:animate-none" />{m.friends_loading()}
@@ -86,7 +96,7 @@
 				{@const name = getProfileDisplayName(profile)}
 				{@const state = statusOf(profile)}
 				<div
-					class="flex items-center gap-3 rounded-2xl py-2 pl-2 transition-colors hover:bg-foreground/5"
+					class="flex items-center gap-3 rounded-2xl py-2 pr-1 pl-2 transition-colors hover:bg-foreground/5"
 				>
 					<FriendIdentity {profile}>
 						{#snippet status()}

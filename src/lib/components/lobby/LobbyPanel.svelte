@@ -1,6 +1,6 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
-	import { Plug, RefreshCw } from '@lucide/svelte';
+	import { LogIn, Plug, RefreshCw } from '@lucide/svelte';
 	import IconButton from '$lib/components/IconButton.svelte';
 	import Switch from '$lib/components/Switch.svelte';
 	import SteamFamilyControl from '$lib/components/family/SteamFamilyControl.svelte';
@@ -40,13 +40,11 @@
 
 		{#snippet steamControl()}
 			{#if sessionStore.steamId && !sessionStore.user}
-				<button
-					type="button"
+				<IconButton
+					label={m.nav_sign_in()}
+					icon={LogIn}
 					onclick={() => (sessionStore.activeDialog = 'auth')}
-					class="pill-btn is-sm"
-				>
-					{m.nav_sign_in()}
-				</button>
+				/>
 			{:else if sessionStore.steamId}
 				<SteamFamilyControl />
 			{:else}
