@@ -35,10 +35,8 @@
 	<title>{m.account_page_title()}</title>
 </svelte:head>
 
-<div class="app-screen grained min-h-screen pt-7 pb-16 text-foreground">
-	<div class="mx-auto max-w-400 px-5 sm:px-10 lg:px-14">
-		<AppHeader />
-	</div>
+<div class="app-screen grained min-h-screen pb-16 text-foreground">
+	<AppHeader />
 
 	<div class="mx-auto mt-10 flex max-w-250 flex-col gap-8 px-5 sm:px-10">
 		<h1 class="px-1 text-4xl font-bold tracking-tight">{m.nav_account()}</h1>
