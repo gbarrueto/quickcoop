@@ -104,7 +104,7 @@
 >
 	<BackgroundGames games={carouselGames} activeIndex={carousel.index} />
 
-	<AppHeader>
+	<AppHeader wide>
 		{#snippet actions()}
 			<button
 				type="button"

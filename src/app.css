@@ -239,6 +239,94 @@
 		box-shadow: 0 8px 24px oklch(10% 0.03 270 / 0.35);
 	}
 
+	.brand-mark {
+		position: relative;
+		overflow: hidden;
+		transition:
+			transform 320ms cubic-bezier(0.34, 1.56, 0.64, 1),
+			box-shadow 320ms ease-out;
+
+		/* The glint sits off the left edge and only animates on the way in, so leaving resets it unseen. */
+		&::after {
+			content: '';
+			position: absolute;
+			inset: 0;
+			background: linear-gradient(
+				115deg,
+				transparent 30%,
+				oklch(100% 0 0 / 0.32) 50%,
+				transparent 70%
+			);
+			transform: translateX(-120%);
+		}
+
+		& > svg {
+			transition:
+				transform 320ms cubic-bezier(0.34, 1.56, 0.64, 1),
+				color 320ms ease-out;
+		}
+	}
+
+	.avatar-link {
+		box-shadow: var(--shadow-inset-highlight);
+		transition:
+			transform 260ms cubic-bezier(0.34, 1.56, 0.64, 1),
+			box-shadow 260ms ease-out,
+			filter 150ms;
+
+		&[aria-current='page'] {
+			box-shadow:
+				var(--shadow-inset-highlight),
+				0 0 0 2px var(--color-primary),
+				0 0 0 4px var(--color-secondary);
+		}
+		&:active {
+			filter: brightness(0.95);
+		}
+	}
+
+	@media (hover: hover) {
+		.brand-link:hover .brand-mark {
+			transform: rotate(-6deg) scale(1.06);
+			box-shadow: 0 4px 14px oklch(10% 0.03 270 / 0.4);
+
+			&::after {
+				transform: translateX(120%);
+				transition: transform 650ms ease-out;
+			}
+			& > svg {
+				transform: rotate(6deg) scale(1.1);
+				color: color-mix(in oklch, var(--color-secondary) 75%, white);
+			}
+		}
+
+		.avatar-link:hover {
+			transform: scale(1.08);
+			filter: brightness(1.08);
+			box-shadow:
+				var(--shadow-inset-highlight),
+				0 0 0 2px var(--color-primary),
+				0 0 0 4px color-mix(in oklch, var(--color-secondary) 70%, transparent),
+				0 6px 16px oklch(10% 0.03 270 / 0.4);
+		}
+	}
+
+	.brand-link:active .brand-mark {
+		transform: scale(0.95);
+		transition-duration: 90ms;
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		.brand-mark,
+		.brand-mark > svg,
+		.avatar-link {
+			transform: none !important;
+		}
+		.brand-mark::after {
+			display: none;
+		}
+	}
+
 	.nav-link {
 		@apply inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-full px-2.5 text-sm whitespace-nowrap text-foreground/80 transition-colors duration-150;
 

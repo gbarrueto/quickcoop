@@ -1,6 +1,7 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
 	import { ChevronDown, Gamepad2, Globe } from '@lucide/svelte';
+	import { page } from '$app/state';
 	import { getInitials } from '$lib/domain/friends';
 	import * as m from '$lib/paraglide/messages.js';
 	import { getLocale, isLocale, locales, setLocale, type Locale } from '$lib/paraglide/runtime.js';
@@ -13,7 +14,8 @@
 		ja: '日本語'
 	};
 
-	let { actions }: { actions?: Snippet } = $props();
+	/** `wide` spans the inner row across the matching grid's centre column instead of the page width. */
+	let { actions, wide = false }: { actions?: Snippet; wide?: boolean } = $props();
 
 	const currentLocale = getLocale();
 
@@ -27,11 +29,16 @@
 
 <header class="app-header sticky top-0 z-30 w-full shrink-0">
 	<div
-		class="mx-auto flex h-full max-w-400 items-center justify-between gap-4 px-4 sm:px-6 lg:px-14"
+		class="mx-auto flex h-full items-center justify-between gap-4 px-4 sm:px-6 {wide
+			? 'lg:px-[7%]'
+			: 'max-w-400 lg:px-14'}"
 	>
-		<a href={sessionStore.canBeginMatching ? '/lobby' : '/'} class="flex items-center gap-2">
+		<a
+			href={sessionStore.canBeginMatching ? '/lobby' : '/'}
+			class="brand-link flex items-center gap-2 rounded-lg"
+		>
 			<span
-				class="flex h-9 w-9 items-center justify-center rounded-lg bg-background lg:h-10 lg:w-10"
+				class="brand-mark flex h-9 w-9 items-center justify-center rounded-lg bg-background lg:h-10 lg:w-10"
 			>
 				<Gamepad2 class="h-5 w-5 text-secondary lg:h-6 lg:w-6" />
 			</span>
@@ -69,7 +76,8 @@
 					href="/account"
 					aria-label={m.nav_account()}
 					title={m.nav_account()}
-					class="ml-2 flex h-9 w-9 items-center justify-center rounded-full bg-secondary text-sm font-semibold text-background shadow-inset-highlight transition-[filter] duration-150 hover:brightness-110 active:brightness-95"
+					aria-current={page.url.pathname === '/account' ? 'page' : undefined}
+					class="avatar-link ml-2 flex h-9 w-9 items-center justify-center rounded-full bg-secondary text-sm font-semibold text-background"
 				>
 					{getInitials(sessionStore.user.name)}
 				</a>
