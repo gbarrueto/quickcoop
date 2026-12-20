@@ -1,5 +1,7 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
+	import { Plug, RefreshCw } from '@lucide/svelte';
+	import IconButton from '$lib/components/IconButton.svelte';
 	import Switch from '$lib/components/Switch.svelte';
 	import SteamFamilyControl from '$lib/components/family/SteamFamilyControl.svelte';
 	import FriendList from '$lib/components/friends/FriendList.svelte';
@@ -48,13 +50,11 @@
 			{:else if sessionStore.steamId}
 				<SteamFamilyControl />
 			{:else}
-				<button
-					type="button"
+				<IconButton
+					label={m.account_connect_target({ name: STORES.steam.name })}
+					icon={Plug}
 					onclick={() => (sessionStore.activeDialog = 'steam')}
-					class="pill-btn is-sm"
-				>
-					{m.common_connect()}
-				</button>
+				/>
 			{/if}
 		{/snippet}
 		{@render storeRow(
@@ -78,13 +78,13 @@
 		{@render storeRow(STORES.xbox.icon, STORES.xbox.shortName, xboxControl)}
 
 		{#snippet epicControl()}
-			<button
-				type="button"
+			<IconButton
+				label={sessionStore.epicAccountId
+					? m.account_update_target({ name: STORES.epic.name })
+					: m.account_connect_target({ name: STORES.epic.name })}
+				icon={sessionStore.epicAccountId ? RefreshCw : Plug}
 				onclick={() => (sessionStore.activeDialog = 'epic')}
-				class="pill-btn is-sm"
-			>
-				{sessionStore.epicAccountId ? m.common_update() : m.common_connect()}
-			</button>
+			/>
 		{/snippet}
 		{@render storeRow(
 			STORES.epic.icon,

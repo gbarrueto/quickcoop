@@ -149,6 +149,16 @@
 				@apply bg-destructive/32;
 			}
 		}
+		&.is-icon.is-selected {
+			@apply bg-secondary text-background;
+
+			&:hover:not(:disabled) {
+				@apply bg-secondary text-background brightness-110;
+			}
+			&:active:not(:disabled) {
+				@apply bg-secondary brightness-95;
+			}
+		}
 		&.is-icon.is-danger {
 			@apply bg-transparent text-foreground/70;
 

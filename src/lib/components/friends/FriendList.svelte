@@ -1,6 +1,7 @@
 <script lang="ts">
 	import TimedNotice from '$lib/components/TimedNotice.svelte';
-	import { Link2, Loader2, Lock, UserPlus, Users, X } from '@lucide/svelte';
+	import { Check, Link2, Loader2, Lock, Plus, UserPlus, Users, X } from '@lucide/svelte';
+	import IconButton from '$lib/components/IconButton.svelte';
 	import SearchField from '$lib/components/SearchField.svelte';
 	import HelpLink from '$lib/components/help/HelpLink.svelte';
 	import LinkAccountDialog from '$lib/components/friends/LinkAccountDialog.svelte';
@@ -85,7 +86,7 @@
 				{@const name = getProfileDisplayName(profile)}
 				{@const state = statusOf(profile)}
 				<div
-					class="flex items-center gap-3 rounded-2xl py-2 pr-1.5 pl-2 transition-colors hover:bg-foreground/5"
+					class="flex items-center gap-3 rounded-2xl py-2 pl-2 transition-colors hover:bg-foreground/5"
 				>
 					<FriendIdentity {profile}>
 						{#snippet status()}
@@ -101,31 +102,19 @@
 						{/snippet}
 					</FriendIdentity>
 					{#if friendsStore.friends.length > 1}
-						<button
-							type="button"
+						<IconButton
+							label={m.friends_link_accounts_aria({ name })}
+							icon={Link2}
 							onclick={() => (linkingKey = identityKey(profile.identities[0]))}
-							aria-label={m.friends_link_accounts_aria({ name })}
-							title={m.friends_link_accounts_title()}
-							class="pill-btn is-icon"
-						>
-							<Link2 class="h-4 w-4" />
-						</button>
+						/>
 					{/if}
-					<button
-						type="button"
+					<IconButton
+						label={profile.selected ? m.friends_remove_aria({ name }) : m.friends_add_aria({ name })}
+						icon={profile.selected ? Check : Plus}
+						selected={profile.selected}
+						busy={profile.selected && state === 'loading'}
 						onclick={() => friendsStore.toggleFriend(profile.profileId)}
-						aria-pressed={profile.selected}
-						aria-label={profile.selected ? m.friends_remove_aria({ name }) : m.friends_add_aria({ name })}
-						class="flex h-9 min-w-18 shrink-0 cursor-pointer items-center justify-center rounded-full px-3 text-[13px] font-semibold whitespace-nowrap transition-colors {profile.selected
-							? 'bg-secondary text-background active:brightness-95'
-							: 'bg-foreground/10 text-foreground hover:bg-foreground/15 active:bg-foreground/20'}"
-					>
-						{#if profile.selected && state === 'loading'}
-							<Loader2 class="h-3.5 w-3.5 animate-spin motion-reduce:animate-none" />
-						{:else}
-							{profile.selected ? m.friends_added() : m.friends_add()}
-						{/if}
-					</button>
+					/>
 				</div>
 			{/each}
 		{/if}
