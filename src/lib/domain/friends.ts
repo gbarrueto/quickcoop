@@ -30,6 +30,15 @@ export function getProfileAvatar(profile: Pick<FriendProfile, 'identities'>): st
 	return profile.identities.find((id) => id.avatar)?.avatar ?? null;
 }
 
+/** Distinct account stores linked to this friend, in first-seen order. */
+export function getProfilePlatforms(profile: Pick<FriendProfile, 'identities'>): AccountStore[] {
+	const seen = new Set<AccountStore>();
+	for (const id of profile.identities) {
+		if (isAccountStore(id.platform)) seen.add(id.platform);
+	}
+	return [...seen];
+}
+
 /** A friend made of one store account. */
 export function singleAccountProfile(identity: IdentityRef): FriendProfile {
 	return {
@@ -129,9 +138,13 @@ export function buildFriendNotices(
 		if (status === 'private' || status === 'unlinked') {
 			notices.push({ profileId: profile.profileId, name, kind: status });
 		}
+		const seenErrors = new Set<string>();
 		for (const id of profile.identities) {
 			const error = errors[identityKey(id)];
-			if (error) notices.push({ profileId: profile.profileId, name, message: error });
+			if (error && !seenErrors.has(error)) {
+				seenErrors.add(error);
+				notices.push({ profileId: profile.profileId, name, message: error });
+			}
 		}
 	}
 	return notices;

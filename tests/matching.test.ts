@@ -12,7 +12,9 @@ import {
 	toLibrarySnapshot
 } from '../src/lib/domain/matching';
 import {
+	buildFriendNotices,
 	friendMatchPlayer,
+	getProfilePlatforms,
 	linkFriendProfiles,
 	unlinkFriendAccount
 } from '../src/lib/domain/friends';
@@ -390,6 +392,33 @@ describe('matching domain logic', () => {
 				expect(friends.map((f) => f.identities.length)).toEqual([1, 2]);
 				expect(hasLocalLinks(friends[1])).toBe(true);
 			});
+		});
+
+		it('getProfilePlatforms deduplicates repeated stores when same-platform accounts are linked', () => {
+			const merged = makeProfile({
+				identities: [
+					{ platform: 'steam', accountId: '76561198000000001', displayName: 'Alice' },
+					{ platform: 'steam', accountId: '76561198000000002', displayName: 'Alice Alt' },
+					{ platform: 'epic', accountId: 'epic-alice', displayName: 'AliceEpic' }
+				]
+			});
+			expect(getProfilePlatforms(merged)).toEqual(['steam', 'epic']);
+		});
+
+		it('buildFriendNotices deduplicates identical errors across linked accounts of one friend', () => {
+			const merged = makeProfile({
+				identities: [
+					{ platform: 'steam', accountId: '76561198000000001', displayName: 'Alice' },
+					{ platform: 'steam', accountId: '76561198000000002', displayName: 'Alice Alt' }
+				]
+			});
+			const notices = buildFriendNotices([merged], new Map([[merged.profileId, 'ready']]), {
+				[identityKey(merged.identities[0])]: 'Rate limited',
+				[identityKey(merged.identities[1])]: 'Rate limited'
+			});
+			expect(notices).toEqual([
+				{ profileId: merged.profileId, name: 'Alice', message: 'Rate limited' }
+			]);
 		});
 	});
 });

@@ -8,7 +8,12 @@
 	import * as m from '$lib/paraglide/messages.js';
 	import type { Platform } from '$lib/types';
 	import type { LibrarySource } from '$lib/domain/matching';
-	import { getInitials, getProfileAvatar, getProfileDisplayName } from '$lib/domain/friends';
+	import {
+		getInitials,
+		getProfileAvatar,
+		getProfileDisplayName,
+		getProfilePlatforms
+	} from '$lib/domain/friends';
 	import { friendsStore } from '$lib/stores/friends.svelte';
 	import { libraryStore } from '$lib/stores/library.svelte';
 	import { matchingStore } from '$lib/stores/matching.svelte';
@@ -44,9 +49,7 @@
 				name: getProfileDisplayName(profile),
 				initials: getInitials(getProfileDisplayName(profile)),
 				avatarUrl: getProfileAvatar(profile),
-				platforms: profile.identities
-					.map((id) => id.platform)
-					.filter((platform): platform is Platform => platform === 'steam' || platform === 'epic'),
+				platforms: getProfilePlatforms(profile),
 				counts: matchingStore.partySourceCounts[profile.profileId] ?? {},
 				status: friendsStore.friendStatuses.get(profile.profileId) ?? 'ready',
 				removable: true
