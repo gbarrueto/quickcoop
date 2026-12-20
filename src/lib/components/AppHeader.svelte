@@ -1,6 +1,6 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
-	import { Gamepad2, Globe } from '@lucide/svelte';
+	import { ChevronDown, Gamepad2, Globe } from '@lucide/svelte';
 	import { getInitials } from '$lib/domain/friends';
 	import * as m from '$lib/paraglide/messages.js';
 	import { getLocale, isLocale, locales, setLocale, type Locale } from '$lib/paraglide/runtime.js';
@@ -37,11 +37,14 @@
 		{@render actions?.()}
 		<label class="nav-link relative gap-1.5">
 			<Globe class="h-4 w-4 shrink-0 opacity-75" aria-hidden="true" />
+			<span class="text-sm uppercase sm:hidden" aria-hidden="true">{currentLocale}</span>
+			<span class="hidden text-sm sm:inline" aria-hidden="true">{LOCALE_LABELS[currentLocale]}</span>
+			<ChevronDown class="h-3.5 w-3.5 shrink-0 opacity-65" aria-hidden="true" />
 			<select
 				aria-label={m.lang_select_label()}
 				value={currentLocale}
 				onchange={handleLocaleChange}
-				class="cursor-pointer bg-transparent text-sm text-inherit focus:outline-none"
+				class="absolute inset-0 h-full w-full cursor-pointer opacity-0"
 			>
 				{#each locales as locale (locale)}
 					<option value={locale} class="bg-popover text-popover-foreground">
@@ -50,9 +53,6 @@
 				{/each}
 			</select>
 		</label>
-		{#if sessionStore.user}
-			<a href="/account" class="nav-link">{m.nav_account()}</a>
-		{/if}
 		{#if !sessionStore.hydrated}
 			<!-- Until the session answers, show neither state: no "Sign in" flash for signed-in users. -->
 			<span class="ml-2 h-9 w-9" aria-hidden="true"></span>
@@ -60,13 +60,14 @@
 			<button type="button" onclick={() => void sessionStore.logout()} class="nav-link">
 				{m.nav_sign_out()}
 			</button>
-			<span
-				title={sessionStore.user.name}
-				aria-hidden="true"
-				class="ml-2 flex h-9 w-9 items-center justify-center rounded-full bg-primary text-sm font-semibold shadow-inset-highlight"
+			<a
+				href="/account"
+				aria-label={m.nav_account()}
+				title={m.nav_account()}
+				class="ml-2 flex h-9 w-9 items-center justify-center rounded-full bg-primary text-sm font-semibold shadow-inset-highlight transition-[filter] duration-150 hover:brightness-110 active:brightness-95"
 			>
 				{getInitials(sessionStore.user.name)}
-			</span>
+			</a>
 		{:else}
 			<button
 				type="button"

@@ -67,6 +67,18 @@
 		}
 	}
 
+	@media (width < 64rem) {
+		html,
+		body {
+			scrollbar-width: none;
+		}
+
+		html::-webkit-scrollbar,
+		body::-webkit-scrollbar {
+			display: none;
+		}
+	}
+
 	body {
 		@apply bg-background text-foreground;
 	}
