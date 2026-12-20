@@ -142,9 +142,7 @@
 
 	<p class="text-xs text-muted-foreground">
 		{m.epic_note_prefix()}
-		<strong class="hl-safe">{m.epic_note_safe_hl({ reads })}</strong>{m.epic_note_new_prefix()}
-		<strong class="hl">{m.epic_note_new_hl()}</strong>
-		{m.epic_note_new_suffix()}
+		<strong class="hl-safe">{m.epic_note_safe_hl({ reads })}</strong>
 	</p>
 
 	{#if phase === 'manual'}
