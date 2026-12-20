@@ -84,11 +84,11 @@
 </svelte:head>
 
 <div class="app-screen grained flex h-dvh flex-col overflow-hidden text-foreground xl:min-h-190">
-	<div
-		class="mx-auto flex w-full max-w-400 min-h-0 flex-1 flex-col gap-3 px-4 pt-3.5 pb-4 sm:px-6 xl:gap-8 xl:px-14 xl:pt-7 xl:pb-8"
-	>
-		<AppHeader />
+	<AppHeader />
 
+	<div
+		class="mx-auto flex w-full max-w-400 min-h-0 flex-1 flex-col gap-3 px-4 pt-3 pb-4 sm:px-6 xl:gap-8 xl:px-14 xl:pt-8 xl:pb-8"
+	>
 		{#if !sessionStore.localReady || !sessionStore.canBeginMatching}
 			<div class="flex flex-1 items-center justify-center">
 				<Loader2

@@ -74,15 +74,16 @@
 	<title>{m.app_title()}</title>
 </svelte:head>
 
-<div class="min-h-screen overflow-hidden bg-background">
+<div class="min-h-screen overflow-x-clip bg-background">
 	<BackgroundEffects />
 
-	<div class="absolute inset-x-0 top-0 z-30 mx-auto max-w-400 px-5 pt-7 sm:px-10 lg:px-14">
-		<AppHeader />
-	</div>
+	<AppHeader />
 
 	<main class="relative">
-		<section class="relative h-screen px-6 py-20 lg:px-12 lg:py-32" aria-labelledby="hero-title">
+		<section
+			class="relative h-[calc(100dvh-var(--app-header-h))] px-6 py-12 lg:px-12 lg:py-20"
+			aria-labelledby="hero-title"
+		>
 			<div class="mx-auto h-full max-w-7xl">
 				<div class="grid h-full items-center gap-12 lg:grid-cols-1">
 					<article class="relative z-10 grid h-full justify-items-center">

@@ -1,7 +1,14 @@
 @import 'tailwindcss';
 
 :root {
+	--app-header-h: 3.5rem;
 	--grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='640' height='640' viewBox='0 0 640 640'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.012' numOctaves='3' seed='0' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 2.2 -0.9'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23g)'/%3E%3C/svg%3E");
+}
+
+@media (width >= 64rem) {
+	:root {
+		--app-header-h: 4.25rem;
+	}
 }
 
 @theme {
@@ -217,6 +224,106 @@
 			background-repeat: no-repeat;
 			background-position: center;
 			opacity: 0.03;
+		}
+	}
+
+	.app-header {
+		height: var(--app-header-h);
+		border-bottom: 3px solid var(--color-secondary);
+		background-color: var(--color-primary);
+		background-image: repeating-linear-gradient(
+			135deg,
+			oklch(100% 0 0 / 0.045) 0 2px,
+			transparent 2px 14px
+		);
+		box-shadow: 0 8px 24px oklch(10% 0.03 270 / 0.35);
+	}
+
+	.brand-mark {
+		position: relative;
+		overflow: hidden;
+		transition:
+			transform 320ms cubic-bezier(0.34, 1.56, 0.64, 1),
+			box-shadow 320ms ease-out;
+
+		/* The glint sits off the left edge and only animates on the way in, so leaving resets it unseen. */
+		&::after {
+			content: '';
+			position: absolute;
+			inset: 0;
+			background: linear-gradient(
+				115deg,
+				transparent 30%,
+				oklch(100% 0 0 / 0.32) 50%,
+				transparent 70%
+			);
+			transform: translateX(-120%);
+		}
+
+		& > svg {
+			transition:
+				transform 320ms cubic-bezier(0.34, 1.56, 0.64, 1),
+				color 320ms ease-out;
+		}
+	}
+
+	.avatar-link {
+		box-shadow: var(--shadow-inset-highlight);
+		transition:
+			transform 260ms cubic-bezier(0.34, 1.56, 0.64, 1),
+			box-shadow 260ms ease-out,
+			filter 150ms;
+
+		&[aria-current='page'] {
+			box-shadow:
+				var(--shadow-inset-highlight),
+				0 0 0 2px var(--color-primary),
+				0 0 0 4px var(--color-secondary);
+		}
+		&:active {
+			filter: brightness(0.95);
+		}
+	}
+
+	@media (hover: hover) {
+		.brand-link:hover .brand-mark {
+			transform: rotate(-6deg) scale(1.06);
+			box-shadow: 0 4px 14px oklch(10% 0.03 270 / 0.4);
+
+			&::after {
+				transform: translateX(120%);
+				transition: transform 650ms ease-out;
+			}
+			& > svg {
+				transform: rotate(6deg) scale(1.1);
+				color: color-mix(in oklch, var(--color-secondary) 75%, white);
+			}
+		}
+
+		.avatar-link:hover {
+			transform: scale(1.08);
+			filter: brightness(1.08);
+			box-shadow:
+				var(--shadow-inset-highlight),
+				0 0 0 2px var(--color-primary),
+				0 0 0 4px color-mix(in oklch, var(--color-secondary) 70%, transparent),
+				0 6px 16px oklch(10% 0.03 270 / 0.4);
+		}
+	}
+
+	.brand-link:active .brand-mark {
+		transform: scale(0.95);
+		transition-duration: 90ms;
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		.brand-mark,
+		.brand-mark > svg,
+		.avatar-link {
+			transform: none !important;
+		}
+		.brand-mark::after {
+			display: none;
 		}
 	}
 

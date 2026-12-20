@@ -100,193 +100,193 @@
 <svelte:window onkeydown={handleWindowKeydown} />
 
 <div
-	class="relative flex h-screen w-full flex-col overflow-hidden bg-background text-foreground lg:grid lg:grid-cols-[7%_86%_7%] lg:grid-rows-[10%_90%]"
+	class="relative flex h-screen w-full flex-col overflow-hidden bg-background text-foreground"
 >
 	<BackgroundGames games={carouselGames} activeIndex={carousel.index} />
 
-	<aside
-		aria-label={m.matching_spotlight_aria()}
-		class="relative z-10 hidden flex-col items-center justify-center gap-3 px-2 lg:col-start-1 lg:row-span-2 lg:flex"
-	>
-		{#if carouselGames.length > 0}
-			<div class="flex flex-col items-center gap-2.5">
-				{#each carouselGames as rec, index (`${rec.appId}-${index}`)}
-					{@const active = index === carousel.index}
-					<button
-						type="button"
-						onclick={() => {
-							carousel.index = index;
-						}}
-						title={rec.name}
-						aria-label={m.matching_spotlight_item_aria({ name: rec.name })}
-						aria-current={active ? 'true' : undefined}
-						class="group relative flex items-center justify-center transition-all"
-					>
-						{#if rec.imageUrl}
-							<span
-								class="block overflow-hidden rounded-lg border transition-all duration-300 {active
-									? 'h-10 w-10 scale-110 border-secondary shadow-md shadow-secondary/30'
-									: 'h-7 w-7 border-border/70 opacity-60 hover:opacity-100'}"
-							>
-								<GameCover url={rec.imageUrl} alt={rec.name} width={40} iconClass="h-4 w-4" />
-							</span>
-						{:else}
-							<span
-								class="block rounded-full transition-all {active
-									? 'h-3 w-3 bg-secondary'
-									: 'h-2 w-2 bg-muted-foreground/60 hover:bg-foreground'}"
-							></span>
-						{/if}
-					</button>
-				{/each}
-			</div>
-
+	<AppHeader wide>
+		{#snippet actions()}
 			<button
 				type="button"
-				onclick={() => (recommendationsOpen = true)}
-				title={m.matching_open_recs_aria()}
-				aria-label={m.matching_open_recs_aria()}
-				class="mt-2 rounded-full border border-quaternary/50 bg-quaternary/25 p-2 text-quaternary-foreground transition-colors hover:bg-quaternary/50"
+				onclick={() => (sessionStore.activeDialog = 'specs')}
+				class="nav-link"
 			>
-				<Sparkles class="h-3.5 w-3.5" />
+				{m.matching_my_specs()}
 			</button>
-		{/if}
-	</aside>
+		{/snippet}
+	</AppHeader>
 
 	<div
-		class="relative z-10 shrink-0 px-4 py-3 lg:col-start-2 lg:row-start-1 lg:flex lg:flex-col lg:justify-center lg:px-0 lg:py-0"
+		class="relative z-10 flex min-h-0 flex-1 flex-col lg:grid lg:grid-cols-[7%_86%_7%] lg:grid-rows-[minmax(0,1fr)]"
 	>
-		<AppHeader>
-			{#snippet actions()}
-				<button
-					type="button"
-					onclick={() => (sessionStore.activeDialog = 'specs')}
-					class="nav-link"
-				>
-					{m.matching_my_specs()}
-				</button>
-			{/snippet}
-		</AppHeader>
-	</div>
-
-	<main
-		class="relative z-10 flex min-h-0 flex-1 flex-col gap-4 overflow-hidden px-4 pb-4 lg:col-start-2 lg:row-start-2 lg:px-0 lg:pb-6"
-	>
-		<div class="min-h-0 flex-1">
-			{#if !sessionStore.localReady || !sessionStore.canBeginMatching}
-				<div
-					class="flex h-full flex-col items-center justify-center gap-3 rounded-2xl border border-border/70 bg-card/55 backdrop-blur-md"
-				>
-					<Loader2 class="h-7 w-7 animate-spin text-primary" />
-					<p class="text-sm text-muted-foreground">{m.matching_restoring_libraries()}</p>
-				</div>
-			{:else}
-				<div class="relative h-full w-full overflow-hidden rounded-2xl">
-					<section
-						class="flex h-full min-h-0 flex-col rounded-2xl border border-border/70 bg-card/85 shadow-xl"
-					>
-						<LibraryHeader
-							{recommendationsOpen}
-							{activeDrawer}
-							onOpenRecommendations={() => (recommendationsOpen = true)}
-							onToggleDrawer={toggleDrawer}
-						/>
-
-						<LibraryNotices />
-
-						<div bind:this={scrollEl} class="min-h-0 flex-1 overflow-y-auto p-4 sm:p-5">
-							{#if libraryStore.loadingLibraries}
-								<div class="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
-									{#each Array.from({ length: 10 }) as _, idx (idx)}
-										<div class="h-48 animate-pulse rounded-xl border border-border/50 bg-muted/35"></div>
-									{/each}
-								</div>
-							{:else if friendsStore.isLoadingAnySelectedFriend}
-								<div
-									class="flex h-full min-h-48 flex-col items-center justify-center gap-2 text-muted-foreground"
-								>
-									<Loader2 class="h-7 w-7 animate-spin text-primary" />
-									<p class="text-sm font-medium text-foreground">
-										{m.library_loading_friends_title()}
-									</p>
-									<p class="text-xs">{m.library_loading_friends_desc()}</p>
-								</div>
-							{:else if matchingStore.visibleGames.length === 0}
-								<LibraryEmptyState />
-							{:else}
-								<VirtualGameGrid
-									games={matchingStore.visibleGames}
-									{scrollEl}
-									onSelectGame={(game) => (selectedGame = game)}
-								/>
-							{/if}
-						</div>
-					</section>
-
-					{#if activeDrawer}
+		<aside
+			aria-label={m.matching_spotlight_aria()}
+			class="relative z-10 hidden flex-col items-center justify-center gap-3 px-2 lg:col-start-1 lg:flex"
+		>
+			{#if carouselGames.length > 0}
+				<div class="flex flex-col items-center gap-2.5">
+					{#each carouselGames as rec, index (`${rec.appId}-${index}`)}
+						{@const active = index === carousel.index}
 						<button
 							type="button"
-							aria-label={m.matching_close_panel_aria()}
-							onclick={() => (activeDrawer = null)}
-							class="absolute inset-0 z-20 rounded-2xl bg-black/45 backdrop-blur-[1px] transition-opacity"
-						></button>
-					{/if}
+							onclick={() => {
+								carousel.index = index;
+							}}
+							title={rec.name}
+							aria-label={m.matching_spotlight_item_aria({ name: rec.name })}
+							aria-current={active ? 'true' : undefined}
+							class="group relative flex items-center justify-center transition-all"
+						>
+							{#if rec.imageUrl}
+								<span
+									class="block overflow-hidden rounded-lg border transition-all duration-300 {active
+										? 'h-10 w-10 scale-110 border-secondary shadow-md shadow-secondary/30'
+										: 'h-7 w-7 border-border/70 opacity-60 hover:opacity-100'}"
+								>
+									<GameCover url={rec.imageUrl} alt={rec.name} width={40} iconClass="h-4 w-4" />
+								</span>
+							{:else}
+								<span
+									class="block rounded-full transition-all {active
+										? 'h-3 w-3 bg-secondary'
+										: 'h-2 w-2 bg-muted-foreground/60 hover:bg-foreground'}"
+								></span>
+							{/if}
+						</button>
+					{/each}
+				</div>
 
-					{#snippet categoriesBody()}
-						<CategoryPanel />
-					{/snippet}
-					{@render drawerPanel(
-						'left',
-						activeDrawer === 'categories',
-						m.categories_drawer_aria(),
-						m.categories_close_aria(),
-						m.categories_title(),
-						Filter,
-						categoriesBody
-					)}
+				<button
+					type="button"
+					onclick={() => (recommendationsOpen = true)}
+					title={m.matching_open_recs_aria()}
+					aria-label={m.matching_open_recs_aria()}
+					class="mt-2 rounded-full border border-quaternary/50 bg-quaternary/25 p-2 text-quaternary-foreground transition-colors hover:bg-quaternary/50"
+				>
+					<Sparkles class="h-3.5 w-3.5" />
+				</button>
+			{/if}
+		</aside>
 
-					{#snippet friendsExtra()}
-						{#if friendsStore.selectedProfiles.length > 0}
-							<span
-								class="rounded-full bg-secondary/20 px-2 py-0.5 text-[11px] font-semibold text-secondary"
-							>
-								{friendsStore.selectedProfiles.length === 1
-									? m.friends_selected_one()
-									: m.friends_selected_count({ count: friendsStore.selectedProfiles.length })}
-							</span>
-						{/if}
-					{/snippet}
-					{#snippet friendsActions()}
-						{#if friendsStore.selectedProfiles.length > 0}
+		<main
+			class="relative z-10 flex min-h-0 flex-1 flex-col gap-4 overflow-hidden px-4 pt-3 pb-4 lg:col-start-2 lg:px-0 lg:pt-6 lg:pb-6"
+		>
+			<div class="min-h-0 flex-1">
+				{#if !sessionStore.localReady || !sessionStore.canBeginMatching}
+					<div
+						class="flex h-full flex-col items-center justify-center gap-3 rounded-2xl border border-border/70 bg-card/55 backdrop-blur-md"
+					>
+						<Loader2 class="h-7 w-7 animate-spin text-primary" />
+						<p class="text-sm text-muted-foreground">{m.matching_restoring_libraries()}</p>
+					</div>
+				{:else}
+					<div class="relative h-full w-full overflow-hidden rounded-2xl">
+						<section
+							class="flex h-full min-h-0 flex-col rounded-2xl border border-border/70 bg-card/85 shadow-xl"
+						>
+							<LibraryHeader
+								{recommendationsOpen}
+								{activeDrawer}
+								onOpenRecommendations={() => (recommendationsOpen = true)}
+								onToggleDrawer={toggleDrawer}
+							/>
+
+							<LibraryNotices />
+
+							<div bind:this={scrollEl} class="min-h-0 flex-1 overflow-y-auto p-4 sm:p-5">
+								{#if libraryStore.loadingLibraries}
+									<div class="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
+										{#each Array.from({ length: 10 }) as _, idx (idx)}
+											<div class="h-48 animate-pulse rounded-xl border border-border/50 bg-muted/35"></div>
+										{/each}
+									</div>
+								{:else if friendsStore.isLoadingAnySelectedFriend}
+									<div
+										class="flex h-full min-h-48 flex-col items-center justify-center gap-2 text-muted-foreground"
+									>
+										<Loader2 class="h-7 w-7 animate-spin text-primary" />
+										<p class="text-sm font-medium text-foreground">
+											{m.library_loading_friends_title()}
+										</p>
+										<p class="text-xs">{m.library_loading_friends_desc()}</p>
+									</div>
+								{:else if matchingStore.visibleGames.length === 0}
+									<LibraryEmptyState />
+								{:else}
+									<VirtualGameGrid
+										games={matchingStore.visibleGames}
+										{scrollEl}
+										onSelectGame={(game) => (selectedGame = game)}
+									/>
+								{/if}
+							</div>
+						</section>
+
+						{#if activeDrawer}
 							<button
 								type="button"
-								onclick={() => friendsStore.clearSelectedFriends()}
-								class="rounded-md px-2 py-1 text-xs text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground"
-							>
-								{m.friends_clear()}
-							</button>
+								aria-label={m.matching_close_panel_aria()}
+								onclick={() => (activeDrawer = null)}
+								class="absolute inset-0 z-20 rounded-2xl bg-black/45 backdrop-blur-[1px] transition-opacity"
+							></button>
 						{/if}
-					{/snippet}
-					{#snippet friendsBody()}
-						<div class="flex min-h-0 flex-1 flex-col p-4">
-							<FriendList />
-						</div>
-					{/snippet}
-					{@render drawerPanel(
-						'right',
-						activeDrawer === 'friends',
-						m.friends_drawer_aria(),
-						m.friends_close_aria(),
-						m.lobby_friends(),
-						Users,
-						friendsBody,
-						friendsExtra,
-						friendsActions
-					)}
-				</div>
-			{/if}
-		</div>
-	</main>
+
+						{#snippet categoriesBody()}
+							<CategoryPanel />
+						{/snippet}
+						{@render drawerPanel(
+							'left',
+							activeDrawer === 'categories',
+							m.categories_drawer_aria(),
+							m.categories_close_aria(),
+							m.categories_title(),
+							Filter,
+							categoriesBody
+						)}
+
+						{#snippet friendsExtra()}
+							{#if friendsStore.selectedProfiles.length > 0}
+								<span
+									class="rounded-full bg-secondary/20 px-2 py-0.5 text-[11px] font-semibold text-secondary"
+								>
+									{friendsStore.selectedProfiles.length === 1
+										? m.friends_selected_one()
+										: m.friends_selected_count({ count: friendsStore.selectedProfiles.length })}
+								</span>
+							{/if}
+						{/snippet}
+						{#snippet friendsActions()}
+							{#if friendsStore.selectedProfiles.length > 0}
+								<button
+									type="button"
+									onclick={() => friendsStore.clearSelectedFriends()}
+									class="rounded-md px-2 py-1 text-xs text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground"
+								>
+									{m.friends_clear()}
+								</button>
+							{/if}
+						{/snippet}
+						{#snippet friendsBody()}
+							<div class="flex min-h-0 flex-1 flex-col p-4">
+								<FriendList />
+							</div>
+						{/snippet}
+						{@render drawerPanel(
+							'right',
+							activeDrawer === 'friends',
+							m.friends_drawer_aria(),
+							m.friends_close_aria(),
+							m.lobby_friends(),
+							Users,
+							friendsBody,
+							friendsExtra,
+							friendsActions
+						)}
+					</div>
+				{/if}
+			</div>
+		</main>
+	</div>
 </div>
 
 <RecommendationsModal bind:open={recommendationsOpen} />

@@ -61,7 +61,7 @@
 
 {#if navigating.to}
 	<div
-		class="pointer-events-none fixed top-0 left-0 z-50 h-0.5 w-full animate-pulse bg-primary"
+		class="pointer-events-none fixed top-0 left-0 z-50 h-0.5 w-full animate-pulse bg-secondary"
 		role="progressbar"
 		aria-label={m.app_loading_page()}
 	></div>
