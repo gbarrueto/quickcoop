@@ -1,7 +1,8 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
 	import { createMutation } from '@tanstack/svelte-query';
-	import { Loader2 } from '@lucide/svelte';
+	import { Loader2, Settings2 } from '@lucide/svelte';
+	import IconButton from '$lib/components/IconButton.svelte';
 	import AppHeader from '$lib/components/AppHeader.svelte';
 	import AccountSection from '$lib/components/account/AccountSection.svelte';
 	import CurrencySelect from '$lib/components/account/CurrencySelect.svelte';
@@ -80,13 +81,11 @@
 						<span>{m.account_pc_gpu_tier({ tier: specs.gpuTier })}</span>
 						<span>{specs.ramGb} GB RAM</span>
 					</span>
-					<button
-						type="button"
+					<IconButton
+						label={m.specs_edit()}
+						icon={Settings2}
 						onclick={() => (sessionStore.activeDialog = 'specs')}
-						class="pill-btn"
-					>
-						{m.common_edit()}
-					</button>
+					/>
 				</AccountSection>
 
 				<AccountSection

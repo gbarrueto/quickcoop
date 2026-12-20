@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { Plus, RefreshCw } from '@lucide/svelte';
+	import IconButton from '$lib/components/IconButton.svelte';
 	import HelpLink from '$lib/components/help/HelpLink.svelte';
 	import TimedNotice from '$lib/components/TimedNotice.svelte';
 	import type { SecondAccount } from '$lib/api-client';
@@ -64,11 +66,13 @@
 				<span class="text-[13px] text-muted-foreground">{m.second_label()}</span>
 			{/if}
 		</span>
-		<span class="flex shrink-0 items-center gap-2">
+		<span class="flex shrink-0 items-center gap-1">
 			{#if store === 'epic'}
-				<button type="button" onclick={() => open(account)} class="pill-btn">
-					{m.common_update()}
-				</button>
+				<IconButton
+					label={m.account_update_target({ name: nameOf(account) })}
+					icon={RefreshCw}
+					onclick={() => open(account)}
+				/>
 			{/if}
 			<DisconnectControl
 				storeName={nameOf(account)}
@@ -88,14 +92,12 @@
 				: m.second_add_desc({ store: STORES[store].shortName })}
 		</span>
 	</span>
-	<button
-		type="button"
+	<IconButton
+		label={m.second_add_target({ store: STORES[store].shortName })}
+		icon={Plus}
 		onclick={() => open(null)}
 		disabled={full || secondAccountsStore.loadingList}
-		class="pill-btn"
-	>
-		{m.friends_add()}
-	</button>
+	/>
 </div>
 
 {#if secondAccountsStore.error && !dialogOpen}

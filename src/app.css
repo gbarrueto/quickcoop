@@ -149,6 +149,18 @@
 				@apply bg-destructive/32;
 			}
 		}
+		&.is-icon.is-danger {
+			@apply bg-transparent text-foreground/70;
+
+			&:hover:not(:disabled),
+			&:focus-visible {
+				color: oklch(75% 0.15 27);
+				@apply bg-destructive/18;
+			}
+			&:active:not(:disabled) {
+				@apply bg-destructive/28;
+			}
+		}
 		&.is-outline {
 			@apply h-11 bg-transparent px-5 shadow-[inset_0_0_0_1.5px_var(--color-border)];
 		}

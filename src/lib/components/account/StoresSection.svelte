@@ -1,6 +1,7 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
-	import { List } from '@lucide/svelte';
+	import { Import, KeyRound, List, Plug, RefreshCw, Settings2 } from '@lucide/svelte';
+	import IconButton from '$lib/components/IconButton.svelte';
 	import Switch from '$lib/components/Switch.svelte';
 	import SteamFamilyControl from '$lib/components/family/SteamFamilyControl.svelte';
 	import { formatShortDate } from '$lib/format';
@@ -63,7 +64,7 @@
 					{@render subtitle()}
 				{/if}
 			</span>
-			{@render actions()}
+			<span class="flex shrink-0 items-center gap-1">{@render actions()}</span>
 		</div>
 		{@render extra?.()}
 	</div>
@@ -75,7 +76,7 @@
 			<span class="text-sm">{title}</span>
 			<span class="truncate text-[13px] text-muted-foreground">{subtitle}</span>
 		</span>
-		{@render action()}
+		<span class="flex shrink-0 items-center gap-1">{@render action()}</span>
 	</div>
 {/snippet}
 
@@ -83,21 +84,21 @@
 	{#if sessionStore.steamId}
 		<DisconnectControl storeName="Steam" onDisconnect={() => sessionStore.disconnectSteam()} />
 	{:else}
-		<button type="button" onclick={() => (sessionStore.activeDialog = 'steam-access')} class="pill-btn">
-			{m.common_connect()}
-		</button>
+		<IconButton
+			label={m.account_connect_target({ name: STORES.steam.name })}
+			icon={Plug}
+			onclick={() => (sessionStore.activeDialog = 'steam-access')}
+		/>
 	{/if}
 {/snippet}
 
 {#snippet steamAccessAction()}
-	<button
-		type="button"
+	<IconButton
+		label={steamAccess.access ? m.account_steam_access_update() : m.account_steam_access_give()}
+		icon={steamAccess.access ? RefreshCw : KeyRound}
 		onclick={() => (sessionStore.activeDialog = 'steam-access')}
 		disabled={steamAccess.loading}
-		class="pill-btn shrink-0"
-	>
-		{steamAccess.access ? m.common_update() : m.account_give_access()}
-	</button>
+	/>
 {/snippet}
 
 {#snippet familyAction()}
@@ -146,9 +147,13 @@
 
 {#snippet epicActions()}
 	{#if !confirmingEpic}
-		<button type="button" onclick={() => (sessionStore.activeDialog = 'epic')} class="pill-btn">
-			{sessionStore.epicAccountId ? m.common_update() : m.common_connect()}
-		</button>
+		<IconButton
+			label={sessionStore.epicAccountId
+				? m.account_update_target({ name: STORES.epic.name })
+				: m.account_connect_target({ name: STORES.epic.name })}
+			icon={sessionStore.epicAccountId ? RefreshCw : Plug}
+			onclick={() => (sessionStore.activeDialog = 'epic')}
+		/>
 	{/if}
 	{#if sessionStore.epicAccountId}
 		<DisconnectControl
@@ -174,9 +179,11 @@
 {/snippet}
 
 {#snippet importActions()}
-	<button type="button" onclick={() => (sessionStore.activeDialog = 'import')} class="pill-btn">
-		{sessionStore.importedGames.length > 0 ? m.common_edit() : m.landing_import()}
-	</button>
+	<IconButton
+		label={sessionStore.importedGames.length > 0 ? m.import_edit() : m.import_open()}
+		icon={sessionStore.importedGames.length > 0 ? Settings2 : Import}
+		onclick={() => (sessionStore.activeDialog = 'import')}
+	/>
 {/snippet}
 
 <AccountSection

@@ -46,7 +46,7 @@
 					{m.nav_sign_in()}
 				</button>
 			{:else if sessionStore.steamId}
-				<SteamFamilyControl size="sm" />
+				<SteamFamilyControl />
 			{:else}
 				<button
 					type="button"
