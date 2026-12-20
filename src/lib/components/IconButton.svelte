@@ -1,0 +1,97 @@
+<script lang="ts">
+	import { Loader2, type Icon as LucideIcon } from '@lucide/svelte';
+	import type { HTMLButtonAttributes } from 'svelte/elements';
+
+	let {
+		label,
+		icon: Icon,
+		danger = false,
+		selected = false,
+		busy = false,
+		...rest
+	}: {
+		/** Accessible name, also shown as the tooltip on hover and keyboard focus. */
+		label: string;
+		icon: typeof LucideIcon;
+		/** Destructive action: neutral at rest, red on hover and focus. */
+		danger?: boolean;
+		/** Filled with the accent color, for an item that is part of the current choice. */
+		selected?: boolean;
+		/** Shows a spinner in place of the icon. */
+		busy?: boolean;
+	} & Omit<HTMLButtonAttributes, 'aria-label' | 'children' | 'class' | 'type'> = $props();
+
+	const HOVER_DELAY_MS = 300;
+	const GAP_PX = 6;
+
+	let button: HTMLButtonElement | undefined;
+	let tip: HTMLSpanElement | undefined;
+	let timer: ReturnType<typeof setTimeout> | undefined;
+
+	function show() {
+		clearTimeout(timer);
+		if (!button?.isConnected || !tip) return;
+		tip.showPopover();
+		const anchor = button.getBoundingClientRect();
+		const box = tip.getBoundingClientRect();
+		// End-aligned, because these buttons sit at the end of a row; flipped below when the
+		// top of the viewport has no room, and kept inside it horizontally.
+		const top =
+			anchor.top - box.height - GAP_PX >= 0
+				? anchor.top - box.height - GAP_PX
+				: anchor.bottom + GAP_PX;
+		const left = Math.max(GAP_PX, Math.min(anchor.right - box.width, innerWidth - box.width - GAP_PX));
+		tip.style.top = `${top}px`;
+		tip.style.left = `${left}px`;
+		tip.dataset.shown = '';
+	}
+
+	function hide() {
+		clearTimeout(timer);
+		// On unmount, bind:this has already cleared the element.
+		if (!tip) return;
+		delete tip.dataset.shown;
+		if (tip.matches(':popover-open')) tip.hidePopover();
+	}
+
+	$effect(() => hide);
+
+	// A new label changes the tip's width, so an open tip is placed again.
+	$effect(() => {
+		void label;
+		if (tip?.matches(':popover-open')) show();
+	});
+</script>
+
+<!-- As wide as a Switch, so icons and switches in one column share a center line. -->
+<span class="inline-flex w-10.5 shrink-0 justify-center">
+	<button
+		bind:this={button}
+		type="button"
+		aria-label={label}
+		class="pill-btn is-icon {danger ? 'is-danger' : ''} {selected ? 'is-selected' : ''}"
+		onpointerenter={(event) => {
+			if (event.pointerType === 'mouse') timer = setTimeout(show, HOVER_DELAY_MS);
+		}}
+		onpointerleave={hide}
+		onpointerdown={hide}
+		onfocus={(event) => event.currentTarget.matches(':focus-visible') && show()}
+		onblur={hide}
+		onkeydown={(event) => event.key === 'Escape' && hide()}
+		{...rest}
+	>
+		{#if busy}
+			<Loader2 class="h-4.5 w-4.5 animate-spin motion-reduce:animate-none" />
+		{:else}
+			<Icon class="h-4.5 w-4.5" />
+		{/if}
+	</button>
+	<span
+		bind:this={tip}
+		popover="manual"
+		aria-hidden="true"
+		class="pointer-events-none fixed inset-auto m-0 rounded-md border-0 bg-popover px-2.5 py-1.5 text-xs whitespace-nowrap text-popover-foreground opacity-0 shadow-panel transition-opacity duration-150 data-shown:opacity-100 motion-reduce:transition-none"
+	>
+		{label}
+	</span>
+</span>

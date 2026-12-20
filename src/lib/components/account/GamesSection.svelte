@@ -1,7 +1,8 @@
 <script lang="ts">
 	import Switch from '$lib/components/Switch.svelte';
 	import AccountSection from '$lib/components/account/AccountSection.svelte';
-	import { ChevronDown } from '@lucide/svelte';
+	import { ChevronDown, ChevronUp, Eye } from '@lucide/svelte';
+	import IconButton from '$lib/components/IconButton.svelte';
 	import * as m from '$lib/paraglide/messages.js';
 	import { gameVisibilityStore } from '$lib/stores/game-visibility.svelte';
 
@@ -44,16 +45,13 @@
 				</span>
 			</span>
 			{#if hiddenCount > 0}
-				<button
-					type="button"
+				<IconButton
+					label={listOpen ? m.account_close_list() : m.account_view_list()}
+					icon={listOpen ? ChevronUp : ChevronDown}
 					onclick={() => (listOpen = !listOpen)}
 					aria-expanded={listOpen}
 					aria-controls="hidden-games-list"
-					class="pill-btn is-sm is-ghost gap-1.5"
-				>
-					{listOpen ? m.account_close_list() : m.account_view_list()}
-					<ChevronDown class="h-3.5 w-3.5 {listOpen ? 'rotate-180' : ''}" />
-				</button>
+				/>
 			{/if}
 		</div>
 		{#if listOpen && hiddenCount > 0}
@@ -61,13 +59,11 @@
 				{#each gameVisibilityStore.hiddenGames as game (game.matchKey)}
 					<li class="flex items-center justify-between gap-3 py-1.5">
 						<span class="min-w-0 truncate text-sm">{game.name}</span>
-						<button
-							type="button"
+						<IconButton
+							label={m.account_show_game_target({ name: game.name })}
+							icon={Eye}
 							onclick={() => gameVisibilityStore.show(game.matchKey)}
-							class="pill-btn is-sm"
-						>
-							{m.account_show_game()}
-						</button>
+						/>
 					</li>
 				{/each}
 			</ul>
