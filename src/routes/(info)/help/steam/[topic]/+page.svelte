@@ -14,7 +14,7 @@
 	<meta name="description" content={guide.summary()} />
 </svelte:head>
 
-<main class="relative z-10 mx-auto max-w-2xl space-y-6 px-6 py-12">
+<main class="mx-auto max-w-2xl space-y-6 px-6 py-12">
 	<a href="/help/steam" class="nav-link -ml-2.5 text-muted-foreground">
 		<ArrowLeft class="h-4 w-4" />
 		{m.footer_steam_guides()}

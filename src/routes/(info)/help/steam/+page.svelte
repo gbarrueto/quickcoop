@@ -11,7 +11,7 @@
 	<title>{m.help_page_title()}</title>
 </svelte:head>
 
-<main class="relative z-10 mx-auto max-w-2xl space-y-8 px-6 py-12">
+<main class="mx-auto max-w-2xl space-y-8 px-6 py-12">
 		<h1 class="text-3xl font-bold tracking-tight md:text-4xl">{m.footer_steam_guides()}</h1>
 		<ul class="divide-y divide-border/60 border-y border-border/60">
 			{#each STEAM_GUIDE_TOPICS as topic (topic)}

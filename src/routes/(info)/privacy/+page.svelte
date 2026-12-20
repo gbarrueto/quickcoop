@@ -156,13 +156,42 @@
 			]
 		}
 	];
+
+	const GROUPS = [
+		{ id: 'options', heading: m.privacy_options_heading, sections: OPTIONS },
+		{ id: 'general', heading: m.privacy_general_heading, sections: GENERAL }
+	];
+	const ALL_SECTIONS = [...OPTIONS, ...GENERAL];
+
+	let activeId = $state(ALL_SECTIONS[0].id);
+
+	$effect(() => {
+		const inView = new Set<string>();
+		const observer = new IntersectionObserver(
+			(entries) => {
+				for (const entry of entries) {
+					if (entry.isIntersecting) inView.add(entry.target.id);
+					else inView.delete(entry.target.id);
+				}
+				const first = ALL_SECTIONS.find((section) => inView.has(section.id));
+				if (first) activeId = first.id;
+			},
+			// The band below the sticky header and above the lower half of the viewport.
+			{ rootMargin: '-96px 0px -55% 0px' }
+		);
+		for (const section of ALL_SECTIONS) {
+			const el = document.getElementById(section.id);
+			if (el) observer.observe(el);
+		}
+		return () => observer.disconnect();
+	});
 </script>
 
 {#snippet sectionCard(section: Section)}
 	<section
 		id={section.id}
 		aria-labelledby="{section.id}-title"
-		class="scroll-mt-24 rounded-2xl border border-border bg-card/80 p-6 backdrop-blur-xs"
+		class="scroll-mt-24 rounded-2xl border border-border bg-card p-6"
 	>
 		<div class="mb-4 flex items-center gap-2.5">
 			{#if section.img}
@@ -187,32 +216,50 @@
 	<title>{m.privacy_page_title()}</title>
 </svelte:head>
 
-<main class="relative z-10 mx-auto max-w-4xl space-y-10 px-6 py-12">
-	<div class="space-y-3">
+<main class="mx-auto max-w-6xl px-6 py-12">
+	<div class="max-w-3xl space-y-3 lg:ml-[15rem]">
 		<h1 class="text-3xl font-bold tracking-tight md:text-4xl">{m.privacy_heading()}</h1>
-		<p class="max-w-2xl text-sm text-muted-foreground">{m.privacy_intro()}</p>
-		<nav aria-label={m.privacy_toc_aria()} class="pt-2">
-			<ul class="flex flex-wrap gap-2">
-				{#each [...OPTIONS, ...GENERAL] as section (section.id)}
-					<li>
-						<a href="#{section.id}" class="pill-btn is-sm is-outline">{section.title()}</a>
-					</li>
-				{/each}
-			</ul>
+		<p class="text-sm text-muted-foreground">{m.privacy_intro()}</p>
+	</div>
+
+	<div class="mt-10 lg:grid lg:grid-cols-[12rem_minmax(0,48rem)] lg:gap-12">
+		<nav
+			aria-label={m.privacy_toc_aria()}
+			class="mb-10 grid gap-6 border-b border-border pb-8 sm:grid-cols-2 lg:sticky lg:top-24 lg:mb-0 lg:max-h-[calc(100vh-7rem)] lg:grid-cols-1 lg:self-start lg:overflow-y-auto lg:border-b-0 lg:pb-0"
+		>
+			{#each GROUPS as group (group.id)}
+				<div>
+					<p class="mb-2 text-[13px] font-semibold text-foreground">{group.heading()}</p>
+					<ul class="border-l border-border">
+						{#each group.sections as section (section.id)}
+							{@const active = section.id === activeId}
+							<li>
+								<a
+									href="#{section.id}"
+									aria-current={active ? 'location' : undefined}
+									class={[
+										'-ml-px block border-l py-1.5 pl-3 text-[13px] leading-snug transition-colors',
+										active
+											? 'border-primary text-foreground'
+											: 'border-transparent text-muted-foreground hover:text-foreground'
+									]}>{section.title()}</a
+								>
+							</li>
+						{/each}
+					</ul>
+				</div>
+			{/each}
 		</nav>
-	</div>
 
-	<div class="space-y-5">
-		<h2 class="text-xl font-semibold tracking-tight">{m.privacy_options_heading()}</h2>
-		{#each OPTIONS as section (section.id)}
-			{@render sectionCard(section)}
-		{/each}
-	</div>
-
-	<div class="space-y-5">
-		<h2 class="text-xl font-semibold tracking-tight">{m.privacy_general_heading()}</h2>
-		{#each GENERAL as section (section.id)}
-			{@render sectionCard(section)}
-		{/each}
+		<div class="space-y-12">
+			{#each GROUPS as group (group.id)}
+				<div class="space-y-5">
+					<h2 class="text-xl font-semibold tracking-tight">{group.heading()}</h2>
+					{#each group.sections as section (section.id)}
+						{@render sectionCard(section)}
+					{/each}
+				</div>
+			{/each}
+		</div>
 	</div>
 </main>
