@@ -12,11 +12,23 @@ import {
 } from '../src/lib/server/db/accounts';
 import { deleteCache, getCache, setCache } from '../src/lib/server/db/kv-cache';
 import {
+	account as accountTable,
 	externalAccounts,
 	gameListings,
 	games,
+	hiddenGames,
 	kvCache,
-	secondaryAccountGames
+	secondaryAccountGames,
+	secondaryAccounts,
+	session,
+	steamAccess,
+	steamAccessFriends,
+	steamAccessGames,
+	steamFamilyApps,
+	steamFamilyGroups,
+	steamFamilyMembers,
+	user,
+	userGames
 } from '../src/lib/server/db/schema';
 import { DomainError } from '../src/lib/server/errors';
 import {
@@ -1650,5 +1662,200 @@ describe('Turso/libSQL persistence & Hono API', () => {
 		const listings = await getCachedListings(deps, 'steam', ['620', '999']);
 		expect(listings.get('620')?.providerMeta.familySharing).toBe(true);
 		expect(listings.get('999')?.providerMeta.familySharing).toBe(false);
+	});
+});
+
+describe('account deletion', () => {
+	let client: Client;
+
+	beforeEach(async () => {
+		client = createClient({ url: ':memory:' });
+		fakeFetch = refuseFetch;
+		deps = createServerDeps({
+			client,
+			fetch: (input, init) => fakeFetch(input, init),
+			migrate: true
+		});
+		await deps.ready();
+		api = createApi(deps);
+	});
+
+	afterEach(() => {
+		client.close();
+	});
+
+	it('rejects a wrong password and keeps the user and linked data', async () => {
+		const ana = await signUpAndGetCookie('Ana', 'ana@example.com');
+		await saveExternalAccount(deps, ana.userId, 'steam', '76561198000000001');
+
+		const { res, body } = await reqJson('http://localhost:5173/api/auth/delete-user', {
+			method: 'POST',
+			headers: { origin: 'http://localhost:5173' },
+			cookie: ana.cookie,
+			body: { password: 'WrongPassword!' }
+		});
+
+		expect(res.status).toBe(400);
+		expect(body.code).toBe('INVALID_PASSWORD');
+		expect(await deps.db.select().from(user).where(eq(user.id, ana.userId))).toHaveLength(1);
+		expect(
+			await deps.db.select().from(externalAccounts).where(eq(externalAccounts.userId, ana.userId))
+		).toHaveLength(1);
+	});
+
+	it('deletes the user and cascades across user-owned tables without touching catalog or others', async () => {
+		const ana = await signUpAndGetCookie('Ana', 'ana@example.com');
+		const bob = await signUpAndGetCookie('Bob', 'bob@example.com');
+		const now = Date.now();
+
+		const listingIds = await upsertListings(deps, 'epic', [
+			makeListing('epic-portal-2', 'Portal 2')
+		]);
+		const listingId = listingIds.get('epic-portal-2')!;
+
+		await saveExternalAccount(deps, ana.userId, 'steam', '76561198000000001');
+		await deps.db.insert(userGames).values({
+			userId: ana.userId,
+			listingId,
+			playtimeMinutes: 120,
+			lastSyncedAt: now
+		});
+		const anaSecondary = await saveSecondaryAccount(
+			deps,
+			ana.userId,
+			'epic',
+			'epic-sec-ana',
+			'Ana Alt'
+		);
+		await deps.db.insert(secondaryAccountGames).values({
+			accountId: anaSecondary.id,
+			listingId
+		});
+		const anaFamilyId = 'fam-ana';
+		await deps.db.insert(steamFamilyGroups).values({
+			id: anaFamilyId,
+			ownerUserId: ana.userId,
+			source: 'steam_sync',
+			enabled: true,
+			createdAt: now,
+			updatedAt: now
+		});
+		await deps.db.insert(steamFamilyMembers).values({
+			groupId: anaFamilyId,
+			steamId: '76561198000000001',
+			addedAt: now
+		});
+		await deps.db.insert(steamFamilyApps).values({
+			groupId: anaFamilyId,
+			appId: 620,
+			name: 'Portal 2',
+			ownerSteamIdsJson: JSON.stringify(['76561198000000001']),
+			shareable: true
+		});
+		await deps.db.insert(steamAccess).values({
+			userId: ana.userId,
+			steamId: '76561198000000001',
+			friendsReadAt: now,
+			syncedAt: now
+		});
+		await deps.db.insert(steamAccessGames).values({
+			userId: ana.userId,
+			appId: 620,
+			name: 'Portal 2',
+			playtimeMinutes: 60
+		});
+		await deps.db.insert(steamAccessFriends).values({
+			userId: ana.userId,
+			friendSteamId: '76561198000000099'
+		});
+		await deps.db.insert(hiddenGames).values({
+			userId: ana.userId,
+			matchKey: 'portal 2',
+			name: 'Portal 2',
+			createdAt: now
+		});
+
+		await saveExternalAccount(deps, bob.userId, 'steam', '76561198000000002');
+		await deps.db.insert(userGames).values({
+			userId: bob.userId,
+			listingId,
+			playtimeMinutes: 30,
+			lastSyncedAt: now
+		});
+
+		const { res, body } = await reqJson('http://localhost:5173/api/auth/delete-user', {
+			method: 'POST',
+			headers: { origin: 'http://localhost:5173' },
+			cookie: ana.cookie,
+			body: { password: 'Password123!' }
+		});
+		expect(res.status).toBe(200);
+		expect(body.success).toBe(true);
+
+		expect(await deps.db.select().from(user).where(eq(user.id, ana.userId))).toEqual([]);
+		expect(await deps.db.select().from(session).where(eq(session.userId, ana.userId))).toEqual([]);
+		expect(
+			await deps.db.select().from(accountTable).where(eq(accountTable.userId, ana.userId))
+		).toEqual([]);
+		expect(
+			await deps.db.select().from(externalAccounts).where(eq(externalAccounts.userId, ana.userId))
+		).toEqual([]);
+		expect(await deps.db.select().from(userGames).where(eq(userGames.userId, ana.userId))).toEqual(
+			[]
+		);
+		expect(
+			await deps.db.select().from(secondaryAccounts).where(eq(secondaryAccounts.userId, ana.userId))
+		).toEqual([]);
+		expect(
+			await deps.db
+				.select()
+				.from(secondaryAccountGames)
+				.where(eq(secondaryAccountGames.accountId, anaSecondary.id))
+		).toEqual([]);
+		expect(
+			await deps.db
+				.select()
+				.from(steamFamilyGroups)
+				.where(eq(steamFamilyGroups.ownerUserId, ana.userId))
+		).toEqual([]);
+		expect(
+			await deps.db
+				.select()
+				.from(steamFamilyMembers)
+				.where(eq(steamFamilyMembers.groupId, anaFamilyId))
+		).toEqual([]);
+		expect(
+			await deps.db.select().from(steamFamilyApps).where(eq(steamFamilyApps.groupId, anaFamilyId))
+		).toEqual([]);
+		expect(
+			await deps.db.select().from(steamAccess).where(eq(steamAccess.userId, ana.userId))
+		).toEqual([]);
+		expect(
+			await deps.db.select().from(steamAccessGames).where(eq(steamAccessGames.userId, ana.userId))
+		).toEqual([]);
+		expect(
+			await deps.db
+				.select()
+				.from(steamAccessFriends)
+				.where(eq(steamAccessFriends.userId, ana.userId))
+		).toEqual([]);
+		expect(
+			await deps.db.select().from(hiddenGames).where(eq(hiddenGames.userId, ana.userId))
+		).toEqual([]);
+
+		const meAfter = await reqJson('/api/me', { cookie: ana.cookie });
+		expect(meAfter.res.status).toBe(200);
+		expect(meAfter.body.user).toBeNull();
+
+		// Shared catalog and another user's records remain untouched.
+		expect(await deps.db.select({ n: count() }).from(games)).toEqual([{ n: 1 }]);
+		expect(await deps.db.select({ n: count() }).from(gameListings)).toEqual([{ n: 1 }]);
+		expect(await deps.db.select().from(user).where(eq(user.id, bob.userId))).toHaveLength(1);
+		expect(
+			await deps.db.select().from(externalAccounts).where(eq(externalAccounts.userId, bob.userId))
+		).toHaveLength(1);
+		expect(
+			await deps.db.select().from(userGames).where(eq(userGames.userId, bob.userId))
+		).toHaveLength(1);
 	});
 });

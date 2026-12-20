@@ -5,7 +5,7 @@ import type { SteamCurrency } from '$lib/domain/currency';
 import { browser } from '$app/environment';
 import type { InferResponseType } from 'hono/client';
 import { api, unwrap, type PendingGuestConnections } from '$lib/api-client';
-import { errorMessage } from '$lib/api-errors';
+import { errorMessage, translateApiError } from '$lib/api-errors';
 import { getAuthClient } from '$lib/auth-client';
 import { clearLocalState, loadLocalState, saveLocalState } from '$lib/domain/local-state';
 import * as m from '$lib/paraglide/messages.js';
@@ -244,12 +244,11 @@ class SessionStore {
 		}
 	}
 
-	async logout(): Promise<void> {
+	private clearClientSession(): void {
 		if (this.saveSpecsTimer) {
 			clearTimeout(this.saveSpecsTimer);
 			this.saveSpecsTimer = null;
 		}
-		await getAuthClient().signOut();
 		this.user = null;
 		this.steamId = null;
 		this.clearEpicState();
@@ -265,7 +264,22 @@ class SessionStore {
 			cleanup();
 		}
 		queryClient.clear();
-		void goto('/');
+	}
+
+	async logout(): Promise<void> {
+		await getAuthClient().signOut();
+		await goto('/');
+		this.clearClientSession();
+	}
+
+	async deleteAccount(password: string): Promise<void> {
+		const { error } = await getAuthClient().deleteUser({ password });
+		if (error) {
+			throw new Error(translateApiError(error.code, error.message || m.account_delete_error()));
+		}
+		await unwrap(api.auth['discard-guest'].$post()).catch(() => {});
+		await goto('/');
+		this.clearClientSession();
 	}
 
 	async onAuthSuccess(): Promise<PendingGuestConnections | null> {

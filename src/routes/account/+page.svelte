@@ -6,6 +6,7 @@
 	import AppHeader from '$lib/components/AppHeader.svelte';
 	import AccountSection from '$lib/components/account/AccountSection.svelte';
 	import CurrencySelect from '$lib/components/account/CurrencySelect.svelte';
+	import DeleteAccountDialog from '$lib/components/account/DeleteAccountDialog.svelte';
 	import GamesSection from '$lib/components/account/GamesSection.svelte';
 	import ProfileSection from '$lib/components/account/ProfileSection.svelte';
 	import StoresSection from '$lib/components/account/StoresSection.svelte';
@@ -15,6 +16,7 @@
 	import { sessionStore } from '$lib/stores/session.svelte';
 
 	let specs = $derived(sessionStore.playerSpecs ?? DEFAULT_PLAYER_SPECS);
+	let deleteDialogOpen = $state(false);
 
 	const currencyMutation = createMutation(() => ({
 		mutationFn: (currency: SteamCurrency | null) => sessionStore.setPreferredCurrency(currency)
@@ -97,10 +99,13 @@
 					>
 						{m.nav_sign_out()}
 					</button>
-					<button type="button" disabled class="pill-btn is-ghost is-danger">
+					<button
+						type="button"
+						onclick={() => (deleteDialogOpen = true)}
+						class="pill-btn is-ghost is-danger"
+					>
 						{m.account_delete_account()}
 					</button>
-					<span class="text-[13px] text-muted-foreground">{m.account_soon()}</span>
 				</AccountSection>
 			{:else if sessionStore.hydrated && !sessionStore.serverAnswered}
 				<p class="flex flex-wrap items-center gap-3 text-sm text-muted-foreground" role="alert">
@@ -118,3 +123,5 @@
 		</div>
 	</div>
 </div>
+
+<DeleteAccountDialog bind:open={deleteDialogOpen} />
