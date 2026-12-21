@@ -8,6 +8,8 @@
 		danger = false,
 		selected = false,
 		busy = false,
+		href,
+		count = 0,
 		...rest
 	}: {
 		/** Accessible name, also shown as the tooltip on hover and keyboard focus. */
@@ -19,12 +21,18 @@
 		selected?: boolean;
 		/** Shows a spinner in place of the icon. */
 		busy?: boolean;
+		/** Renders a link to this address instead of a button. */
+		href?: string;
+		/** Shown in a corner badge and added to the name when above zero, such as active filters. */
+		count?: number;
 	} & Omit<HTMLButtonAttributes, 'aria-label' | 'children' | 'class' | 'type'> = $props();
 
 	const HOVER_DELAY_MS = 300;
 	const GAP_PX = 6;
 
-	let button: HTMLButtonElement | undefined;
+	let name = $derived(count > 0 ? `${label} (${count})` : label);
+
+	let button: HTMLElement | undefined;
 	let tip: HTMLSpanElement | undefined;
 	let timer: ReturnType<typeof setTimeout> | undefined;
 
@@ -34,13 +42,15 @@
 		tip.showPopover();
 		const anchor = button.getBoundingClientRect();
 		const box = tip.getBoundingClientRect();
-		// End-aligned, because these buttons sit at the end of a row; flipped below when the
-		// top of the viewport has no room, and kept inside it horizontally.
+		// Aligned with the button edge nearer the middle of the viewport, so the tip grows inward
+		// from a button at the start or the end of a row; flipped below when the top of the
+		// viewport has no room, and kept inside it horizontally.
 		const top =
 			anchor.top - box.height - GAP_PX >= 0
 				? anchor.top - box.height - GAP_PX
 				: anchor.bottom + GAP_PX;
-		const left = Math.max(GAP_PX, Math.min(anchor.right - box.width, innerWidth - box.width - GAP_PX));
+		const aligned = anchor.left < innerWidth / 2 ? anchor.left : anchor.right - box.width;
+		const left = Math.max(GAP_PX, Math.min(aligned, innerWidth - box.width - GAP_PX));
 		tip.style.top = `${top}px`;
 		tip.style.left = `${left}px`;
 		tip.dataset.shown = '';
@@ -58,26 +68,29 @@
 
 	// A new label changes the tip's width, so an open tip is placed again.
 	$effect(() => {
-		void label;
+		void name;
 		if (tip?.matches(':popover-open')) show();
 	});
 </script>
 
 <!-- As wide as a Switch, so icons and switches in one column share a center line. -->
 <span class="inline-flex w-10.5 shrink-0 justify-center">
-	<button
+	<svelte:element
+		this={href ? 'a' : 'button'}
 		bind:this={button}
-		type="button"
-		aria-label={label}
-		class="pill-btn is-icon {danger ? 'is-danger' : ''} {selected ? 'is-selected' : ''}"
-		onpointerenter={(event) => {
+		{href}
+		type={href ? undefined : 'button'}
+		aria-label={name}
+		class="pill-btn is-icon relative {danger ? 'is-danger' : ''} {selected ? 'is-selected' : ''}"
+		onpointerenter={(event: PointerEvent) => {
 			if (event.pointerType === 'mouse') timer = setTimeout(show, HOVER_DELAY_MS);
 		}}
 		onpointerleave={hide}
 		onpointerdown={hide}
-		onfocus={(event) => event.currentTarget.matches(':focus-visible') && show()}
+		onfocus={(event: FocusEvent & { currentTarget: HTMLElement }) =>
+			event.currentTarget.matches(':focus-visible') && show()}
 		onblur={hide}
-		onkeydown={(event) => event.key === 'Escape' && hide()}
+		onkeydown={(event: KeyboardEvent) => event.key === 'Escape' && hide()}
 		{...rest}
 	>
 		{#if busy}
@@ -85,13 +98,21 @@
 		{:else}
 			<Icon class="h-4.5 w-4.5" />
 		{/if}
-	</button>
+		{#if count > 0}
+			<span
+				aria-hidden="true"
+				class="absolute -top-0.5 -right-0.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-secondary px-1 text-[10px] font-bold text-background ring-2 ring-card"
+			>
+				{count}
+			</span>
+		{/if}
+	</svelte:element>
 	<span
 		bind:this={tip}
 		popover="manual"
 		aria-hidden="true"
 		class="pointer-events-none fixed inset-auto m-0 rounded-md border-0 bg-popover px-2.5 py-1.5 text-xs whitespace-nowrap text-popover-foreground opacity-0 shadow-panel transition-opacity duration-150 data-shown:opacity-100 motion-reduce:transition-none"
 	>
-		{label}
+		{name}
 	</span>
 </span>

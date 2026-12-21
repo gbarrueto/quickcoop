@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { Cpu, Gauge, HardDrive, MemoryStick, Monitor } from '@lucide/svelte';
+	import Select from '$lib/components/Select.svelte';
 	import { HARDWARE_TIER_PRESETS, OS_OPTIONS, SPEC_LIMITS } from '$lib/domain/specs';
 	import * as m from '$lib/paraglide/messages.js';
 	import type { PlayerSystemSpecs } from '$lib/types';
@@ -13,6 +14,14 @@
 		onChange: (next: PlayerSystemSpecs) => void;
 		compact?: boolean;
 	} = $props();
+
+	const osId = $props.id();
+	let osOptions = $derived(
+		(OS_OPTIONS.includes(specs.os) ? OS_OPTIONS : [...OS_OPTIONS, specs.os]).map((os) => ({
+			value: os,
+			label: os
+		}))
+	);
 
 	type PresetId = 'low' | 'mid' | 'high';
 
@@ -91,26 +100,20 @@
 	</div>
 
 	<div class="{compact ? 'space-y-3' : 'space-y-4 border-t border-border/60 pt-4'}">
-		<label class="block space-y-1.5">
-			<span class="flex items-center gap-1.5 text-xs font-medium text-foreground">
+		<div class="space-y-1.5">
+			<label for={osId} class="flex items-center gap-1.5 text-xs font-medium text-foreground">
 				<Monitor class="h-3.5 w-3.5 text-muted-foreground" />
 				{m.specs_os_label()}
-			</span>
-			<select
+			</label>
+			<Select
+				id={osId}
 				value={specs.os}
-				onchange={(event) => patch({ os: event.currentTarget.value })}
-				class="w-full rounded-lg border border-border bg-input px-3 text-foreground focus:border-primary focus:outline-none {compact
-					? 'py-1.5 text-xs'
-					: 'py-2 text-sm'}"
-			>
-				{#each OS_OPTIONS as option (option)}
-					<option value={option}>{option}</option>
-				{/each}
-				{#if !OS_OPTIONS.includes(specs.os)}
-					<option value={specs.os}>{specs.os}</option>
-				{/if}
-			</select>
-		</label>
+				options={osOptions}
+				onchange={(os) => patch({ os })}
+				size={compact ? 'sm' : 'md'}
+				class="w-full"
+			/>
+		</div>
 
 		{#each TIER_FIELDS as field (field.key)}
 			<div class="space-y-1.5">

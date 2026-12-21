@@ -248,6 +248,7 @@
 	"friends_clear": "クリア",
 	"friends_close_aria": "フレンドパネルを閉じる",
 	"library_title": "あなたのライブラリ",
+	"library_change_players": "メンバーを変更",
 	"library_loading": "連携済みライブラリを読み込み中...",
 	"library_friend_one": "1人のフレンド",
 	"library_friend_many": "{count}人のフレンド",

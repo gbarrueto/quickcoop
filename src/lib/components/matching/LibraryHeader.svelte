@@ -1,5 +1,6 @@
 <script lang="ts">
-	import { Filter, Sparkles, Users } from '@lucide/svelte';
+	import { ArrowLeft, Filter, Sparkles, Users } from '@lucide/svelte';
+	import IconButton from '$lib/components/IconButton.svelte';
 	import * as m from '$lib/paraglide/messages.js';
 	import { friendsStore } from '$lib/stores/friends.svelte';
 	import { libraryStore } from '$lib/stores/library.svelte';
@@ -73,11 +74,14 @@
 <header
 	class="flex flex-wrap items-center justify-between gap-3 border-b border-border/60 px-4 py-3 sm:px-5"
 >
-	<div class="min-w-0">
-		<h2 class="text-lg font-semibold tracking-tight text-foreground sm:text-xl">
-			{m.library_title()}
-		</h2>
-		<p class="truncate text-xs text-muted-foreground sm:text-sm">{countSubtitle}</p>
+	<div class="flex min-w-0 items-center gap-2">
+		<IconButton href="/lobby" label={m.library_change_players()} icon={ArrowLeft} />
+		<div class="min-w-0">
+			<h2 class="text-lg font-semibold tracking-tight text-foreground sm:text-xl">
+				{m.library_title()}
+			</h2>
+			<p class="truncate text-xs text-muted-foreground sm:text-sm">{countSubtitle}</p>
+		</div>
 	</div>
 
 	<div class="flex flex-wrap items-center gap-2">
@@ -93,37 +97,23 @@
 			<span>{m.library_coop_toggle()}</span>
 		</button>
 
-		<button
-			type="button"
-			onclick={onOpenRecommendations}
-			class="{BTN_BASE} border-quaternary/60 text-quaternary-foreground {recommendationsOpen
-				? 'bg-quaternary'
-				: 'bg-quaternary/30 hover:bg-quaternary/55'}"
-		>
-			<Sparkles class="h-3.5 w-3.5" />
-			<span>{m.library_recommendations()}</span>
-		</button>
-
-		{#each drawerButtons as btn (btn.id)}
-			{@const isOpen = activeDrawer === btn.id}
-			<button
-				type="button"
-				onclick={() => onToggleDrawer(btn.id)}
-				aria-expanded={isOpen}
-				class="{BTN_BASE} border-primary/50 text-foreground {isOpen
-					? 'bg-primary'
-					: 'bg-primary/15 hover:bg-primary/30'}"
-			>
-				<btn.Icon class="h-3.5 w-3.5" />
-				<span>{btn.label}</span>
-				{#if btn.count > 0}
-					<span
-						class="ml-0.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-secondary px-1 text-[10px] font-bold text-background"
-					>
-						{btn.count}
-					</span>
-				{/if}
-			</button>
-		{/each}
+		<div class="flex items-center">
+			<IconButton
+				label={m.library_recommendations()}
+				icon={Sparkles}
+				selected={recommendationsOpen}
+				onclick={onOpenRecommendations}
+			/>
+			{#each drawerButtons as btn (btn.id)}
+				<IconButton
+					label={btn.label}
+					icon={btn.Icon}
+					count={btn.count}
+					selected={activeDrawer === btn.id}
+					aria-expanded={activeDrawer === btn.id}
+					onclick={() => onToggleDrawer(btn.id)}
+				/>
+			{/each}
+		</div>
 	</div>
 </header>

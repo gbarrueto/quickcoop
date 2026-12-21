@@ -248,6 +248,7 @@
 	"friends_clear": "Limpiar",
 	"friends_close_aria": "Cerrar panel de amigos",
 	"library_title": "Tu biblioteca",
+	"library_change_players": "Cambiar jugadores",
 	"library_loading": "Cargando tus bibliotecas conectadas...",
 	"library_friend_one": "1 amigo",
 	"library_friend_many": "{count} amigos",
