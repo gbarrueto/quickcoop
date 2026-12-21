@@ -1,4 +1,4 @@
-import { eq, inArray, sql } from 'drizzle-orm';
+import { count, eq, inArray } from 'drizzle-orm';
 import type { ServerDeps } from '../deps';
 import { chunk } from './chunk';
 import { steamAccess, steamAccessFriends, steamAccessGames } from './schema';
@@ -72,23 +72,31 @@ export async function saveSteamAccess(
 
 export async function getSteamAccessSummary(deps: ServerDeps, userId: string) {
 	await deps.ready();
-	const row = await deps.db
-		.select({
-			steamId: steamAccess.steamId,
-			friendsReadAt: steamAccess.friendsReadAt,
-			via: steamAccess.via,
-			syncedAt: steamAccess.syncedAt,
-			gameCount: sql<number>`(SELECT COUNT(*) FROM steam_access_games WHERE user_id = ${steamAccess.userId})`,
-			friendCount: sql<number>`(SELECT COUNT(*) FROM steam_access_friends WHERE user_id = ${steamAccess.userId})`
-		})
-		.from(steamAccess)
-		.where(eq(steamAccess.userId, userId))
-		.get();
+	const [row, [games], [friends]] = await Promise.all([
+		deps.db
+			.select({
+				steamId: steamAccess.steamId,
+				friendsReadAt: steamAccess.friendsReadAt,
+				via: steamAccess.via,
+				syncedAt: steamAccess.syncedAt
+			})
+			.from(steamAccess)
+			.where(eq(steamAccess.userId, userId))
+			.get(),
+		deps.db
+			.select({ value: count() })
+			.from(steamAccessGames)
+			.where(eq(steamAccessGames.userId, userId)),
+		deps.db
+			.select({ value: count() })
+			.from(steamAccessFriends)
+			.where(eq(steamAccessFriends.userId, userId))
+	]);
 	if (!row) return null;
 	return {
 		steamId: row.steamId,
-		gameCount: Number(row.gameCount),
-		friendCount: row.friendsReadAt === null ? null : Number(row.friendCount),
+		gameCount: games.value,
+		friendCount: row.friendsReadAt === null ? null : friends.value,
 		via: row.via,
 		syncedAt: row.syncedAt
 	};

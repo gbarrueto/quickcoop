@@ -11,6 +11,7 @@ import {
 	saveSecondaryAccount
 } from '../src/lib/server/db/accounts';
 import { deleteCache, getCache, setCache } from '../src/lib/server/db/kv-cache';
+import { saveSteamAccess } from '../src/lib/server/db/steam-access';
 import {
 	account as accountTable,
 	externalAccounts,
@@ -985,6 +986,15 @@ describe('Turso/libSQL persistence & Hono API', () => {
 
 		const owner = await signUpAndGetCookie('Owner', 'owner@example.com');
 		await saveExternalAccount(deps, owner.userId, 'steam', OWNER);
+		// Another user's saved read must not add to the owner's counts.
+		const other = await signUpAndGetCookie('Other', 'other@example.com');
+		await saveSteamAccess(
+			deps,
+			other.userId,
+			'76561198000000099',
+			{ games: [{ appId: 10, name: 'Other', playtimeMinutes: 0 }], friendSteamIds: [FRIEND] },
+			'session'
+		);
 
 		const read = (body: Record<string, string>) =>
 			req('/api/steam/access', { method: 'POST', cookie: owner.cookie, body });
