@@ -59,7 +59,9 @@
 		list.style.minWidth = `${anchor.width}px`;
 		const below = innerHeight - anchor.bottom - GAP_PX - VIEWPORT_MARGIN_PX;
 		const above = anchor.top - GAP_PX - VIEWPORT_MARGIN_PX;
-		const natural = Math.min(list.scrollHeight, MAX_LIST_HEIGHT_PX);
+		// scrollHeight leaves out the borders, which max-height includes.
+		const borders = list.offsetHeight - list.clientHeight;
+		const natural = Math.min(list.scrollHeight + borders, MAX_LIST_HEIGHT_PX);
 		const flip = below < natural && above > below;
 		const height = Math.min(natural, flip ? above : below);
 		list.style.maxHeight = `${height}px`;

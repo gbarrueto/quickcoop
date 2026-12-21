@@ -37,13 +37,15 @@
 		tip.showPopover();
 		const anchor = button.getBoundingClientRect();
 		const box = tip.getBoundingClientRect();
-		// End-aligned, because these buttons sit at the end of a row; flipped below when the
-		// top of the viewport has no room, and kept inside it horizontally.
+		// Aligned with the button edge nearer the middle of the viewport, so the tip grows inward
+		// from a button at the start or the end of a row; flipped below when the top of the
+		// viewport has no room, and kept inside it horizontally.
 		const top =
 			anchor.top - box.height - GAP_PX >= 0
 				? anchor.top - box.height - GAP_PX
 				: anchor.bottom + GAP_PX;
-		const left = Math.max(GAP_PX, Math.min(anchor.right - box.width, innerWidth - box.width - GAP_PX));
+		const aligned = anchor.left < innerWidth / 2 ? anchor.left : anchor.right - box.width;
+		const left = Math.max(GAP_PX, Math.min(aligned, innerWidth - box.width - GAP_PX));
 		tip.style.top = `${top}px`;
 		tip.style.left = `${left}px`;
 		tip.dataset.shown = '';
