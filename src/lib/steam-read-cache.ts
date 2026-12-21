@@ -1,5 +1,5 @@
 import { openDB, type IDBPDatabase } from 'idb';
-import type { SteamAccessVia, SteamFriendListEntry, FriendLibraryRead } from '$lib/api-client';
+import type { SteamFriendListEntry, FriendLibraryRead } from '$lib/api-client';
 import type { GameCard } from '$lib/types';
 
 const DB_NAME = 'quickcoop';
@@ -19,8 +19,6 @@ export function steamReader(userId: string | null, steamId: string | null): stri
 export type SavedSteamRead = {
 	reader: string;
 	readAt: number;
-	/** Missing in reads saved before it was recorded. */
-	via?: SteamAccessVia;
 	games: GameCard[] | null;
 	friends: SteamFriendListEntry[] | null;
 	friendGames: Record<string, FriendLibraryRead['games']>;
@@ -47,7 +45,6 @@ function openDb(): Promise<IDBPDatabase> {
 export async function saveSteamRead(
 	reader: string,
 	read: {
-		via: SteamAccessVia;
 		games: GameCard[] | null;
 		friends: SteamFriendListEntry[] | null;
 		friendLibraries: FriendLibraryRead[];
@@ -57,7 +54,6 @@ export async function saveSteamRead(
 	const saved: SavedSteamRead = {
 		reader,
 		readAt,
-		via: read.via,
 		games: read.games,
 		friends: read.friends,
 		friendGames: Object.fromEntries(read.friendLibraries.map((f) => [f.steamId, f.games]))

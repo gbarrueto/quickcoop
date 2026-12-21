@@ -41,18 +41,14 @@ const STATIC_ERROR_MESSAGES: Record<string, () => string> = {
 	// Steam access
 	access_sign_in: m.api_err_access_sign_in,
 	access_connect_steam: m.api_err_access_connect_steam,
-	access_key_needs_steam: m.api_err_access_key_needs_steam,
 	access_other_account: m.api_err_access_other_account,
 	access_sign_in_again: m.api_err_access_sign_in_again,
 	access_use_account_page: m.api_err_access_use_account_page,
 	access_paste_key: m.api_err_access_paste_key,
 	access_invalid_session: m.api_err_access_invalid_session,
-	access_invalid_apikey: m.api_err_access_invalid_apikey,
 	access_unconfirmed: m.api_err_access_unconfirmed,
-	steam_token_rejected: m.api_err_token_rejected,
 	steam_session_rejected: m.api_err_session_rejected,
 	access_session_expired: m.api_err_session_expired,
-	steam_token_wrong_apikey: m.api_err_token_wrong_apikey,
 	steam_token_no_games: m.api_err_token_no_games,
 	access_read_failed: m.api_err_access_read_failed,
 

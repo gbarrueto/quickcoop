@@ -2,7 +2,7 @@ import type { ServerDeps } from '../deps';
 import type { SteamAccessGame, SteamAccessRead } from '../db/steam-access';
 import type { SharedFamilyApp, SteamFamilySync } from '../db/steam-family';
 import { DomainError } from '../errors';
-import { callSteamApi, requestSteamFriendList, requestSteamOwnedGames } from './steam';
+import { callSteamApi, requestSteamOwnedGames } from './steam';
 import { isSteamId64, mapWithConcurrency } from './utils';
 
 const FETCH_TIMEOUT_MS = 15_000;
@@ -10,9 +10,6 @@ const FETCH_TIMEOUT_MS = 15_000;
 const STEAM_RELATIONSHIP_FRIEND = 3;
 const FRIEND_READ_CONCURRENCY = 8;
 const MAX_FRIEND_LIBRARIES = 300;
-
-/** Access to a user's own Steam account: their web token, or a Web API key of theirs. */
-export type SteamCredential = { kind: 'token'; token: string } | { kind: 'key'; key: string };
 
 /**
  * The Steam web token inside what the user pasted: the value of Steam's `steamLoginSecure` cookie
@@ -48,24 +45,12 @@ export function webTokenClaims(
 	}
 }
 
-function credentialRejected(credential: SteamCredential): DomainError {
-	return credential.kind === 'token'
-		? new DomainError(
-				400,
-				'steam_session_rejected',
-				'Steam did not accept that session. It may be signed out. Sign in to Steam, copy steamLoginSecure again and retry.'
-			)
-		: new DomainError(
-				400,
-				'steam_token_rejected',
-				'Steam did not accept that key. Copy it again and retry.'
-			);
-}
-
-/** A Steam Web API key as pasted, or null when it is not one. */
-export function apiKeyFromPaste(value: string): string | null {
-	const key = value.trim().toUpperCase();
-	return /^[0-9A-F]{32}$/.test(key) ? key : null;
+function sessionRejected(): DomainError {
+	return new DomainError(
+		400,
+		'steam_session_rejected',
+		'Steam did not accept that session. It may be signed out. Sign in to Steam, copy steamLoginSecure again and retry.'
+	);
 }
 
 type FriendsListResponse = {
@@ -76,59 +61,45 @@ type FriendsListResponse = {
 	};
 };
 
-async function readFriendIds(
-	deps: ServerDeps,
-	credential: SteamCredential,
-	steamId: string
-): Promise<string[] | null> {
-	if (credential.kind === 'token') {
-		const data = await callSteamApi<FriendsListResponse>(
-			deps,
-			'IFriendsListService/GetFriendsList/v1',
-			{},
-			{ auth: credential, onUnauthorized: 'null', timeoutMs: FETCH_TIMEOUT_MS }
-		);
-		if (!data) return null;
-		// Steam leaves out `friends` (and may leave out `friendslist`) when the list is empty.
-		return (data.response?.friendslist?.friends ?? [])
-			.filter((f) => f.efriendrelationship === STEAM_RELATIONSHIP_FRIEND)
-			.map((f) => String(f.ulfriendid ?? ''))
-			.filter(isSteamId64);
-	}
-	return requestSteamFriendList(deps, steamId, {
-		auth: credential,
-		onUnauthorized: 'null',
-		timeoutMs: FETCH_TIMEOUT_MS
-	});
+async function readFriendIds(deps: ServerDeps, token: string): Promise<string[] | null> {
+	const data = await callSteamApi<FriendsListResponse>(
+		deps,
+		'IFriendsListService/GetFriendsList/v1',
+		{},
+		{ auth: { kind: 'token', token }, onUnauthorized: 'null', timeoutMs: FETCH_TIMEOUT_MS }
+	);
+	if (!data) return null;
+	// Steam leaves out `friends` (and may leave out `friendslist`) when the list is empty.
+	return (data.response?.friendslist?.friends ?? [])
+		.filter((f) => f.efriendrelationship === STEAM_RELATIONSHIP_FRIEND)
+		.map((f) => String(f.ulfriendid ?? ''))
+		.filter(isSteamId64);
 }
 
 /**
- * Reads the games and friend list of `steamId` using the owner's credential.
- * Returns null for `friendSteamIds` when the credential cannot read friends.
+ * Reads the games and friend list of `steamId` with its owner's Steam web token.
+ * Returns null for `friendSteamIds` when Steam does not answer the friend list.
  */
 export async function readOwnSteamAccount(
 	deps: ServerDeps,
-	credential: SteamCredential,
+	token: string,
 	steamId: string
 ): Promise<SteamAccessRead> {
 	const [owned, friendSteamIds] = await Promise.all([
 		requestSteamOwnedGames(deps, steamId, {
-			auth: credential,
+			auth: { kind: 'token', token },
 			onUnauthorized: 'null',
 			timeoutMs: FETCH_TIMEOUT_MS
 		}),
-		readFriendIds(deps, credential, steamId).catch(() => null)
+		readFriendIds(deps, token).catch(() => null)
 	]);
-	if (!owned) throw credentialRejected(credential);
+	if (!owned) throw sessionRejected();
 	const list = owned.games;
 	if (!list && owned.game_count === undefined) {
-		// A key of another account sees this library only when it is public.
 		throw new DomainError(
 			400,
-			credential.kind === 'key' ? 'steam_token_wrong_apikey' : 'steam_token_no_games',
-			credential.kind === 'key'
-				? 'Steam did not share your games with that key. Create it while signed in to this Steam account.'
-				: 'Steam did not share your games. Copy the key again and retry.'
+			'steam_token_no_games',
+			'Steam did not share your games. Copy the key again and retry.'
 		);
 	}
 	return { games: toAccessGames(list), friendSteamIds };
@@ -153,11 +124,11 @@ function toAccessGames(
 }
 
 /**
- * Reads friends' games using the owner's credential, skipping friends whose read fails or returns none.
+ * Reads friends' games with the user's Steam web token, skipping friends whose read fails or returns none.
  */
 export async function readFriendLibraries(
 	deps: ServerDeps,
-	credential: SteamCredential,
+	token: string,
 	friendSteamIds: string[]
 ): Promise<FriendLibraryRead[]> {
 	const results = await mapWithConcurrency(
@@ -166,7 +137,7 @@ export async function readFriendLibraries(
 		async (steamId) => {
 			try {
 				const owned = await requestSteamOwnedGames(deps, steamId, {
-					auth: credential,
+					auth: { kind: 'token', token },
 					onUnauthorized: 'null',
 					timeoutMs: FETCH_TIMEOUT_MS
 				});
@@ -209,13 +180,12 @@ async function callFamilyApi<T>(
 	token: string,
 	params: Record<string, string>
 ): Promise<T> {
-	const auth = { kind: 'token', token } as const;
 	const data = await callSteamApi<T>(deps, `IFamilyGroupsService/${method}/v1`, params, {
-		auth,
+		auth: { kind: 'token', token },
 		onUnauthorized: 'null',
 		timeoutMs: FETCH_TIMEOUT_MS
 	});
-	if (!data) throw credentialRejected(auth);
+	if (!data) throw sessionRejected();
 	return data;
 }
 

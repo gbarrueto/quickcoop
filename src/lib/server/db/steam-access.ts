@@ -6,9 +6,6 @@ import { steamAccess, steamAccessFriends, steamAccessGames } from './schema';
 /** A game in a user's own Steam library. */
 export type SteamAccessGame = { appId: number; name: string | null; playtimeMinutes: number };
 
-/** What the user gave QuickCoop to read their own Steam account. */
-export type SteamAccessVia = 'session' | 'apiKey';
-
 /** What one read of a user's own Steam account returned. */
 export type SteamAccessRead = {
 	games: SteamAccessGame[];
@@ -24,8 +21,7 @@ export async function saveSteamAccess(
 	deps: ServerDeps,
 	userId: string,
 	steamId: string,
-	read: SteamAccessRead,
-	via: SteamAccessVia
+	read: SteamAccessRead
 ): Promise<void> {
 	await deps.ready();
 	const db = deps.db;
@@ -60,10 +56,10 @@ export async function saveSteamAccess(
 			: [db.delete(steamAccessFriends).where(eq(steamAccessFriends.userId, userId))]),
 		db
 			.insert(steamAccess)
-			.values({ userId, steamId, friendsReadAt, via, syncedAt: now })
+			.values({ userId, steamId, friendsReadAt, syncedAt: now })
 			.onConflictDoUpdate({
 				target: steamAccess.userId,
-				set: { steamId, friendsReadAt, via, syncedAt: now }
+				set: { steamId, friendsReadAt, syncedAt: now }
 			}),
 		...chunk(games).map((batch) => db.insert(steamAccessGames).values(batch)),
 		...chunk(friends).map((batch) => db.insert(steamAccessFriends).values(batch))
@@ -77,7 +73,6 @@ export async function getSteamAccessSummary(deps: ServerDeps, userId: string) {
 			.select({
 				steamId: steamAccess.steamId,
 				friendsReadAt: steamAccess.friendsReadAt,
-				via: steamAccess.via,
 				syncedAt: steamAccess.syncedAt
 			})
 			.from(steamAccess)
@@ -97,7 +92,6 @@ export async function getSteamAccessSummary(deps: ServerDeps, userId: string) {
 		steamId: row.steamId,
 		gameCount: games.value,
 		friendCount: row.friendsReadAt === null ? null : friends.value,
-		via: row.via,
 		syncedAt: row.syncedAt
 	};
 }

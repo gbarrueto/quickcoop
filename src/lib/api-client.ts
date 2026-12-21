@@ -38,7 +38,6 @@ export type SteamAccessCredential = InferRequestType<typeof rpc.api.steam.access
 export type SteamAccessReadResponse = InferResponseType<typeof rpc.api.steam.access.$post, 200>;
 
 export type SteamAccessSummary = SteamAccessReadResponse['access'];
-export type SteamAccessVia = NonNullable<SteamAccessSummary>['via'];
 
 export type FriendLibraryRead = NonNullable<SteamAccessReadResponse['friendLibraries']>[number];
 

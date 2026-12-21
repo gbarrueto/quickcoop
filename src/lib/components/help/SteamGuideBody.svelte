@@ -123,12 +123,9 @@
 	{@render heading(m.guide_conn_without_title())}
 	<p>
 		{m.guide_conn_without_prefix()}
-		{@render guideLink('session-key', m.help_guide_session_title())}
-		{m.guide_conn_without_mid()}
-		{@render guideLink('web-api-key', m.help_guide_apikey_title())}
-		{m.guide_conn_without_suffix()}
+		{@render guideLink('session-key', m.help_guide_session_title())}{m.guide_conn_without_suffix()}
 	</p>
-{:else if topic === 'session-key'}
+{:else}
 	<p>
 		<strong class="hl">steamLoginSecure</strong>
 		{m.guide_session_intro_mid1()}
@@ -166,35 +163,4 @@
 		</li>
 		<li>{m.guide_session_step5({ name: 'steamLoginSecure', value: 'Value' })}</li>
 	</ol>
-{:else}
-	<p>
-		{m.guide_apikey_intro_prefix()}
-		<strong class="hl">{m.guide_apikey_intro_hl1()}</strong>{m.access_apikey_desc_mid1()}
-		<strong class="hl-caution">{m.access_apikey_desc_hl2()}</strong>{m.access_apikey_desc_mid2()}
-		<strong class="hl-safe">{m.access_apikey_desc_hl3()}</strong>.
-	</p>
-	{@render heading(m.guide_apikey_req_title())}
-	<ul class="flex list-disc flex-col gap-2 pl-5">
-		<li>{m.guide_apikey_req_spend()}</li>
-		<li>
-			<strong class="hl">{m.guide_apikey_req_guard_hl()}</strong>
-			{m.guide_apikey_req_guard_suffix()}
-		</li>
-	</ul>
-	{@render heading(m.guide_apikey_get_title())}
-	<ol class="flex list-decimal flex-col gap-2 pl-5">
-		<li>
-			{m.access_session_step1_prefix()}
-			{@render extLink(
-				'https://steamcommunity.com/dev/apikey',
-				m.access_apikey_step1_link()
-			)}{m.guide_session_step1_suffix()}
-		</li>
-		<li>{m.guide_apikey_step2({ domain: 'quickcoop.me', register: 'Register' })}</li>
-		<li>{m.guide_apikey_step3()}</li>
-		<li>{m.guide_apikey_step4({ key: 'Key' })}</li>
-	</ol>
-	{@render shot('/help/steam/web-api-key.webp', m.guide_apikey_shot_alt(), 958, 290)}
-	{@render heading(m.guide_apikey_revoke_title())}
-	<p>{m.guide_apikey_revoke_body({ revoke: 'Revoke my Steam Web API Key' })}</p>
 {/if}

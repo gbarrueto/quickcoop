@@ -12,13 +12,11 @@ import type { ServerDeps } from '../deps';
 import { DomainError } from '../errors';
 import { describeSteamFriends, fetchSteamProfiles, forgetSteamFriendIds } from '../providers/steam';
 import {
-	apiKeyFromPaste,
 	fetchSteamFamilyWithToken,
 	readFriendLibraries,
 	readOwnSteamAccount,
 	webTokenClaims,
-	webTokenFromPaste,
-	type SteamCredential
+	webTokenFromPaste
 } from '../providers/steam-access';
 import {
 	onFailure,
@@ -41,65 +39,46 @@ const requireAccessSteam = requireLinkedSteam(
 );
 
 const sessionSchema = z.object({ sessionKey: z.string().trim().min(20).max(4096) });
-const readSchema = z.union([sessionSchema, z.object({ apiKey: z.string().trim().min(1).max(64) })]);
 
-function resolveCredential(
-	body: z.infer<typeof readSchema>,
+function resolveSession(
+	body: z.infer<typeof sessionSchema>,
 	knownSteamId: string | null
-): { credential: SteamCredential; steamId: string } {
-	if ('sessionKey' in body) {
-		const token = webTokenFromPaste(body.sessionKey);
-		const claims = token ? webTokenClaims(token) : null;
-		if (!token || !claims) {
-			throw new DomainError(
-				400,
-				'access_invalid_session',
-				'That is not the steamLoginSecure value. Copy it again.'
-			);
-		}
-		const tokenSteamId = claims.steamId;
-		if (claims.expiresAt !== null && claims.expiresAt <= Date.now()) {
-			throw new DomainError(
-				400,
-				'access_session_expired',
-				'That Steam session has expired. Sign in to Steam, copy steamLoginSecure again and retry.'
-			);
-		}
-		if (knownSteamId && tokenSteamId !== knownSteamId) {
-			throw new DomainError(
-				403,
-				'access_other_account',
-				'That key is from another Steam account. Use the one you connected to QuickCoop.'
-			);
-		}
-		return { credential: { kind: 'token', token }, steamId: tokenSteamId };
-	}
-	if (!knownSteamId) {
-		throw new DomainError(
-			409,
-			'access_key_needs_steam',
-			'A Web API key does not say which Steam account is yours. Connect Steam first, or use QCoop Connector or your session key.'
-		);
-	}
-	const key = apiKeyFromPaste(body.apiKey);
-	if (!key) {
+): { token: string; steamId: string } {
+	const token = webTokenFromPaste(body.sessionKey);
+	const claims = token ? webTokenClaims(token) : null;
+	if (!token || !claims) {
 		throw new DomainError(
 			400,
-			'access_invalid_apikey',
-			'That is not a Steam Web API key. Copy it again.'
+			'access_invalid_session',
+			'That is not the steamLoginSecure value. Copy it again.'
 		);
 	}
-	return { credential: { kind: 'key', key }, steamId: knownSteamId };
+	const tokenSteamId = claims.steamId;
+	if (claims.expiresAt !== null && claims.expiresAt <= Date.now()) {
+		throw new DomainError(
+			400,
+			'access_session_expired',
+			'That Steam session has expired. Sign in to Steam, copy steamLoginSecure again and retry.'
+		);
+	}
+	if (knownSteamId && tokenSteamId !== knownSteamId) {
+		throw new DomainError(
+			403,
+			'access_other_account',
+			'That key is from another Steam account. Use the one you connected to QuickCoop.'
+		);
+	}
+	return { token, steamId: tokenSteamId };
 }
 
 async function visibleFriendLibraries(
 	deps: ServerDeps,
-	credential: SteamCredential,
+	token: string,
 	friendSteamIds: string[]
 ): Promise<
 	Array<{ steamId: string; games: Array<{ appId: number; name: string; playtimeMinutes: number }> }>
 > {
-	const read = await readFriendLibraries(deps, credential, friendSteamIds);
+	const read = await readFriendLibraries(deps, token, friendSteamIds);
 	const visible = await applyVisibilityBySteamAccount(
 		deps,
 		new Map(
@@ -132,71 +111,69 @@ export const steamSync = new Hono<ApiEnv>()
 			profile: profile ? { name: profile.name, avatar: profile.avatar } : null
 		});
 	})
-	.post('/', requireAccessUser, READ_FAILURE, zodJson(readSchema, PASTE_KEY_ERROR), async (c) => {
-		const deps = c.var.deps;
-		const userId = c.get('userId');
-		const linkedSteamId = await getLinkedAccountId(deps, userId, 'steam');
-		const { credential, steamId } = resolveCredential(c.req.valid('json'), linkedSteamId);
+	.post(
+		'/',
+		requireAccessUser,
+		READ_FAILURE,
+		zodJson(sessionSchema, PASTE_KEY_ERROR),
+		async (c) => {
+			const deps = c.var.deps;
+			const userId = c.get('userId');
+			const linkedSteamId = await getLinkedAccountId(deps, userId, 'steam');
+			const { token, steamId } = resolveSession(c.req.valid('json'), linkedSteamId);
 
-		const [read, familySync] = await Promise.all([
-			readOwnSteamAccount(deps, credential, steamId),
-			credential.kind === 'token'
-				? fetchSteamFamilyWithToken(deps, credential.token).catch((err: unknown) => {
-						if (err instanceof DomainError) throw err;
-						return undefined;
-					})
-				: Promise.resolve(undefined)
-		]);
-		if (!linkedSteamId) {
-			// GetFriendsList answers only to a valid session of its owner; GetOwnedGames can answer public libraries.
-			if (read.friendSteamIds === null) {
-				return c.json(
-					{
-						error: 'Steam could not confirm this key is yours. Try again.',
-						code: 'access_unconfirmed'
-					},
-					400
-				);
+			const [read, familySync] = await Promise.all([
+				readOwnSteamAccount(deps, token, steamId),
+				fetchSteamFamilyWithToken(deps, token).catch((err: unknown) => {
+					if (err instanceof DomainError) throw err;
+					return undefined;
+				})
+			]);
+			if (!linkedSteamId) {
+				// GetFriendsList answers only to a valid session of its owner; GetOwnedGames can answer public libraries.
+				if (read.friendSteamIds === null) {
+					return c.json(
+						{
+							error: 'Steam could not confirm this key is yours. Try again.',
+							code: 'access_unconfirmed'
+						},
+						400
+					);
+				}
+				await saveExternalAccount(deps, userId, 'steam', steamId);
 			}
-			await saveExternalAccount(deps, userId, 'steam', steamId);
-		}
-		await saveSteamAccess(
-			deps,
-			userId,
-			steamId,
-			read,
-			credential.kind === 'token' ? 'session' : 'apiKey'
-		);
-		forgetSteamFriendIds(deps, steamId);
-		const friendLibraries = read.friendSteamIds
-			? await visibleFriendLibraries(deps, credential, read.friendSteamIds)
-			: null;
+			await saveSteamAccess(deps, userId, steamId, read);
+			forgetSteamFriendIds(deps, steamId);
+			const friendLibraries = read.friendSteamIds
+				? await visibleFriendLibraries(deps, token, read.friendSteamIds)
+				: null;
 
-		if (familySync) {
-			await writeSteamFamily(deps, userId, steamId, { source: 'steam_sync', sync: familySync });
-		} else if (familySync === null) {
-			// Steam says the caller left their family; a family set up by hand stays.
-			const current = await getSteamFamily(deps, userId);
-			if (current?.source === 'steam_sync') await deleteSteamFamily(deps, userId);
-		}
-		const family = await getSteamFamily(deps, userId);
+			if (familySync) {
+				await writeSteamFamily(deps, userId, steamId, { source: 'steam_sync', sync: familySync });
+			} else if (familySync === null) {
+				// Steam says the caller left their family; a family set up by hand stays.
+				const current = await getSteamFamily(deps, userId);
+				if (current?.source === 'steam_sync') await deleteSteamFamily(deps, userId);
+			}
+			const family = await getSteamFamily(deps, userId);
 
-		return c.json({
-			steamId,
-			linked: !linkedSteamId,
-			access: await getSteamAccessSummary(deps, userId),
-			familyRead: (familySync === undefined ? 'unavailable' : familySync ? 'found' : 'none') as
-				| 'found'
-				| 'none'
-				| 'unavailable',
-			family: family ? await familyPayload(deps, family, steamId, userId) : null,
-			friendLibraries
-		});
-	})
+			return c.json({
+				steamId,
+				linked: !linkedSteamId,
+				access: await getSteamAccessSummary(deps, userId),
+				familyRead: (familySync === undefined ? 'unavailable' : familySync ? 'found' : 'none') as
+					| 'found'
+					| 'none'
+					| 'unavailable',
+				family: family ? await familyPayload(deps, family, steamId, userId) : null,
+				friendLibraries
+			});
+		}
+	)
 	.post('/account', requireAccessUser, zodJson(sessionSchema, PASTE_KEY_ERROR), async (c) => {
 		const deps = c.var.deps;
 		const userId = c.get('userId');
-		const { steamId } = resolveCredential(
+		const { steamId } = resolveSession(
 			c.req.valid('json'),
 			await getLinkedAccountId(deps, userId, 'steam')
 		);
@@ -208,7 +185,7 @@ export const steamSync = new Hono<ApiEnv>()
 			avatar: profile?.avatar ?? null
 		});
 	})
-	.post('/browser', READ_FAILURE, zodJson(readSchema, PASTE_KEY_ERROR), async (c) => {
+	.post('/browser', READ_FAILURE, zodJson(sessionSchema, PASTE_KEY_ERROR), async (c) => {
 		if (c.get('userId')) {
 			return c.json(
 				{
@@ -229,9 +206,9 @@ export const steamSync = new Hono<ApiEnv>()
 			);
 		}
 		const deps = c.var.deps;
-		const { credential, steamId } = resolveCredential(c.req.valid('json'), provenSteamId);
+		const { token, steamId } = resolveSession(c.req.valid('json'), provenSteamId);
 
-		const read = await readOwnSteamAccount(deps, credential, steamId);
+		const read = await readOwnSteamAccount(deps, token, steamId);
 		const visibility = await getSteamAccountVisibility(deps, steamId);
 		const [games, friends, friendLibraries] = await Promise.all([
 			steamLibraryCards(deps, read.games, visibility),
@@ -241,7 +218,7 @@ export const steamSync = new Hono<ApiEnv>()
 					)
 				: Promise.resolve(null),
 			read.friendSteamIds
-				? visibleFriendLibraries(deps, credential, read.friendSteamIds)
+				? visibleFriendLibraries(deps, token, read.friendSteamIds)
 				: Promise.resolve(null)
 		]);
 		return c.json({ steamId, games, friends, friendLibraries });

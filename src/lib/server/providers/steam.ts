@@ -79,7 +79,7 @@ function getSteamApiKey(): string {
 }
 
 type SteamApiOptions = {
-	auth?: 'server' | { kind: 'token'; token: string } | { kind: 'key'; key: string };
+	auth?: 'server' | { kind: 'token'; token: string };
 	onUnauthorized?: 'null';
 	optional?: boolean;
 	timeoutMs?: number;
@@ -94,11 +94,9 @@ export async function callSteamApi<T>(
 	const authParams: Record<string, string> =
 		options.auth === 'server'
 			? { key: getSteamApiKey() }
-			: options.auth?.kind === 'token'
+			: options.auth
 				? { access_token: options.auth.token }
-				: options.auth?.kind === 'key'
-					? { key: options.auth.key }
-					: {};
+				: {};
 	const query = new URLSearchParams({ ...authParams, ...params });
 	return fetchJson<T>(deps, `${STEAM_API_BASE}/${path}/?${query}`, {
 		timeoutMs: options.timeoutMs ?? FETCH_TIMEOUT_MS,

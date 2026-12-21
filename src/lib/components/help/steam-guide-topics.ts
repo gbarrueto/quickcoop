@@ -1,11 +1,6 @@
 import * as m from '$lib/paraglide/messages.js';
 
-export const STEAM_GUIDE_TOPICS = [
-	'privacy',
-	'qcoop-connector',
-	'session-key',
-	'web-api-key'
-] as const;
+export const STEAM_GUIDE_TOPICS = ['privacy', 'qcoop-connector', 'session-key'] as const;
 
 export type SteamGuideTopic = (typeof STEAM_GUIDE_TOPICS)[number];
 
@@ -34,9 +29,5 @@ export const STEAM_GUIDES: Record<SteamGuideTopic, SteamGuideMeta> = {
 	'session-key': {
 		title: m.help_guide_session_title,
 		summary: m.help_guide_session_summary
-	},
-	'web-api-key': {
-		title: m.help_guide_apikey_title,
-		summary: m.help_guide_apikey_summary
 	}
 };

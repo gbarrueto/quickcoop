@@ -45,47 +45,18 @@
 
 	/** One line of what an option gives (`yes`), leaves out (`no`) or asks of the player (`caution`). */
 	type Fact = { kind: 'yes' | 'no' | 'caution'; text: string };
-	/** A rung of the access track: the level, the step that reaches it and what it adds. */
-	type Rung = {
-		level: 'public' | 'apiKey' | 'session';
-		label: () => string;
-		reach: Step;
-		adds: (() => string)[];
-	};
+	/** A rung of the access track: the level and what it adds. */
+	type Rung = { level: 'public' | 'session'; label: () => string; adds: (() => string)[] };
 	const RUNGS: Rung[] = [
+		{ level: 'public', label: m.access_track_public, adds: [m.access_feature_public] },
 		{
-			level: 'public',
-			label: m.access_track_public,
-			reach: 'publicLibrary',
-			adds: [m.access_feature_library_public]
-		},
-		{
-			level: 'apiKey',
-			label: m.access_track_apikey,
-			reach: 'apiKey',
-			adds: [m.access_feature_library, m.access_feature_friends_only]
-		},
-		{ level: 'session', label: m.access_track_full, reach: 'full', adds: [m.access_feature_family] }
+			level: 'session',
+			label: m.access_track_full,
+			adds: [m.access_feature_library, m.access_feature_friends_only, m.access_feature_family]
+		}
 	];
 	/** `home` is the sync view once Steam is linked, and the choice of access before. */
-	type Step = 'home' | 'choose' | 'full' | 'publicLibrary' | 'apiKey';
-
-	type CredentialKind = 'session' | 'apiKey';
-	const CREDENTIAL_FORMS: Record<
-		CredentialKind,
-		{ headingId: string; ariaLabel: () => string; placeholder: () => string }
-	> = {
-		session: {
-			headingId: 'steam-access-session',
-			ariaLabel: m.access_session_input_aria,
-			placeholder: m.access_session_input_placeholder
-		},
-		apiKey: {
-			headingId: 'steam-access-api-key',
-			ariaLabel: m.access_apikey_input_aria,
-			placeholder: m.access_apikey_input_placeholder
-		}
-	};
+	type Step = 'home' | 'full';
 
 	let linkedBefore = $state(false);
 	let done = $state(false);
@@ -102,6 +73,7 @@
 	let toConfirm = $state<SteamAccountToConfirm | null>(null);
 	let switchingAccount = $state(false);
 	let showSteps = $state(true);
+	let checkedPublic = $state(false);
 
 	$effect(() => {
 		if (!open) return;
@@ -114,6 +86,7 @@
 		done = false;
 		toConfirm = null;
 		switchingAccount = false;
+		checkedPublic = false;
 		step = 'home';
 		sessionShown = false;
 		credential = '';
@@ -183,9 +156,8 @@
 				? steamAccess.loadError.message
 				: null)
 	);
-	let choosing = $derived(step === 'choose' || (step === 'home' && !linked));
-	// The public sync view has no steps to hide.
-	let hasSteps = $derived(!choosing && !(step === 'home' && level === 'public'));
+	let choosing = $derived(step === 'home' && !linked);
+	let hasSteps = $derived(!choosing);
 
 	function goTo(next: Step) {
 		step = next;
@@ -226,11 +198,11 @@
 		switchingAccount = true;
 	}
 
-	async function readCredential(event: SubmitEvent, kind: CredentialKind) {
+	async function readSession(event: SubmitEvent) {
 		event.preventDefault();
 		const value = credential.trim();
 		if (!value) return;
-		await runRead(kind === 'session' ? { sessionKey: value } : { apiKey: value });
+		await runRead({ sessionKey: value });
 		credential = '';
 	}
 
@@ -252,6 +224,7 @@
 		checking = true;
 		await queryClient.invalidateQueries({ queryKey: queryKeys.steamLibrary(sessionStore.steamId) });
 		checking = false;
+		checkedPublic = true;
 	}
 
 	function signInInstead() {
@@ -271,15 +244,6 @@
 	const libraryFacts = (): Fact[] => [
 		{ kind: 'yes', text: m.access_fact_nothing_to_paste() },
 		{ kind: 'no', text: m.access_fact_no_family_friends() }
-	];
-	const apiKeyFacts = (): Fact[] => [
-		{ kind: 'yes', text: m.access_fact_apikey_private() },
-		{ kind: 'no', text: m.access_fact_no_family() },
-		{ kind: 'caution', text: m.access_fact_apikey_revoke() }
-	];
-	const apiKeyStepFacts = (): Fact[] => [
-		...apiKeyFacts(),
-		{ kind: 'caution', text: m.access_fact_apikey_requirements() }
 	];
 	const connectorFacts = (): Fact[] => [
 		{ kind: 'yes', text: m.access_fact_connector_session() },
@@ -336,16 +300,15 @@
 	</div>
 {/snippet}
 
-{#snippet credentialInput(kind: CredentialKind)}
-	{@const form = CREDENTIAL_FORMS[kind]}
+{#snippet credentialInput()}
 	<div class="flex flex-col gap-3 sm:flex-row">
 		<input
 			type="password"
 			bind:value={credential}
 			autocomplete="off"
 			spellcheck="false"
-			aria-label={form.ariaLabel()}
-			placeholder={form.placeholder()}
+			aria-label={m.access_session_input_aria()}
+			placeholder={m.access_session_input_placeholder()}
 			class="h-11 min-w-0 flex-1 rounded-full bg-background/70 px-4 text-sm text-foreground shadow-inset-well placeholder:text-muted-foreground focus:ring-2 focus:ring-ring/50 focus:outline-none"
 		/>
 		<button type="submit" disabled={!credential.trim() || reading} class="pill-btn h-11 shrink-0">
@@ -437,11 +400,12 @@
 {#snippet accessTrack()}
 	<section class="flex flex-col gap-3" aria-labelledby="steam-access-track">
 		<h3 id="steam-access-track" class="sr-only">{m.access_track_heading()}</h3>
-		<ol class="relative grid grid-cols-3">
+		<ol class="relative grid grid-cols-2">
 			<!-- The rail runs between the first and the last node, the centers of the outer columns. -->
 			<span
 				aria-hidden="true"
-				class="absolute top-[14px] right-[16.667%] left-[16.667%] h-2 overflow-hidden rounded-full bg-foreground/10 shadow-inset-well"
+				style:inset-inline="{50 / RUNGS.length}%"
+				class="absolute top-[14px] h-2 overflow-hidden rounded-full bg-foreground/10 shadow-inset-well"
 			>
 				<span
 					class="access-track-fill block h-full rounded-full"
@@ -460,7 +424,7 @@
 					{:else}
 						<button
 							type="button"
-							onclick={() => goTo(rung.reach)}
+							onclick={() => goTo('full')}
 							class="group flex w-full flex-col items-center gap-2 rounded-xl px-1 pb-2 text-center transition-colors hover:bg-white/5 focus-visible:bg-white/5"
 						>
 							{@render rungBody(rung, index)}
@@ -519,11 +483,11 @@
 	<div class="border-t border-border/60 pt-4">
 		{#if sessionShown || !showSteps}
 			<form
-				onsubmit={(e) => void readCredential(e, 'session')}
+				onsubmit={(e) => void readSession(e)}
 				class="flex flex-col gap-3"
-				aria-labelledby={CREDENTIAL_FORMS.session.headingId}
+				aria-labelledby="steam-access-session"
 			>
-				<h3 id={CREDENTIAL_FORMS.session.headingId} class="text-[15px] font-semibold">
+				<h3 id="steam-access-session" class="text-[15px] font-semibold">
 					{m.access_session_heading()}
 				</h3>
 				{#if showSteps}
@@ -546,7 +510,7 @@
 						</li>
 					</ol>
 				{/if}
-				{@render credentialInput('session')}
+				{@render credentialInput()}
 			</form>
 		{:else}
 			<button
@@ -562,57 +526,44 @@
 	</div>
 {/snippet}
 
-{#snippet apiKeyForm()}
-	<form
-		onsubmit={(e) => void readCredential(e, 'apiKey')}
-		class="flex flex-col gap-4"
-		aria-label={m.access_apikey_heading()}
-	>
+{#snippet publicLibrary()}
+	<section class="flex flex-col gap-4" aria-labelledby="steam-access-public-library">
+		<h3 id="steam-access-public-library" class="text-[15px] font-semibold">
+			{m.access_public_library_heading()}
+		</h3>
 		{#if showSteps}
-			{@render factList(apiKeyStepFacts())}
+			{@render factList(libraryFacts())}
 			<ol class="flex list-decimal flex-col gap-2 pl-5 text-sm text-muted-foreground">
 				<li>
 					{m.access_session_step1_prefix()}
-					<a
-						href="https://steamcommunity.com/dev/apikey"
-						target="_blank"
-						rel="noopener noreferrer"
-						class="text-link">{m.access_apikey_step1_link()}</a
-					>{m.access_apikey_step1_suffix()}
-					<HelpLink topic="web-api-key" />
+					<a href={STEAM_PRIVACY_URL} target="_blank" rel="noopener noreferrer" class="text-link"
+						>{m.access_public_library_step1_link()}</a
+					>{m.access_public_library_step1_suffix()}
+					<HelpLink topic="privacy" />
 				</li>
-				<li>
-					{m.access_apikey_step2_prefix()}
-					<strong class="hl">quickcoop.me</strong>{m.access_apikey_step2_suffix()}
-				</li>
-				<li>{m.access_apikey_step3_text({ key: 'Key' })}</li>
+				<li>{m.access_public_library_step2()}</li>
+				<li>{m.access_public_library_step3()}</li>
 			</ol>
 		{/if}
-		{@render credentialInput('apiKey')}
-	</form>
-{/snippet}
-
-{#snippet publicLibraryCheck()}
-	<div
-		class="flex flex-wrap items-center gap-3 {step === 'home' ? 'flex-col justify-center' : ''}"
-	>
-		<button
-			type="button"
-			onclick={() => void checkPublicLibrary()}
-			disabled={checking}
-			class="pill-btn {step === 'home' ? 'is-accent' : 'is-sm'}"
-		>
-			<RefreshCw class="h-4 w-4 {checking ? 'animate-spin' : ''}" aria-hidden="true" />
-			{m.access_check_again()}
-		</button>
-		{#if ownRead && !checking && step === 'publicLibrary'}
-			<p role="status" class="text-sm text-muted-foreground">
-				{ownRead.hidden
-					? m.access_public_library_hidden()
-					: m.access_public_library_shown({ games: formatGameCount(ownRead.gameCount) })}
-			</p>
-		{/if}
-	</div>
+		<div class="flex flex-col items-center gap-3">
+			<button
+				type="button"
+				onclick={() => void checkPublicLibrary()}
+				disabled={checking}
+				class="pill-btn is-accent gap-2"
+			>
+				<RefreshCw class="h-4 w-4 {checking ? 'animate-spin' : ''}" aria-hidden="true" />
+				{m.access_check_again()}
+			</button>
+			{#if ownRead && !checking && checkedPublic}
+				<p role="status" class="text-sm text-muted-foreground">
+					{ownRead.hidden
+						? m.access_public_library_hidden()
+						: m.access_public_library_shown({ games: formatGameCount(ownRead.gameCount) })}
+				</p>
+			{/if}
+		</div>
+	</section>
 {/snippet}
 
 {#snippet chooseStep()}
@@ -655,10 +606,8 @@
 		{#if level === 'session'}
 			{@render connectorBlock()}
 			{@render sessionBlock()}
-		{:else if level === 'apiKey'}
-			{@render apiKeyForm()}
 		{:else}
-			{@render publicLibraryCheck()}
+			{@render publicLibrary()}
 		{/if}
 	</div>
 {/snippet}
@@ -685,7 +634,7 @@
 					type="button"
 					onclick={() => void confirmAccount()}
 					disabled={reading}
-					class="pill-btn is-accent"
+					class="pill-btn is-accent gap-2"
 				>
 					{reading ? m.access_reading_steam() : m.access_confirm_yes()}
 				</button>
@@ -732,26 +681,6 @@
 				{@render stepHeader(m.account_level_session())}
 				{@render connectorBlock()}
 				{@render sessionBlock()}
-			{:else if step === 'publicLibrary'}
-				{@render stepHeader(m.access_public_library_heading())}
-				{#if showSteps}
-					{@render factList(libraryFacts())}
-				{/if}
-				<ol class="flex list-decimal flex-col gap-2 pl-5 text-sm text-muted-foreground">
-					<li>
-						{m.access_session_step1_prefix()}
-						<a href={STEAM_PRIVACY_URL} target="_blank" rel="noopener noreferrer" class="text-link"
-							>{m.access_public_library_step1_link()}</a
-						>{m.access_public_library_step1_suffix()}
-						<HelpLink topic="privacy" />
-					</li>
-					<li>{m.access_public_library_step2()}</li>
-					<li>{m.access_public_library_step3()}</li>
-				</ol>
-				{@render publicLibraryCheck()}
-			{:else if step === 'apiKey'}
-				{@render stepHeader(m.access_apikey_heading())}
-				{@render apiKeyForm()}
 			{:else if choosing}
 				{@render chooseStep()}
 			{:else}
