@@ -7,13 +7,19 @@
 		ChevronRight,
 		CircleAlert,
 		CircleCheckBig,
+		CircleDashed,
+		Gamepad2,
+		RefreshCw,
+		Users,
 		X
 	} from '@lucide/svelte';
 	import Avatar from '$lib/components/Avatar.svelte';
 	import HelpLink from '$lib/components/help/HelpLink.svelte';
 	import IconButton from '$lib/components/IconButton.svelte';
-	import { getInitials } from '$lib/domain/friends';
 	import Modal from '$lib/components/Modal.svelte';
+	import Switch from '$lib/components/Switch.svelte';
+	import { getInitials } from '$lib/domain/friends';
+	import { loadLocalState, saveLocalState } from '$lib/domain/local-state';
 	import { formatDateTime, formatGameCount } from '$lib/format';
 	import * as m from '$lib/paraglide/messages.js';
 	import { CONNECTOR_STORE_URL, detectConnector, type ConnectorInfo } from '$lib/qcoop-connector';
@@ -33,30 +39,28 @@
 
 	const STEAM_STORE_URL = 'https://store.steampowered.com/';
 	const STEAM_PRIVACY_URL = 'https://steamcommunity.com/my/edit/settings';
+	const SAFE_COLOR = 'text-[oklch(83%_0.1_165)]';
+	const CAUTION_COLOR = 'text-[oklch(85%_0.12_80)]';
 
 	/** One line of what an option gives (`yes`), leaves out (`no`) or asks of the player (`caution`). */
 	type Fact = { kind: 'yes' | 'no' | 'caution'; text: string };
-	type Step = 'choose' | 'full' | 'publicLibrary' | 'apiKey';
+	/** A part of the Steam account and how much of it the current access level reads. */
+	type Feature = { label: string; state: 'on' | 'partial' | 'off' };
+	/** `home` is the sync view once Steam is linked, and the choice of access before. */
+	type Step = 'home' | 'choose' | 'full' | 'publicLibrary' | 'apiKey';
 
 	type CredentialKind = 'session' | 'apiKey';
 	const CREDENTIAL_FORMS: Record<
 		CredentialKind,
-		{
-			headingId: string;
-			heading: () => string;
-			ariaLabel: () => string;
-			placeholder: () => string;
-		}
+		{ headingId: string; ariaLabel: () => string; placeholder: () => string }
 	> = {
 		session: {
 			headingId: 'steam-access-session',
-			heading: m.access_session_heading,
 			ariaLabel: m.access_session_input_aria,
 			placeholder: m.access_session_input_placeholder
 		},
 		apiKey: {
 			headingId: 'steam-access-api-key',
-			heading: m.access_apikey_heading,
 			ariaLabel: m.access_apikey_input_aria,
 			placeholder: m.access_apikey_input_placeholder
 		}
@@ -71,11 +75,12 @@
 	let lastRead = $state<Extract<SteamAccessReadResult, { ok: true }> | null>(null);
 	let connector = $state<ConnectorInfo | null | undefined>(undefined);
 	let connectorReads = $derived(Boolean(connector?.features.includes('steam-access')));
-	let chosenStep = $state<Step>('choose');
+	let step = $state<Step>('home');
 	let sessionShown = $state(false);
 	let credential = $state('');
 	let toConfirm = $state<SteamAccountToConfirm | null>(null);
 	let switchingAccount = $state(false);
+	let showSteps = $state(true);
 
 	$effect(() => {
 		if (!open) return;
@@ -88,11 +93,12 @@
 		done = false;
 		toConfirm = null;
 		switchingAccount = false;
-		chosenStep = 'choose';
+		step = 'home';
 		sessionShown = false;
 		credential = '';
 		actionError = null;
 		dismissedLoadErrorAt = steamAccess.loadError?.updatedAt ?? 0;
+		showSteps = loadLocalState().showSteamSteps;
 	}
 
 	function findConnector() {
@@ -110,7 +116,6 @@
 	let access = $derived(steamAccess.access);
 	let level = $derived(steamAccess.level);
 	let ownRead = $derived(libraryStore.ownSteamRead);
-	let readOn = $derived(access ? formatDateTime(access.syncedAt) : null);
 	let counts = $derived.by(() => {
 		if (!access) return '';
 		const games = formatGameCount(access.gameCount);
@@ -121,6 +126,23 @@
 				: m.library_friend_many({ count: access.friendCount });
 		return m.access_counts_with_friends({ games, friends });
 	});
+	/** What the last read saw: the saved read, or with public access the last library load. */
+	let status = $derived.by(() => {
+		if (access) {
+			return { games: access.gameCount, friends: access.friendCount, at: access.syncedAt };
+		}
+		if (ownRead && !ownRead.hidden) {
+			return { games: ownRead.gameCount, friends: null, at: ownRead.readAt };
+		}
+		return null;
+	});
+	let features = $derived<Feature[]>([
+		level === 'public'
+			? { label: m.access_feature_library_public(), state: 'partial' }
+			: { label: m.access_feature_library(), state: 'on' },
+		{ label: m.access_feature_friends_only(), state: level === 'public' ? 'off' : 'on' },
+		{ label: m.access_feature_family(), state: level === 'session' ? 'on' : 'off' }
+	]);
 	let familyNote = $derived(
 		lastRead?.familyRead === 'found'
 			? m.access_family_updated()
@@ -130,22 +152,26 @@
 	);
 	let friendsRead = $derived(lastRead?.friendsRead ?? null);
 	let inBrowser = $derived(sessionStore.user === null);
-	// With full access there is nothing to choose: the dialog opens on reading again.
-	let fullOnly = $derived(linked && level === 'session');
-	let step = $derived<Step>(fullOnly && chosenStep === 'choose' ? 'full' : chosenStep);
-	let canGoBack = $derived(step !== 'choose' && !(fullOnly && step === 'full'));
 	let error = $derived(
 		actionError ??
 			(steamAccess.loadError && steamAccess.loadError.updatedAt > dismissedLoadErrorAt
 				? steamAccess.loadError.message
 				: null)
 	);
+	let choosing = $derived(step === 'choose' || (step === 'home' && !linked));
+	// The public sync view has no steps to hide.
+	let hasSteps = $derived(!choosing && !(step === 'home' && level === 'public'));
 
 	function goTo(next: Step) {
-		chosenStep = next;
+		step = next;
 		sessionShown = false;
 		credential = '';
 		actionError = null;
+	}
+
+	function toggleSteps() {
+		showSteps = !showSteps;
+		saveLocalState({ showSteamSteps: showSteps });
 	}
 
 	async function runRead(input: Parameters<typeof readSteamAccess>[0], confirmed = false) {
@@ -175,11 +201,7 @@
 		switchingAccount = true;
 	}
 
-	async function readWithConnector() {
-		await runRead('connector');
-	}
-
-	async function readCredential(event: SubmitEvent, kind: 'session' | 'apiKey') {
+	async function readCredential(event: SubmitEvent, kind: CredentialKind) {
 		event.preventDefault();
 		const value = credential.trim();
 		if (!value) return;
@@ -249,11 +271,11 @@
 		{#each facts as fact (fact.text)}
 			<span class="flex items-start gap-2 text-sm text-muted-foreground">
 				{#if fact.kind === 'yes'}
-					<Check class="mt-0.5 h-4 w-4 shrink-0 text-[oklch(83%_0.1_165)]" aria-hidden="true" />
+					<Check class="mt-0.5 h-4 w-4 shrink-0 {SAFE_COLOR}" aria-hidden="true" />
 				{:else if fact.kind === 'no'}
 					<X class="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground/70" aria-hidden="true" />
 				{:else}
-					<CircleAlert class="mt-0.5 h-4 w-4 shrink-0 text-[oklch(85%_0.12_80)]" aria-hidden="true" />
+					<CircleAlert class="mt-0.5 h-4 w-4 shrink-0 {CAUTION_COLOR}" aria-hidden="true" />
 				{/if}
 				<span>{fact.text}</span>
 			</span>
@@ -269,7 +291,9 @@
 	>
 		<span class="flex min-w-0 flex-1 flex-col gap-2">
 			<span class="text-[15px] font-semibold text-foreground">{title}</span>
-			{@render factList(facts)}
+			{#if facts.length > 0}
+				{@render factList(facts)}
+			{/if}
 		</span>
 		<ChevronRight
 			class="h-4 w-4 shrink-0 text-muted-foreground transition-colors group-hover:text-foreground"
@@ -280,8 +304,8 @@
 
 {#snippet stepHeader(title: string)}
 	<div class="flex items-center gap-2 pr-8">
-		{#if canGoBack}
-			<IconButton label={m.access_back()} icon={ArrowLeft} onclick={() => goTo('choose')} />
+		{#if step !== 'home'}
+			<IconButton label={m.access_back()} icon={ArrowLeft} onclick={() => goTo('home')} />
 		{/if}
 		<h2 class="text-lg font-semibold">{title}</h2>
 	</div>
@@ -305,67 +329,89 @@
 	</div>
 {/snippet}
 
-{#snippet chooseStep()}
-	<div class="flex flex-col gap-2 pr-8">
-		<h2 class="text-lg font-semibold">
-			{linked ? m.account_steam_access() : m.steam_connect_title()}
-		</h2>
-		{#if linked}
-			<p class="text-sm text-muted-foreground">
-				{m.access_current_level({ level: steamAccessLevelLabel(level) })}
-			</p>
-			{#if access && readOn}
-				<p class="text-sm text-muted-foreground">{m.access_last_read({ date: readOn, counts })}</p>
-			{/if}
-		{:else}
-			<p class="text-sm text-muted-foreground">{m.access_intro()}</p>
-		{/if}
-	</div>
-
-	<div class="flex flex-col">
-		{@render option(m.account_level_session(), fullFacts(), () => goTo('full'))}
-		{#if !linked}
-			<div class="border-t border-border/60"></div>
-			{@render option(m.account_level_public(), publicFacts(), signInInstead)}
-		{/if}
-	</div>
-
-	{#if linked}
-		<section class="flex flex-col gap-1 border-t border-border/60 pt-4" aria-labelledby="steam-access-complete">
-			<h3 id="steam-access-complete" class="text-sm font-semibold text-muted-foreground">
-				{m.access_complete_heading()}
-			</h3>
-			<div class="flex flex-col">
-				{@render option(m.access_public_library_heading(), libraryFacts(), () =>
-					goTo('publicLibrary')
-				)}
-				{@render option(m.access_apikey_heading(), apiKeyFacts(), () => goTo('apiKey'))}
+{#snippet accessStatus()}
+	<div class="flex flex-col gap-3">
+		{#if status}
+			<div class="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm">
+				<span class="flex items-center gap-1.5" title={formatGameCount(status.games)}>
+					<Gamepad2 class="h-4 w-4 text-muted-foreground" aria-hidden="true" />
+					<span class="sr-only">{formatGameCount(status.games)}</span>
+					<span aria-hidden="true" class="font-semibold">{status.games}</span>
+				</span>
+				{#if status.friends !== null}
+					{@const friends =
+						status.friends === 1
+							? m.library_friend_one()
+							: m.library_friend_many({ count: status.friends })}
+					<span class="flex items-center gap-1.5" title={friends}>
+						<Users class="h-4 w-4 text-muted-foreground" aria-hidden="true" />
+						<span class="sr-only">{friends}</span>
+						<span aria-hidden="true" class="font-semibold">{status.friends}</span>
+					</span>
+				{/if}
+				<span
+					class="flex items-center gap-1.5 text-muted-foreground"
+					title={m.access_status_synced({ date: formatDateTime(status.at) })}
+				>
+					<RefreshCw class="h-4 w-4" aria-hidden="true" />
+					<span class="sr-only">{m.access_status_synced({ date: formatDateTime(status.at) })}</span>
+					<span aria-hidden="true">{formatDateTime(status.at)}</span>
+				</span>
 			</div>
-		</section>
-	{/if}
+		{:else if ownRead?.hidden}
+			<p class="text-sm {CAUTION_COLOR}">{m.account_steam_hidden()}</p>
+		{/if}
+		<ul class="flex flex-wrap gap-2" aria-label={steamAccessLevelLabel(level)}>
+			{#each features as feature (feature.label)}
+				<li
+					class="flex items-center gap-1.5 rounded-full bg-white/5 px-2.5 py-1 text-xs {feature.state ===
+					'off'
+						? 'text-muted-foreground/70'
+						: 'text-foreground'}"
+				>
+					{#if feature.state === 'on'}
+						<Check class="h-3.5 w-3.5 {SAFE_COLOR}" aria-hidden="true" />
+					{:else if feature.state === 'partial'}
+						<CircleDashed class="h-3.5 w-3.5 {CAUTION_COLOR}" aria-hidden="true" />
+					{:else}
+						<X class="h-3.5 w-3.5" aria-hidden="true" />
+					{/if}
+					<span class="sr-only">
+						{feature.state === 'on'
+							? m.access_feature_on()
+							: feature.state === 'partial'
+								? m.access_feature_partial()
+								: m.access_feature_off()}:
+					</span>
+					{feature.label}
+				</li>
+			{/each}
+		</ul>
+	</div>
 {/snippet}
 
-{#snippet fullStep()}
-	{@render stepHeader(m.account_level_session())}
-	{#if fullOnly && access && readOn}
-		<p class="-mt-3 text-sm text-muted-foreground">{m.access_last_read({ date: readOn, counts })}</p>
-	{/if}
-
+{#snippet connectorBlock()}
 	<section class="flex flex-col gap-3" aria-labelledby="steam-access-connector">
 		<h3 id="steam-access-connector" class="text-[15px] font-semibold">
 			{m.access_connector_heading()}
 		</h3>
-		{@render factList(connectorFacts())}
+		{#if showSteps}
+			{@render factList(connectorFacts())}
+		{/if}
 		{#if connector === undefined}
 			<p class="text-sm text-muted-foreground">{m.access_connector_searching()}</p>
 		{:else if connectorReads}
 			<button
 				type="button"
-				onclick={readWithConnector}
+				onclick={() => void runRead('connector')}
 				disabled={reading}
-				class="pill-btn is-accent self-start"
+				class="pill-btn is-accent self-center"
 			>
-				{reading ? m.access_reading_steam() : m.access_read_with_connector()}
+				{reading
+					? m.access_reading_steam()
+					: linked
+						? m.access_sync_with_connector()
+						: m.access_read_with_connector()}
 			</button>
 		{:else}
 			<p class="text-sm text-muted-foreground">
@@ -380,14 +426,16 @@
 				{/if}
 				<HelpLink topic="qcoop-connector" />
 			</p>
-			<a href={CONNECTOR_STORE_URL} target="_blank" rel="noopener noreferrer" class="pill-btn self-start">
+			<a href={CONNECTOR_STORE_URL} target="_blank" rel="noopener noreferrer" class="pill-btn self-center">
 				{connector ? m.access_connector_update_btn() : m.access_connector_install_btn()}
 			</a>
 		{/if}
 	</section>
+{/snippet}
 
+{#snippet sessionBlock()}
 	<div class="border-t border-border/60 pt-4">
-		{#if sessionShown}
+		{#if sessionShown || !showSteps}
 			<form
 				onsubmit={(e) => void readCredential(e, 'session')}
 				class="flex flex-col gap-3"
@@ -396,24 +444,26 @@
 				<h3 id={CREDENTIAL_FORMS.session.headingId} class="text-[15px] font-semibold">
 					{m.access_session_heading()}
 				</h3>
-				{@render factList(sessionFacts())}
-				<ol class="flex list-decimal flex-col gap-2 pl-5 text-sm text-muted-foreground">
-					<li>
-						{m.access_session_step1_prefix()}
-						<a href={STEAM_STORE_URL} target="_blank" rel="noopener noreferrer" class="text-link"
-							>{m.access_session_step1_link()}</a
-						>
-						{m.access_session_step1_suffix()}
-					</li>
-					<li>
-						{m.access_session_step2_lead({ key: 'F12' })}
-						<strong class="hl">Application, Cookies, store.steampowered.com</strong>.
-						<HelpLink topic="session-key" />
-					</li>
-					<li>
-						{m.access_session_step3_prefix()} <strong class="hl">steamLoginSecure</strong>.
-					</li>
-				</ol>
+				{#if showSteps}
+					{@render factList(sessionFacts())}
+					<ol class="flex list-decimal flex-col gap-2 pl-5 text-sm text-muted-foreground">
+						<li>
+							{m.access_session_step1_prefix()}
+							<a href={STEAM_STORE_URL} target="_blank" rel="noopener noreferrer" class="text-link"
+								>{m.access_session_step1_link()}</a
+							>
+							{m.access_session_step1_suffix()}
+						</li>
+						<li>
+							{m.access_session_step2_lead({ key: 'F12' })}
+							<strong class="hl">Application, Cookies, store.steampowered.com</strong>.
+							<HelpLink topic="session-key" />
+						</li>
+						<li>
+							{m.access_session_step3_prefix()} <strong class="hl">steamLoginSecure</strong>.
+						</li>
+					</ol>
+				{/if}
 				{@render credentialInput('session')}
 			</form>
 		{:else}
@@ -430,20 +480,37 @@
 	</div>
 {/snippet}
 
-{#snippet publicLibraryStep()}
-	{@render stepHeader(m.access_public_library_heading())}
-	{@render factList(libraryFacts())}
-	<ol class="flex list-decimal flex-col gap-2 pl-5 text-sm text-muted-foreground">
-		<li>
-			{m.access_session_step1_prefix()}
-			<a href={STEAM_PRIVACY_URL} target="_blank" rel="noopener noreferrer" class="text-link"
-				>{m.access_public_library_step1_link()}</a
-			>{m.access_public_library_step1_suffix()}
-			<HelpLink topic="privacy" />
-		</li>
-		<li>{m.access_public_library_step2()}</li>
-		<li>{m.access_public_library_step3()}</li>
-	</ol>
+{#snippet apiKeyForm()}
+	<form
+		onsubmit={(e) => void readCredential(e, 'apiKey')}
+		class="flex flex-col gap-4"
+		aria-label={m.access_apikey_heading()}
+	>
+		{#if showSteps}
+			{@render factList(apiKeyStepFacts())}
+			<ol class="flex list-decimal flex-col gap-2 pl-5 text-sm text-muted-foreground">
+				<li>
+					{m.access_session_step1_prefix()}
+					<a
+						href="https://steamcommunity.com/dev/apikey"
+						target="_blank"
+						rel="noopener noreferrer"
+						class="text-link">{m.access_apikey_step1_link()}</a
+					>{m.access_apikey_step1_suffix()}
+					<HelpLink topic="web-api-key" />
+				</li>
+				<li>
+					{m.access_apikey_step2_prefix()}
+					<strong class="hl">quickcoop.me</strong>{m.access_apikey_step2_suffix()}
+				</li>
+				<li>{m.access_apikey_step3_text({ key: 'Key' })}</li>
+			</ol>
+		{/if}
+		{@render credentialInput('apiKey')}
+	</form>
+{/snippet}
+
+{#snippet publicLibraryCheck()}
 	<div class="flex flex-wrap items-center gap-3">
 		<button
 			type="button"
@@ -453,7 +520,7 @@
 		>
 			{m.access_check_again()}
 		</button>
-		{#if ownRead && !checking}
+		{#if ownRead && !checking && step === 'publicLibrary'}
 			<p role="status" class="text-sm text-muted-foreground">
 				{ownRead.hidden
 					? m.access_public_library_hidden()
@@ -463,33 +530,67 @@
 	</div>
 {/snippet}
 
-{#snippet apiKeyStep()}
-	{@render stepHeader(m.access_apikey_heading())}
-	<form
-		onsubmit={(e) => void readCredential(e, 'apiKey')}
-		class="flex flex-col gap-4"
-		aria-label={m.access_apikey_heading()}
-	>
-		{@render factList(apiKeyStepFacts())}
-		<ol class="flex list-decimal flex-col gap-2 pl-5 text-sm text-muted-foreground">
-			<li>
-				{m.access_session_step1_prefix()}
-				<a
-					href="https://steamcommunity.com/dev/apikey"
-					target="_blank"
-					rel="noopener noreferrer"
-					class="text-link">{m.access_apikey_step1_link()}</a
-				>{m.access_apikey_step1_suffix()}
-				<HelpLink topic="web-api-key" />
-			</li>
-			<li>
-				{m.access_apikey_step2_prefix()}
-				<strong class="hl">quickcoop.me</strong>{m.access_apikey_step2_suffix()}
-			</li>
-			<li>{m.access_apikey_step3_text({ key: 'Key' })}</li>
-		</ol>
-		{@render credentialInput('apiKey')}
-	</form>
+{#snippet chooseStep()}
+	{#if linked}
+		{@render stepHeader(m.access_change_level())}
+	{:else}
+		<div class="flex flex-col gap-2 pr-8">
+			<h2 class="text-lg font-semibold">{m.steam_connect_title()}</h2>
+			<p class="text-sm text-muted-foreground">{m.access_intro()}</p>
+		</div>
+	{/if}
+
+	<div class="flex flex-col">
+		{@render option(m.account_level_session(), fullFacts(), () => goTo('full'))}
+		{#if !linked}
+			<div class="border-t border-border/60"></div>
+			{@render option(m.account_level_public(), publicFacts(), signInInstead)}
+		{/if}
+	</div>
+
+	{#if linked}
+		<section
+			class="flex flex-col gap-1 border-t border-border/60 pt-4"
+			aria-labelledby="steam-access-complete"
+		>
+			<h3 id="steam-access-complete" class="text-sm font-semibold text-muted-foreground">
+				{m.access_complete_heading()}
+			</h3>
+			<div class="flex flex-col">
+				{@render option(m.access_public_library_heading(), libraryFacts(), () =>
+					goTo('publicLibrary')
+				)}
+				{@render option(m.access_apikey_heading(), apiKeyFacts(), () => goTo('apiKey'))}
+			</div>
+		</section>
+	{/if}
+{/snippet}
+
+{#snippet syncHome()}
+	<div class="flex flex-col gap-4 pr-8">
+		<div class="flex flex-col gap-1">
+			<h2 class="text-lg font-semibold">{m.access_sync_title()}</h2>
+			<p class="text-sm text-muted-foreground">{steamAccessLevelLabel(level)}</p>
+		</div>
+		{@render accessStatus()}
+	</div>
+
+	<div class="flex flex-col gap-4 border-t border-border/60 pt-5">
+		{#if level === 'session'}
+			{@render connectorBlock()}
+			{@render sessionBlock()}
+		{:else if level === 'apiKey'}
+			{@render apiKeyForm()}
+		{:else}
+			{@render publicLibraryCheck()}
+		{/if}
+	</div>
+
+	{#if level !== 'session'}
+		<div class="flex flex-col border-t border-border/60 pt-2">
+			{@render option(m.access_change_level(), [], () => goTo('choose'))}
+		</div>
+	{/if}
 {/snippet}
 
 <Modal bind:open maxWidthClass="max-w-md">
@@ -536,35 +637,19 @@
 				<h2 class="text-lg font-semibold">
 					{linkedBefore ? m.access_done_read_title() : m.landing_steam_connected()}
 				</h2>
-				{#if inBrowser}
-					<p class="text-sm text-muted-foreground">
-						{m.access_done_browser_prefix()} <strong class="hl">{counts}</strong>
-						<strong class="hl-safe">{m.access_done_browser_hl()}</strong>{m.access_done_browser_suffix()}
-					</p>
-					{#if friendsRead}
-						<p class="text-sm text-muted-foreground">
-							{friendsRead === 1
-								? m.access_done_friends_browser_one()
-								: m.access_done_friends_browser_many({ count: friendsRead })}
-						</p>
+				<p class="text-sm text-muted-foreground">
+					{#if !inBrowser && !linkedBefore && steamAccess.profile}
+						{m.access_done_linked_profile({ name: steamAccess.profile.name })}
 					{/if}
-				{:else}
+					{m.access_done_saved({ counts })}
+					{#if !inBrowser}{familyNote ?? ''}{/if}
+				</p>
+				{#if friendsRead}
 					<p class="text-sm text-muted-foreground">
-						{#if !linkedBefore && steamAccess.profile}
-							{m.access_done_linked_profile({ name: steamAccess.profile.name })}
-						{/if}
-						{m.access_done_browser_prefix()} <strong class="hl">{counts}</strong>{m.access_done_account_mid()}
-						<strong class="hl-safe">{m.access_done_private_hl()}</strong>{m.access_done_account_suffix()}
-						{familyNote ?? ''}
+						{friendsRead === 1
+							? m.access_done_friends_saved_one()
+							: m.access_done_friends_saved_many({ count: friendsRead })}
 					</p>
-					{#if friendsRead}
-						<p class="text-sm text-muted-foreground">
-							{friendsRead === 1
-								? m.access_done_friends_account_one_prefix()
-								: m.access_done_friends_account_many_prefix({ count: friendsRead })}
-							<strong class="hl-safe">{m.access_done_browser_hl()}</strong>{m.access_done_friends_account_suffix()}
-						</p>
-					{/if}
 				{/if}
 			</div>
 			<button type="button" onclick={() => (open = false)} class="pill-btn">
@@ -574,13 +659,33 @@
 	{:else}
 		<div class="flex flex-col gap-6 p-5 sm:p-6">
 			{#if step === 'full'}
-				{@render fullStep()}
+				{@render stepHeader(m.account_level_session())}
+				{@render connectorBlock()}
+				{@render sessionBlock()}
 			{:else if step === 'publicLibrary'}
-				{@render publicLibraryStep()}
+				{@render stepHeader(m.access_public_library_heading())}
+				{#if showSteps}
+					{@render factList(libraryFacts())}
+				{/if}
+				<ol class="flex list-decimal flex-col gap-2 pl-5 text-sm text-muted-foreground">
+					<li>
+						{m.access_session_step1_prefix()}
+						<a href={STEAM_PRIVACY_URL} target="_blank" rel="noopener noreferrer" class="text-link"
+							>{m.access_public_library_step1_link()}</a
+						>{m.access_public_library_step1_suffix()}
+						<HelpLink topic="privacy" />
+					</li>
+					<li>{m.access_public_library_step2()}</li>
+					<li>{m.access_public_library_step3()}</li>
+				</ol>
+				{@render publicLibraryCheck()}
 			{:else if step === 'apiKey'}
-				{@render apiKeyStep()}
-			{:else}
+				{@render stepHeader(m.access_apikey_heading())}
+				{@render apiKeyForm()}
+			{:else if choosing}
 				{@render chooseStep()}
+			{:else}
+				{@render syncHome()}
 			{/if}
 
 			{#if error}
@@ -589,15 +694,25 @@
 				<p role="status" class="px-1 text-sm text-muted-foreground">{m.access_confirm_switch_hint()}</p>
 			{/if}
 
-			{#if access && (step === 'choose' || (fullOnly && step === 'full'))}
-				<button
-					type="button"
-					onclick={() => void removeAccess()}
-					disabled={reading}
-					class="pill-btn is-danger is-ghost self-start"
-				>
-					{m.access_forget_btn()}
-				</button>
+			{#if hasSteps || (access && step === 'home')}
+				<div class="flex flex-wrap items-center justify-between gap-3 border-t border-border/60 pt-4">
+					{#if hasSteps}
+						<span class="flex items-center gap-2.5 text-sm text-muted-foreground">
+							<Switch checked={showSteps} label={m.access_show_steps()} onchange={toggleSteps} />
+							<span aria-hidden="true">{m.access_show_steps()}</span>
+						</span>
+					{/if}
+					{#if access && step === 'home'}
+						<button
+							type="button"
+							onclick={() => void removeAccess()}
+							disabled={reading}
+							class="pill-btn is-sm is-danger is-ghost"
+						>
+							{m.access_forget_btn()}
+						</button>
+					{/if}
+				</div>
 			{/if}
 		</div>
 	{/if}
