@@ -2,14 +2,17 @@
 	import { ChevronDown, CircleCheckBig } from '@lucide/svelte';
 	import HelpLink from '$lib/components/help/HelpLink.svelte';
 	import Modal from '$lib/components/Modal.svelte';
-	import { formatShortDate } from '$lib/format';
+	import { formatDateTime, formatGameCount } from '$lib/format';
 	import * as m from '$lib/paraglide/messages.js';
 	import { CONNECTOR_STORE_URL, detectConnector, type ConnectorInfo } from '$lib/qcoop-connector';
+	import { queryClient, queryKeys } from '$lib/query-client.svelte';
+	import { libraryStore } from '$lib/stores/library.svelte';
 	import { sessionStore } from '$lib/stores/session.svelte';
 	import {
 		readSteamAccess,
 		removeSteamAccess,
 		steamAccess,
+		steamAccessLevelLabel,
 		type SteamAccessReadResult
 	} from '$lib/stores/steam-access.svelte';
 
@@ -45,6 +48,7 @@
 	let linkedBefore = $state(false);
 	let done = $state(false);
 	let reading = $state(false);
+	let checking = $state(false);
 	let actionError = $state<string | null>(null);
 	let dismissedLoadErrorAt = $state(0);
 	let lastRead = $state<Extract<SteamAccessReadResult, { ok: true }> | null>(null);
@@ -76,13 +80,12 @@
 
 	let linked = $derived(sessionStore.steamId !== null);
 	let access = $derived(steamAccess.access);
-	let readOn = $derived(access ? formatShortDate(access.syncedAt) : null);
+	let level = $derived(steamAccess.level);
+	let ownRead = $derived(libraryStore.ownSteamRead);
+	let readOn = $derived(access ? formatDateTime(access.syncedAt) : null);
 	let counts = $derived.by(() => {
 		if (!access) return '';
-		const games =
-			access.gameCount === 1
-				? m.access_games_one()
-				: m.access_games_many({ count: access.gameCount });
+		const games = formatGameCount(access.gameCount);
 		if (access.friendCount === null) return games;
 		const friends =
 			access.friendCount === 1
@@ -150,6 +153,13 @@
 		lastRead = null;
 	}
 
+	async function checkPublicLibrary() {
+		if (!sessionStore.steamId) return;
+		checking = true;
+		await queryClient.invalidateQueries({ queryKey: queryKeys.steamLibrary(sessionStore.steamId) });
+		checking = false;
+	}
+
 	function signInInstead() {
 		sessionStore.activeDialog = 'steam';
 	}
@@ -184,12 +194,6 @@
 {/snippet}
 
 {#snippet apiKeyBody()}
-	<p class="text-sm text-muted-foreground">
-		{m.access_apikey_desc_prefix()}
-		<strong class="hl">{m.access_apikey_desc_hl1()}</strong>{m.access_apikey_desc_mid1()}
-		<strong class="hl-caution">{m.access_apikey_desc_hl2()}</strong>{m.access_apikey_desc_mid2()}
-		<strong class="hl-safe">{m.access_apikey_desc_hl3()}</strong>.
-	</p>
 	<ol class="flex list-decimal flex-col gap-2 pl-5 text-sm text-muted-foreground">
 		<li>
 			{m.access_session_step1_prefix()}
@@ -207,6 +211,48 @@
 		</li>
 		<li>{m.access_apikey_step3_text({ key: 'Key' })}</li>
 	</ol>
+{/snippet}
+
+{#snippet credentialForm(kind: CredentialKind)}
+	{@const form = CREDENTIAL_FORMS[kind]}
+	<form
+		onsubmit={(e) => void readCredential(e, kind)}
+		class="flex flex-col gap-4"
+		aria-labelledby={form.headingId}
+	>
+		{#if kind === 'session'}
+			<h4 id={form.headingId} class="text-sm font-semibold">{form.heading()}</h4>
+			{@render sessionBody()}
+		{:else}
+			{@render apiKeyBody()}
+		{/if}
+		<div class="flex flex-col gap-3 sm:flex-row">
+			<input
+				type="password"
+				bind:value={credential}
+				autocomplete="off"
+				spellcheck="false"
+				aria-label={form.ariaLabel()}
+				placeholder={form.placeholder()}
+				class="h-11 min-w-0 flex-1 rounded-full bg-background/70 px-4 text-sm text-foreground shadow-inset-well placeholder:text-muted-foreground focus:ring-2 focus:ring-ring/50 focus:outline-none"
+			/>
+			<button type="submit" disabled={!credential.trim() || reading} class="pill-btn h-11 shrink-0">
+				{reading ? m.access_reading() : m.access_read_account()}
+			</button>
+		</div>
+	</form>
+{/snippet}
+
+{#snippet formToggle(kind: CredentialKind)}
+	<button
+		type="button"
+		onclick={() => showForm(kind)}
+		aria-expanded="false"
+		class="pill-btn is-sm is-ghost gap-1.5 self-start"
+	>
+		<ChevronDown class="h-3.5 w-3.5" />
+		{CREDENTIAL_FORMS[kind].toggleLabel()}
+	</button>
 {/snippet}
 
 <Modal bind:open maxWidthClass="max-w-md">
@@ -258,27 +304,27 @@
 				<h2 class="text-lg font-semibold">
 					{linked ? m.account_steam_access() : m.steam_connect_title()}
 				</h2>
-				<p class="text-sm text-muted-foreground">
-					{#if inBrowser}
-						{m.access_desc_browser_prefix()}
-						<strong class="hl-safe">{m.access_done_browser_hl()}</strong>{m.access_desc_browser_mid()}
-					{:else}
-						{m.access_desc_account_prefix()}
-					{/if}
-					<strong class="hl">{m.access_done_private_hl()}</strong>{m.access_done_account_suffix()}
-				</p>
-				{#if access && readOn}
+				<p class="text-sm text-muted-foreground">{m.access_intro()}</p>
+				{#if linked}
 					<p class="text-sm text-muted-foreground">
-						{m.access_last_read({ date: readOn, counts })}
+						{m.access_current_level({ level: steamAccessLevelLabel(level) })}
+						{#if access && readOn}
+							{m.access_last_read({ date: readOn, counts })}
+						{/if}
 					</p>
 				{/if}
 			</div>
 
-			<div class="flex flex-col gap-6">
-				<section class="flex flex-col gap-3" aria-labelledby="steam-access-connector">
-					<h3 id="steam-access-connector" class="text-[15px] font-semibold">
-						{m.access_connector_heading()}
+			<section class="flex flex-col gap-5" aria-labelledby="steam-access-full">
+				<div class="flex flex-col gap-1.5">
+					<h3 id="steam-access-full" class="text-[15px] font-semibold">
+						{m.account_level_session()}
 					</h3>
+					<p class="text-sm text-muted-foreground">{m.access_full_desc()}</p>
+				</div>
+
+				<div class="flex flex-col gap-3">
+					<h4 class="text-sm font-semibold">{m.access_connector_heading()}</h4>
 					{#if connector === undefined}
 						<p class="text-sm text-muted-foreground">{m.access_connector_searching()}</p>
 					{:else if connectorReads}
@@ -317,71 +363,86 @@
 							{connector ? m.access_connector_update_btn() : m.access_connector_install_btn()}
 						</a>
 					{/if}
-				</section>
+				</div>
 
-				{#if shown !== 'none'}
-					{@const form = CREDENTIAL_FORMS[shown]}
-					<form
-						onsubmit={(e) => void readCredential(e, shown as CredentialKind)}
-						class="flex flex-col gap-4"
-						aria-labelledby={form.headingId}
-					>
-						<h3 id={form.headingId} class="text-[15px] font-semibold">{form.heading()}</h3>
-						{#if shown === 'session'}
-							{@render sessionBody()}
-						{:else}
-							{@render apiKeyBody()}
-						{/if}
-						<div class="flex flex-col gap-3 sm:flex-row">
-							<input
-								type="password"
-								bind:value={credential}
-								autocomplete="off"
-								spellcheck="false"
-								aria-label={form.ariaLabel()}
-								placeholder={form.placeholder()}
-								class="h-11 min-w-0 flex-1 rounded-full bg-background/70 px-4 text-sm text-foreground shadow-inset-well placeholder:text-muted-foreground focus:ring-2 focus:ring-ring/50 focus:outline-none"
-							/>
-							<button
-								type="submit"
-								disabled={!credential.trim() || reading}
-								class="pill-btn h-11 shrink-0"
-							>
-								{reading ? m.access_reading() : m.access_read_account()}
-							</button>
-						</div>
-					</form>
+				{#if shown === 'session'}
+					{@render credentialForm('session')}
+				{:else}
+					{@render formToggle('session')}
 				{/if}
-
-				{#each ['session', 'apiKey'] as const as kind (kind)}
-					{#if shown !== kind && (kind === 'session' || linked)}
-						<button
-							type="button"
-							onclick={() => showForm(kind)}
-							aria-expanded="false"
-							class="pill-btn is-sm is-ghost gap-1.5 self-start"
-						>
-							<ChevronDown class="h-3.5 w-3.5" />
-							{CREDENTIAL_FORMS[kind].toggleLabel()}
-						</button>
-					{/if}
-				{/each}
-
-				{#if error}
-					<p role="alert" class="px-1 text-[13px] text-red-300">{error}</p>
-				{/if}
-			</div>
+			</section>
 
 			{#if !linked}
-				<div class="flex flex-col gap-2 border-t border-border/60 pt-5">
+				<section
+					class="flex flex-col gap-3 border-t border-border/60 pt-5"
+					aria-labelledby="steam-access-public"
+				>
+					<h3 id="steam-access-public" class="text-[15px] font-semibold">
+						{m.account_level_public()}
+					</h3>
 					<p class="text-sm text-muted-foreground">
-						{m.access_or_signin_desc()}
+						{m.access_public_desc()}
 						<HelpLink topic="privacy" />
 					</p>
 					<button type="button" onclick={signInInstead} class="pill-btn is-sm self-start">
 						{m.access_signin_instead()}
 					</button>
-				</div>
+				</section>
+			{:else if level !== 'session'}
+				<section
+					class="flex flex-col gap-5 border-t border-border/60 pt-5"
+					aria-labelledby="steam-access-complete"
+				>
+					<h3 id="steam-access-complete" class="text-[15px] font-semibold">
+						{m.access_complete_heading()}
+					</h3>
+
+					<div class="flex flex-col gap-3">
+						<h4 class="text-sm font-semibold">{m.access_public_library_heading()}</h4>
+						<p class="text-sm text-muted-foreground">
+							{m.access_public_library_desc()}
+							<HelpLink topic="privacy" />
+						</p>
+						<div class="flex flex-wrap items-center gap-3">
+							<button
+								type="button"
+								onclick={() => void checkPublicLibrary()}
+								disabled={checking}
+								class="pill-btn is-sm"
+							>
+								{m.access_check_again()}
+							</button>
+							{#if ownRead && !checking}
+								<p role="status" class="text-sm text-muted-foreground">
+									{ownRead.hidden
+										? m.access_public_library_hidden()
+										: m.access_public_library_shown({ games: formatGameCount(ownRead.gameCount) })}
+								</p>
+							{/if}
+						</div>
+					</div>
+
+					<div class="flex flex-col gap-3">
+						<h4 id={CREDENTIAL_FORMS.apiKey.headingId} class="text-sm font-semibold">
+							{CREDENTIAL_FORMS.apiKey.heading()}
+						</h4>
+						<p class="text-sm text-muted-foreground">
+							{m.access_apikey_desc_prefix()}
+							<strong class="hl">{m.access_apikey_desc_hl1()}</strong>{m.access_apikey_desc_mid1()}
+							<strong class="hl-caution">{m.access_apikey_desc_hl2()}</strong>{m.access_apikey_desc_mid2()}
+							<strong class="hl-safe">{m.access_apikey_desc_hl3()}</strong>.
+						</p>
+						{#if shown === 'apiKey'}
+							{@render credentialForm('apiKey')}
+						{:else}
+							{@render formToggle('apiKey')}
+						{/if}
+					</div>
+				</section>
+			{/if}
+
+			{#if error}
+				<p role="alert" class="px-1 text-[13px] text-red-300">{error}</p>
 			{/if}
 
 			{#if access}

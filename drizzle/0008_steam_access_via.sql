@@ -1,0 +1,1 @@
+ALTER TABLE `steam_access` ADD `via` text DEFAULT 'session' NOT NULL;

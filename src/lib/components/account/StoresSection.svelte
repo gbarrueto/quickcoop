@@ -1,35 +1,28 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
-	import { Import, KeyRound, List, Plug, RefreshCw, Settings2 } from '@lucide/svelte';
+	import { Import, List, Plug, Plus, RefreshCw, Settings2 } from '@lucide/svelte';
 	import IconButton from '$lib/components/IconButton.svelte';
 	import Switch from '$lib/components/Switch.svelte';
 	import SteamFamilyControl from '$lib/components/family/SteamFamilyControl.svelte';
-	import { formatShortDate } from '$lib/format';
+	import { formatGamesUpdated } from '$lib/format';
 	import { PLANNED_STORES, STORES } from '$lib/platforms';
 	import * as m from '$lib/paraglide/messages.js';
 	import { familyStore } from '$lib/stores/family.svelte';
+	import { libraryStore } from '$lib/stores/library.svelte';
 	import { sessionStore } from '$lib/stores/session.svelte';
-	import { steamAccess } from '$lib/stores/steam-access.svelte';
+	import { steamAccess, steamAccessLevelLabel } from '$lib/stores/steam-access.svelte';
 	import AccountSection from './AccountSection.svelte';
 	import DisconnectControl from './DisconnectControl.svelte';
 	import SecondAccountRows from './SecondAccountRows.svelte';
 
+	let confirmingSteam = $state(false);
 	let confirmingEpic = $state(false);
 
-	let accessReadOn = $derived(
-		steamAccess.access ? formatShortDate(steamAccess.access.syncedAt, false) : null
-	);
+	let steamLevel = $derived(steamAccessLevelLabel(steamAccess.level));
 	let familyNames = $derived(
 		(familyStore.own?.members ?? [])
 			.filter((member) => member.steamId !== sessionStore.steamId)
 			.map((member) => member.name)
-	);
-	let steamSubtitle = $derived(
-		!sessionStore.steamId
-			? m.account_not_connected()
-			: steamAccess.profile
-				? steamAccess.profile.name
-				: m.account_connected()
 	);
 	let importSubtitle = $derived(
 		sessionStore.importedGames.length === 1
@@ -80,24 +73,54 @@
 	</div>
 {/snippet}
 
-{#snippet steamActions()}
-	{#if sessionStore.steamId}
-		<DisconnectControl storeName="Steam" onDisconnect={() => sessionStore.disconnectSteam()} />
+{#snippet steamSub()}
+	{#if !sessionStore.steamId}
+		<span class="text-[13px] text-muted-foreground">{m.account_not_connected()}</span>
 	{:else}
+		{@const own = libraryStore.ownSteamRead}
+		<span class="text-[13px] text-muted-foreground">
+			{steamAccess.profile
+				? m.account_name_level({ name: steamAccess.profile.name, level: steamLevel })
+				: steamLevel}
+		</span>
+		{#if steamAccess.access}
+			<span class="text-[13px] text-muted-foreground">
+				{formatGamesUpdated(steamAccess.access.gameCount, steamAccess.access.syncedAt)}
+			</span>
+		{:else if own?.hidden}
+			<span class="text-[13px] text-amber-200">{m.account_steam_hidden()}</span>
+		{:else if own}
+			<span class="text-[13px] text-muted-foreground">
+				{formatGamesUpdated(own.gameCount, own.readAt)}
+			</span>
+		{/if}
+	{/if}
+{/snippet}
+
+{#snippet steamActions()}
+	{#if !confirmingSteam}
 		<IconButton
-			label={m.account_connect_target({ name: STORES.steam.name })}
-			icon={Plug}
+			label={sessionStore.steamId
+				? m.account_update_target({ name: STORES.steam.name })
+				: m.account_connect_target({ name: STORES.steam.name })}
+			icon={sessionStore.steamId ? RefreshCw : Plug}
 			onclick={() => (sessionStore.activeDialog = 'steam-access')}
+		/>
+	{/if}
+	{#if sessionStore.steamId}
+		<DisconnectControl
+			storeName="Steam"
+			bind:confirming={confirmingSteam}
+			onDisconnect={() => sessionStore.disconnectSteam()}
 		/>
 	{/if}
 {/snippet}
 
-{#snippet steamAccessAction()}
+{#snippet completeAccessAction()}
 	<IconButton
-		label={steamAccess.access ? m.account_steam_access_update() : m.account_steam_access_give()}
-		icon={steamAccess.access ? RefreshCw : KeyRound}
+		label={m.account_complete_access()}
+		icon={Plus}
 		onclick={() => (sessionStore.activeDialog = 'steam-access')}
-		disabled={steamAccess.loading}
 	/>
 {/snippet}
 
@@ -107,16 +130,13 @@
 
 {#snippet steamExtra()}
 	{#if sessionStore.steamId}
-		{@render subRow(
-			m.account_steam_access(),
-			steamAccess.access && accessReadOn
-				? m.account_steam_access_saved({
-						count: steamAccess.access.gameCount,
-						date: accessReadOn
-					})
-				: m.account_not_given(),
-			steamAccessAction
-		)}
+		{#if steamAccess.level === 'public'}
+			{@render subRow(
+				m.account_complete_access(),
+				m.account_complete_access_desc(),
+				completeAccessAction
+			)}
+		{/if}
 		{@render subRow(
 			m.family_title(),
 			familyStore.own
@@ -137,9 +157,9 @@
 		{#if sessionStore.epicDisplayName}
 			<span class="text-[13px] text-muted-foreground">{sessionStore.epicDisplayName}</span>
 		{/if}
-		{#if sessionStore.epicLastSyncedLabel}
+		{#if sessionStore.epicLastSyncedAt !== null && libraryStore.epicGameCount !== null}
 			<span class="text-[13px] text-muted-foreground">
-				{m.account_updated_at({ time: sessionStore.epicLastSyncedLabel })}
+				{formatGamesUpdated(libraryStore.epicGameCount, sessionStore.epicLastSyncedAt)}
 			</span>
 		{/if}
 	{/if}
@@ -191,7 +211,7 @@
 	description={m.account_stores_desc()}
 	bodyClass="flex flex-col gap-7"
 >
-	{@render storeRow(STORES.steam.icon, STORES.steam.name, steamSubtitle, steamActions, steamExtra)}
+	{@render storeRow(STORES.steam.icon, STORES.steam.name, steamSub, steamActions, steamExtra)}
 	{@render storeRow(STORES.epic.icon, STORES.epic.name, epicSub, epicActions, epicExtra)}
 	{@render storeRow(STORES.xbox.icon, STORES.xbox.name, m.account_gamepass_desc(), xboxActions)}
 	{@render storeRow(null, m.source_import(), importSubtitle, importActions)}

@@ -143,7 +143,7 @@ Esquema en [`src/lib/server/db/schema.ts`](../src/lib/server/db/schema.ts).
 | `steam_family_groups`                | Una familia por usuario: `source` (`manual` \| `steam_sync`), `enabled`, nombre de Steam si se leyó de Steam (`steam_family_group_id` ya no se escribe)                                                                                                                               |
 | `steam_family_members`               | SteamID64 de cada miembro                                                                                                                                                                                                                                                             |
 | `steam_family_apps`                  | Biblioteca compartida que Steam informó (solo `steam_sync`): `owner_steam_ids_json`, `shareable`                                                                                                                                                                                      |
-| `steam_access`                       | Última lectura de la cuenta de Steam propia: `steam_id` (cuenta principal al leer), `friends_read_at`, `synced_at`                                                                                                                                                                    |
+| `steam_access`                       | Última lectura de la cuenta de Steam propia: `steam_id` (cuenta principal al leer), `friends_read_at`, `via` (`session` \| `apiKey`), `synced_at`                                                                                                                                     |
 | `steam_access_games`                 | Juegos de esa lectura: `app_id`, `name`, `playtime_minutes`                                                                                                                                                                                                                           |
 | `steam_access_friends`               | SteamID de los amigos de esa lectura                                                                                                                                                                                                                                                  |
 | `hidden_games`                       | Juegos que el usuario ocultó: `match_key` (el nombre normalizado con que el matching junta juegos entre tiendas) y `name`                                                                                                                                                             |
@@ -165,7 +165,7 @@ Garantías del catálogo (`db/catalog.ts`): los juegos base se guardan antes que
 
 - `localStorage` `qcoop:local-state:v2` (`src/lib/domain/local-state.ts`): `steamId`, `epicAccountId`, `hasGamePass`, `importedGames`, `playerSpecs`, `mergedFriendGroups`. Cerrar sesión lo limpia.
 - Caché de TanStack Query, en memoria.
-- IndexedDB `quickcoop`, almacén `steamReads` (`src/lib/steam-read-cache.ts`), versión 2: un registro por lector, `user:<id>` con cuenta o `steam:<SteamID>` sin cuenta, con la hora de la lectura, los juegos de cada amigo por SteamID (`appId`, nombre, horas jugadas) y, solo sin cuenta, los juegos propios (tarjetas completas) y la lista de amigos. Cada lectura con acceso a Steam reemplaza el registro de su lector; con cuenta solo si trae la lista de amigos. "Forget saved games and friends" y desconectar Steam borran el del lector, y cerrar sesión borra todos. Al abrir la versión 2 se borra el almacén `steamFriendGames` de la versión 1.
+- IndexedDB `quickcoop`, almacén `steamReads` (`src/lib/steam-read-cache.ts`), versión 2: un registro por lector, `user:<id>` con cuenta o `steam:<SteamID>` sin cuenta, con la hora de la lectura, con qué se leyó (`via`; falta en registros anteriores y cuenta como sesión), los juegos de cada amigo por SteamID (`appId`, nombre, horas jugadas) y, solo sin cuenta, los juegos propios (tarjetas completas) y la lista de amigos. Cada lectura con acceso a Steam reemplaza el registro de su lector; con cuenta solo si trae la lista de amigos. "Forget saved games and friends" y desconectar Steam borran el del lector, y cerrar sesión borra todos. Al abrir la versión 2 se borra el almacén `steamFriendGames` de la versión 1.
 
 ---
 
@@ -263,7 +263,17 @@ Reglas de matching (`src/lib/domain/steam-family.ts`): un juego de la familia cu
 
 ### 6.6 Acceso a Steam
 
-Un usuario con cuenta puede dar a QuickCoop acceso a su propia cuenta de Steam desde `/account` ("Steam access", o "Connect" si aún no vinculó Steam) o desde el diálogo de la familia ("Import from Steam", que abre el mismo diálogo de acceso: la familia no tiene una lectura propia). Una sola lectura (`POST /api/steam/access`) trae sus juegos con horas jugadas, su lista de amigos y, con una sesión, su familia. Steam responde a esa credencial como a su dueño, así que entrega la biblioteca y la lista aunque sean privadas. Vías, de más a menos recomendada:
+Conectar Steam y dar acceso son lo mismo: niveles de acceso a la cuenta propia. `steamAccess.level` (`src/lib/stores/steam-access.svelte.ts`) los deriva de la cuenta vinculada y de `via` en la última lectura:
+
+| Nivel                | Cómo se obtiene                                                         | Qué lee QuickCoop                                                                                         |
+| -------------------- | ----------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| Público              | Inicio de sesión con Steam (6.2), sin lectura guardada                  | Lo que el perfil muestra en público, con la clave del servidor                                            |
+| Con clave de Web API | Público más la clave propia del usuario (`via = apiKey`)                | Biblioteca y lista de amigos aunque sean privadas, y los juegos de amigos en "solo amigos". No la familia |
+| Completo             | Sesión de Steam: QCoop Connector o `steamLoginSecure` (`via = session`) | Lo anterior y la familia de Steam                                                                         |
+
+El acceso público se completa poniendo la biblioteca en público en Steam (no se pega nada) o con la clave de Web API. En `/account` la fila de Steam muestra el nivel y, como Epic, "<n> juegos · actualizado el <fecha y hora>": de la lectura guardada, o con acceso público de la última carga de `GET /api/steam/library` ("Steam oculta tu biblioteca" si Steam la oculta). Actualizar abre el diálogo de acceso en el nivel actual; con acceso público aparece además "Completar acceso". Las cuentas adicionales usan el mismo formato de juegos y fecha.
+
+Un usuario con cuenta puede dar a QuickCoop acceso a su propia cuenta de Steam desde `/account` (Conectar o Actualizar en la fila de Steam, o "Completar acceso") o desde el diálogo de la familia ("Import from Steam", que abre el mismo diálogo de acceso: la familia no tiene una lectura propia). Una sola lectura (`POST /api/steam/access`) trae sus juegos con horas jugadas, su lista de amigos y, con una sesión, su familia. Steam responde a esa credencial como a su dueño, así que entrega la biblioteca y la lista aunque sean privadas. Vías, de más a menos recomendada:
 
 1. **QCoop Connector:** entrega el valor de la cookie `steamLoginSecure` de `store.steampowered.com`, solo si es de la cuenta vinculada (o de la que tenga sesión, si no hay ninguna vinculada).
 2. **`steamLoginSecure` pegado (avanzado).**
@@ -358,6 +368,7 @@ Vincular una cuenta de Epic que ya es de otro usuario responde 409 (`account_dup
 | `0005_steam_access`        | Lectura con acceso a Steam: `steam_access`, sus juegos y sus amigos                            |
 | `0006_game_visibility`     | `hidden_games` y `user.show_adult_games`                                                       |
 | `0007_preferred_currency`  | `user.preferred_currency`                                                                      |
+| `0008_steam_access_via`    | `steam_access.via`; las lecturas anteriores quedan como `session`                              |
 
 ---
 
@@ -469,6 +480,7 @@ Extensión MV3 publicada en Chrome Web Store (mismo id que la antigua extensión
 | 2026-12-19 | La publicación en Chrome Web Store se autentica con una cuenta de servicio por Workload Identity Federation y no con un refresh token de OAuth: no hay secretos guardados en GitHub ni tokens que venzan | `refactor/compact` |
 | 2026-12-20 | Eliminación de cuenta habilitada con Better Auth (`user.deleteUser.enabled`) y confirmación con contraseña en `/account`; se verificó `PRAGMA foreign_keys = 1` y `ON DELETE CASCADE` en `quickcoop` y `quickcoop-dev` (sin migración necesaria) | `delete_account_feature` |
 | 2026-12-20 | `/privacy` reescrita por opción (qué se lee, qué se guarda, quién lo ve, cómo quitarlo), con los permisos de QCoop Connector, las cookies y los servicios externos; incluye cómo eliminar la cuenta | `refactor/text-changes` |
+| 2026-12-21 | Steam en `/account` como niveles de acceso (público, con clave de Web API, completo) en un solo diálogo; `steam_access.via` guarda con qué se hizo la última lectura; la fila de Steam sigue el formato de Epic (Actualizar junto a Desconectar, juegos y fecha con hora) | `feat/steam-access-levels` |
 
 ### Pendiente conocido
 

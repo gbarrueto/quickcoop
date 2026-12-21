@@ -4,7 +4,8 @@ import {
 	unwrap,
 	type SteamAccessCredential,
 	type SteamAccessReadResponse,
-	type SteamAccessSummary
+	type SteamAccessSummary,
+	type SteamAccessVia
 } from '$lib/api-client';
 import { errorMessage } from '$lib/api-errors';
 import {
@@ -25,6 +26,19 @@ const CONNECTOR_FAILURES: Record<ConnectorSessionFailure, () => string> = {
 	'other-account': m.store_connector_other_account,
 	failed: m.store_connector_failed
 };
+
+/**
+ * How much of the player's Steam account QuickCoop can read: nothing linked, only what Steam shows
+ * in public, or what their own session or Web API key showed at the last read.
+ */
+export type SteamAccessLevel = 'none' | 'public' | SteamAccessVia;
+
+/** The name of a level of a linked Steam account; 'none' has no name and reads as public. */
+export function steamAccessLevelLabel(level: SteamAccessLevel): string {
+	if (level === 'session') return m.account_level_session();
+	if (level === 'apiKey') return m.account_level_apikey();
+	return m.account_level_public();
+}
 
 type AccessData = {
 	access: SteamAccessSummary | null;
@@ -71,6 +85,10 @@ export const steamAccess = {
 			? (accessQuery.current.data?.profile ?? null)
 			: null;
 	},
+	get level(): SteamAccessLevel {
+		if (!sessionStore.steamId) return 'none';
+		return this.access?.via ?? 'public';
+	},
 	get loading(): boolean {
 		return Boolean(sessionStore.steamId && accessQuery.current.isLoading);
 	},
@@ -96,6 +114,7 @@ export async function readSteamAccess(
 	} else {
 		credential = input;
 	}
+	const via: SteamAccessVia = 'apiKey' in credential ? 'apiKey' : 'session';
 
 	const userId = sessionStore.user?.id ?? null;
 	try {
@@ -103,6 +122,7 @@ export async function readSteamAccess(
 			const res = await unwrap(api.steam.access.browser.$post({ json: credential }));
 			const readAt = Date.now();
 			const read = {
+				via,
 				games: res.games,
 				friends: res.friends,
 				friendLibraries: res.friendLibraries ?? []
@@ -116,6 +136,7 @@ export async function readSteamAccess(
 			queryClient.setQueryData<AccessData>(steamAccessKey(null, res.steamId), {
 				access: browserSummary(res.steamId, {
 					readAt,
+					via,
 					games: read.games,
 					friends: read.friends
 				}),
@@ -146,6 +167,7 @@ export async function readSteamAccess(
 		if (reader && res.friendLibraries !== null) {
 			try {
 				await saveSteamRead(reader, {
+					via,
 					games: null,
 					friends: null,
 					friendLibraries: res.friendLibraries
@@ -185,10 +207,11 @@ export async function removeSteamAccess(): Promise<{ ok: true } | { ok: false; e
 
 function browserSummary(
 	steamId: string,
-	saved: Pick<SavedSteamRead, 'readAt' | 'games' | 'friends'>
-): SteamAccessSummary {
+	saved: Pick<SavedSteamRead, 'readAt' | 'via' | 'games' | 'friends'>
+): NonNullable<SteamAccessSummary> {
 	return {
 		steamId,
+		via: saved.via ?? 'session',
 		gameCount: saved.games?.length ?? 0,
 		friendCount: saved.friends ? saved.friends.length : null,
 		syncedAt: saved.readAt

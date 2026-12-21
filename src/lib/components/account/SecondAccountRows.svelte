@@ -4,7 +4,7 @@
 	import HelpLink from '$lib/components/help/HelpLink.svelte';
 	import TimedNotice from '$lib/components/TimedNotice.svelte';
 	import type { SecondAccount } from '$lib/api-client';
-	import { formatShortDate } from '$lib/format';
+	import { formatGamesUpdated } from '$lib/format';
 	import { MAX_SECONDARY_ACCOUNTS, STORES, type AccountStore } from '$lib/platforms';
 	import * as m from '$lib/paraglide/messages.js';
 	import { secondAccountsStore } from '$lib/stores/second-accounts.svelte';
@@ -57,10 +57,7 @@
 				<span class="text-[13px] text-amber-200">{m.lobby_private_library_one()}</span>
 			{:else if account.gamesCount !== null}
 				<span class="text-[13px] text-muted-foreground">
-					{m.second_games_updated({
-						count: account.gamesCount,
-						date: formatShortDate(account.lastSyncedAt)
-					})}
+					{formatGamesUpdated(account.gamesCount, account.lastSyncedAt)}
 				</span>
 			{:else}
 				<span class="text-[13px] text-muted-foreground">{m.second_label()}</span>

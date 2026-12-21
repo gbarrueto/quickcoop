@@ -53,7 +53,9 @@ class LibraryStore {
 					if (!res.isPrivate) return res;
 					// Steam hides these games from QuickCoop but showed them to the player's own access.
 					const saved = await browserSteamRead(id);
-					return saved?.games ? { ...res, isPrivate: false, games: saved.games } : res;
+					return saved?.games
+						? { ...res, isPrivate: false, savedAt: saved.readAt, games: saved.games }
+						: res;
 				} finally {
 					if (this.steamId === id) this.progress.steam = null;
 				}
@@ -128,6 +130,21 @@ class LibraryStore {
 
 	ownSteamPrivate = $derived(
 		Boolean(this.steamId && this.#steamLibraryQuery.current.data?.isPrivate)
+	);
+	/** The player's own Steam library from its last load, or null before it loaded. */
+	ownSteamRead = $derived.by(() => {
+		const query = this.#steamLibraryQuery.current;
+		if (!this.steamId || !query.data) return null;
+		return {
+			/** Steam hides the library from QuickCoop's own reads. */
+			hidden: query.data.isPrivate || query.data.savedAt !== null,
+			gameCount: query.data.games.length,
+			readAt: query.dataUpdatedAt
+		};
+	});
+	/** How many games the last Epic sync saved, or null before the library loaded. */
+	epicGameCount = $derived(
+		this.epicAccountId ? (this.#epicLibraryQuery.current.data?.gamesCount ?? null) : null
 	);
 	ownSteamFriendsPrivate = $derived(
 		Boolean(this.steamId && this.#steamFriendsQuery.current.data?.isPrivate)

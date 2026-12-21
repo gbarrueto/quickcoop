@@ -232,6 +232,10 @@ export const steamAccess = sqliteTable('steam_access', {
 	steamId: text('steam_id').notNull().unique(),
 	/** When the friend list was read; null when that read did not include it. */
 	friendsReadAt: integer('friends_read_at'),
+	/** What the user gave to read their account: their session or their Web API key. */
+	via: text('via', { enum: ['session', 'apiKey'] })
+		.notNull()
+		.default('session'),
 	syncedAt: integer('synced_at').notNull()
 });
 

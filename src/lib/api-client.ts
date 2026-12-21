@@ -38,6 +38,7 @@ export type SteamAccessCredential = InferRequestType<typeof rpc.api.steam.access
 export type SteamAccessReadResponse = InferResponseType<typeof rpc.api.steam.access.$post, 200>;
 
 export type SteamAccessSummary = SteamAccessReadResponse['access'];
+export type SteamAccessVia = NonNullable<SteamAccessSummary>['via'];
 
 export type FriendLibraryRead = NonNullable<SteamAccessReadResponse['friendLibraries']>[number];
 
@@ -159,10 +160,13 @@ export function steamLibrary(
 	const params = new URLSearchParams({ steamId });
 	if (opts?.enrich === false) params.set('enrich', 'false');
 	if (opts?.onProgress && opts.enrich !== false) params.set('stream', '1');
-	return fetchJsonOrNdjson<{ steamId: string; isPrivate: boolean; games: GameCard[] }>(
-		`/api/steam/library?${params}`,
-		opts?.onProgress
-	);
+	return fetchJsonOrNdjson<{
+		steamId: string;
+		isPrivate: boolean;
+		/** When the games come from a read saved with the owner's own access, because Steam hides them. */
+		savedAt: number | null;
+		games: GameCard[];
+	}>(`/api/steam/library?${params}`, opts?.onProgress);
 }
 
 export function epicLibrary(opts?: { onProgress?: (progress: LibraryLoadProgress) => void }) {

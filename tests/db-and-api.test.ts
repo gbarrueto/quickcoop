@@ -1042,7 +1042,7 @@ describe('Turso/libSQL persistence & Hono API', () => {
 		const res = await read({ sessionKey: `${OWNER}%7C%7C${token}` });
 		expect(res.status).toBe(200);
 		const body = await res.json();
-		expect(body.access).toMatchObject({ gameCount: 2, friendCount: 1 });
+		expect(body.access).toMatchObject({ gameCount: 2, friendCount: 1, via: 'session' });
 		expect(body.familyRead).toBe('found');
 		expect(body.family.source).toBe('steam_sync');
 		expect(body.family.members.map((m: { steamId: string }) => m.steamId)).toEqual([OWNER, SISTER]);
@@ -1385,7 +1385,11 @@ describe('Turso/libSQL persistence & Hono API', () => {
 
 		const saved = await readWithKey();
 		expect(saved.status).toBe(200);
-		expect((await saved.json()).access).toMatchObject({ gameCount: 1, friendCount: 1 });
+		expect((await saved.json()).access).toMatchObject({
+			gameCount: 1,
+			friendCount: 1,
+			via: 'apiKey'
+		});
 
 		const { res, body: library } = await reqJson(
 			`/api/steam/library?steamId=${OWNER}&enrich=false`,

@@ -150,7 +150,13 @@ export const steamSync = new Hono<ApiEnv>()
 			}
 			await saveExternalAccount(deps, userId, 'steam', steamId);
 		}
-		await saveSteamAccess(deps, userId, steamId, read);
+		await saveSteamAccess(
+			deps,
+			userId,
+			steamId,
+			read,
+			credential.kind === 'token' ? 'session' : 'apiKey'
+		);
 		forgetSteamFriendIds(deps, steamId);
 		const friendLibraries = read.friendSteamIds
 			? await visibleFriendLibraries(deps, credential, read.friendSteamIds)
