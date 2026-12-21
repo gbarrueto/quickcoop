@@ -1,6 +1,6 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
-	import { Import, List, Plug, Plus, RefreshCw, Settings2 } from '@lucide/svelte';
+	import { Import, List, Plug, RefreshCw, Settings2 } from '@lucide/svelte';
 	import IconButton from '$lib/components/IconButton.svelte';
 	import Switch from '$lib/components/Switch.svelte';
 	import SteamFamilyControl from '$lib/components/family/SteamFamilyControl.svelte';
@@ -104,6 +104,7 @@
 				? m.account_update_target({ name: STORES.steam.name })
 				: m.account_connect_target({ name: STORES.steam.name })}
 			icon={sessionStore.steamId ? RefreshCw : Plug}
+			attention={steamAccess.level === 'public' ? m.account_access_incomplete() : undefined}
 			onclick={() => (sessionStore.activeDialog = 'steam-access')}
 		/>
 	{/if}
@@ -116,27 +117,12 @@
 	{/if}
 {/snippet}
 
-{#snippet completeAccessAction()}
-	<IconButton
-		label={m.account_complete_access()}
-		icon={Plus}
-		onclick={() => (sessionStore.activeDialog = 'steam-access')}
-	/>
-{/snippet}
-
 {#snippet familyAction()}
 	<SteamFamilyControl />
 {/snippet}
 
 {#snippet steamExtra()}
 	{#if sessionStore.steamId}
-		{#if steamAccess.level === 'public'}
-			{@render subRow(
-				m.account_complete_access(),
-				m.account_complete_access_desc(),
-				completeAccessAction
-			)}
-		{/if}
 		{@render subRow(
 			m.family_title(),
 			familyStore.own
