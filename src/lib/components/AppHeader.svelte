@@ -2,6 +2,7 @@
 	import type { Snippet } from 'svelte';
 	import { ChevronDown, Gamepad2, Globe } from '@lucide/svelte';
 	import { page } from '$app/state';
+	import Select from '$lib/components/Select.svelte';
 	import { getInitials } from '$lib/domain/friends';
 	import * as m from '$lib/paraglide/messages.js';
 	import { getLocale, isLocale, locales, setLocale, type Locale } from '$lib/paraglide/runtime.js';
@@ -19,8 +20,9 @@
 
 	const currentLocale = getLocale();
 
-	function handleLocaleChange(event: Event) {
-		const next = (event.currentTarget as HTMLSelectElement).value;
+	const localeOptions = locales.map((locale) => ({ value: locale, label: LOCALE_LABELS[locale] }));
+
+	function handleLocaleChange(next: string) {
 		if (isLocale(next) && next !== currentLocale) {
 			void setLocale(next);
 		}
@@ -47,24 +49,25 @@
 
 		<nav aria-label={m.nav_primary()} class="flex items-center gap-1 sm:gap-2">
 			{@render actions?.()}
-			<label class="nav-link relative gap-1.5">
-				<Globe class="h-4 w-4 shrink-0 opacity-75" aria-hidden="true" />
-				<span class="text-sm uppercase sm:hidden" aria-hidden="true">{currentLocale}</span>
-				<span class="hidden text-sm sm:inline" aria-hidden="true">{LOCALE_LABELS[currentLocale]}</span>
-				<ChevronDown class="h-3.5 w-3.5 shrink-0 opacity-65" aria-hidden="true" />
-				<select
-					aria-label={m.lang_select_label()}
-					value={currentLocale}
-					onchange={handleLocaleChange}
-					class="absolute inset-0 h-full w-full cursor-pointer opacity-0"
-				>
-					{#each locales as locale (locale)}
-						<option value={locale} class="bg-popover text-popover-foreground">
-							{LOCALE_LABELS[locale]}
-						</option>
-					{/each}
-				</select>
-			</label>
+			<Select
+				label={m.lang_select_label()}
+				value={currentLocale}
+				options={localeOptions}
+				onchange={handleLocaleChange}
+				triggerClass="nav-link gap-1.5"
+			>
+				{#snippet trigger({ open })}
+					<Globe class="h-4 w-4 shrink-0 opacity-75" aria-hidden="true" />
+					<span class="text-sm uppercase sm:hidden">{currentLocale}</span>
+					<span class="hidden text-sm sm:inline">{LOCALE_LABELS[currentLocale]}</span>
+					<ChevronDown
+						class="h-3.5 w-3.5 shrink-0 opacity-65 transition-transform motion-reduce:transition-none {open
+							? 'rotate-180'
+							: ''}"
+						aria-hidden="true"
+					/>
+				{/snippet}
+			</Select>
 			{#if !sessionStore.hydrated}
 				<!-- Until the session answers, show neither state: no "Sign in" flash for signed-in users. -->
 				<span class="ml-2 h-9 w-9" aria-hidden="true"></span>
