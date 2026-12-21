@@ -1,5 +1,6 @@
 import { clearSteamReads, steamReader } from '$lib/steam-read-cache';
 import { goto } from '$app/navigation';
+import { tick } from 'svelte';
 import { DEFAULT_PLAYER_SPECS, sanitizePlayerSpecs } from '$lib/domain/specs';
 import type { SteamCurrency } from '$lib/domain/currency';
 import { browser } from '$app/environment';
@@ -123,7 +124,8 @@ class SessionStore {
 	setSteamId(id: string | null): void {
 		this.steamId = id;
 		saveLocalState({ steamId: id });
-		void queryClient.invalidateQueries({ queryKey: ['steam'] });
+		// After the flush, queries keyed by the old account are disabled and are not fetched again.
+		void tick().then(() => queryClient.invalidateQueries({ queryKey: ['steam'] }));
 	}
 
 	private clearEpicState(): void {
