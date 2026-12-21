@@ -50,6 +50,8 @@ const STATIC_ERROR_MESSAGES: Record<string, () => string> = {
 	access_invalid_apikey: m.api_err_access_invalid_apikey,
 	access_unconfirmed: m.api_err_access_unconfirmed,
 	steam_token_rejected: m.api_err_token_rejected,
+	steam_session_rejected: m.api_err_session_rejected,
+	access_session_expired: m.api_err_session_expired,
 	steam_token_wrong_apikey: m.api_err_token_wrong_apikey,
 	steam_token_no_games: m.api_err_token_no_games,
 	access_read_failed: m.api_err_access_read_failed,

@@ -1085,6 +1085,11 @@ describe('Turso/libSQL persistence & Hono API', () => {
 		expect((await read({ sessionKey: forged })).status).toBe(400);
 		expect(await linkedSteamId()).toBeNull();
 
+		// An expired session is named as expired, without asking Steam.
+		const expired = await read({ sessionKey: webToken(NEWCOMER, 1_000_000_000) });
+		expect(await expired.json()).toMatchObject({ code: 'access_session_expired' });
+		expect(await linkedSteamId()).toBeNull();
+
 		expect((await read({ sessionKey: webToken(TAKEN) })).status).toBe(409);
 		expect(await linkedSteamId()).toBeNull();
 

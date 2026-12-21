@@ -16,7 +16,7 @@ import {
 	fetchSteamFamilyWithToken,
 	readFriendLibraries,
 	readOwnSteamAccount,
-	steamIdFromWebToken,
+	webTokenClaims,
 	webTokenFromPaste,
 	type SteamCredential
 } from '../providers/steam-access';
@@ -49,12 +49,20 @@ function resolveCredential(
 ): { credential: SteamCredential; steamId: string } {
 	if ('sessionKey' in body) {
 		const token = webTokenFromPaste(body.sessionKey);
-		const tokenSteamId = token ? steamIdFromWebToken(token) : null;
-		if (!token || !tokenSteamId) {
+		const claims = token ? webTokenClaims(token) : null;
+		if (!token || !claims) {
 			throw new DomainError(
 				400,
 				'access_invalid_session',
 				'That is not the steamLoginSecure value. Copy it again.'
+			);
+		}
+		const tokenSteamId = claims.steamId;
+		if (claims.expiresAt !== null && claims.expiresAt <= Date.now()) {
+			throw new DomainError(
+				400,
+				'access_session_expired',
+				'That Steam session has expired. Sign in to Steam, copy steamLoginSecure again and retry.'
 			);
 		}
 		if (knownSteamId && tokenSteamId !== knownSteamId) {

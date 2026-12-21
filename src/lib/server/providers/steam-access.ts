@@ -30,18 +30,36 @@ export function webTokenFromPaste(value: string): string | null {
 }
 
 /**
- * The SteamID64 a Steam web token was issued to, read from its payload without verifying its signature.
+ * The SteamID64 a Steam web token was issued to and when it expires (ms, null when it does not say),
+ * read from its payload without verifying its signature. Null when the payload names no account.
  */
-export function steamIdFromWebToken(token: string): string | null {
+export function webTokenClaims(
+	token: string
+): { steamId: string; expiresAt: number | null } | null {
 	const parts = token.split('.');
 	if (parts.length !== 3) return null;
 	try {
 		const payload: unknown = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8'));
-		const sub = (payload as { sub?: unknown }).sub;
-		return typeof sub === 'string' && isSteamId64(sub) ? sub : null;
+		const { sub, exp } = payload as { sub?: unknown; exp?: unknown };
+		if (typeof sub !== 'string' || !isSteamId64(sub)) return null;
+		return { steamId: sub, expiresAt: typeof exp === 'number' ? exp * 1000 : null };
 	} catch {
 		return null;
 	}
+}
+
+function credentialRejected(credential: SteamCredential): DomainError {
+	return credential.kind === 'token'
+		? new DomainError(
+				400,
+				'steam_session_rejected',
+				'Steam did not accept that session. It may be signed out. Sign in to Steam, copy steamLoginSecure again and retry.'
+			)
+		: new DomainError(
+				400,
+				'steam_token_rejected',
+				'Steam did not accept that key. Copy it again and retry.'
+			);
 }
 
 /** A Steam Web API key as pasted, or null when it is not one. */
@@ -101,13 +119,7 @@ export async function readOwnSteamAccount(
 		}),
 		readFriendIds(deps, credential, steamId).catch(() => null)
 	]);
-	if (!owned) {
-		throw new DomainError(
-			400,
-			'steam_token_rejected',
-			'Steam did not accept that key. Copy it again and retry.'
-		);
-	}
+	if (!owned) throw credentialRejected(credential);
 	const list = owned.games;
 	if (!list && owned.game_count === undefined) {
 		// A key of another account sees this library only when it is public.
@@ -197,18 +209,13 @@ async function callFamilyApi<T>(
 	token: string,
 	params: Record<string, string>
 ): Promise<T> {
+	const auth = { kind: 'token', token } as const;
 	const data = await callSteamApi<T>(deps, `IFamilyGroupsService/${method}/v1`, params, {
-		auth: { kind: 'token', token },
+		auth,
 		onUnauthorized: 'null',
 		timeoutMs: FETCH_TIMEOUT_MS
 	});
-	if (!data) {
-		throw new DomainError(
-			400,
-			'steam_token_rejected',
-			'Steam did not accept that key. Copy it again and retry.'
-		);
-	}
+	if (!data) throw credentialRejected(auth);
 	return data;
 }
 

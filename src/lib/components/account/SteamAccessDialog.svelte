@@ -21,7 +21,7 @@
 
 	let { open = $bindable(false) }: { open: boolean } = $props();
 
-	const STEAM_SIGN_OUT_URL = 'https://store.steampowered.com/logout/';
+	const STEAM_STORE_URL = 'https://store.steampowered.com/';
 
 	type CredentialKind = 'session' | 'apiKey';
 	const CREDENTIAL_FORMS: Record<
@@ -304,7 +304,7 @@
 					{reading ? m.access_reading_steam() : m.access_confirm_yes()}
 				</button>
 				<a
-					href={STEAM_SIGN_OUT_URL}
+					href={STEAM_STORE_URL}
 					target="_blank"
 					rel="noopener noreferrer"
 					onclick={useOtherAccount}

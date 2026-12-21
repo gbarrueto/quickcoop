@@ -1,5 +1,6 @@
 import { browser } from '$app/environment';
 import {
+	ApiError,
 	api,
 	unwrap,
 	type SteamAccessCredential,
@@ -25,6 +26,14 @@ const CONNECTOR_FAILURES: Record<ConnectorSessionFailure, () => string> = {
 	'signed-out': m.store_connector_signed_out,
 	'other-account': m.store_connector_other_account,
 	failed: m.store_connector_failed
+};
+
+/** Messages for read errors about the Steam session QCoop Connector found, by API error code. */
+const CONNECTOR_READ_ERRORS: Record<string, () => string> = {
+	steam_session_rejected: m.store_connector_session_rejected,
+	access_session_expired: m.store_connector_session_expired,
+	steam_token_no_games: m.store_connector_no_games,
+	access_unconfirmed: m.store_connector_unconfirmed
 };
 
 /**
@@ -198,7 +207,11 @@ export async function readSteamAccess(
 		void queryClient.invalidateQueries({ queryKey: ['steam'] });
 		return { ok: true, familyRead: res.familyRead, friendsRead };
 	} catch (err: unknown) {
-		return { ok: false, error: errorMessage(err, m.store_err_access_read()) };
+		const connectorError =
+			input === 'connector' && err instanceof ApiError && err.code
+				? CONNECTOR_READ_ERRORS[err.code]
+				: undefined;
+		return { ok: false, error: connectorError?.() ?? errorMessage(err, m.store_err_access_read()) };
 	}
 }
 
