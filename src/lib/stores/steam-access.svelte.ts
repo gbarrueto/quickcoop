@@ -51,7 +51,16 @@ export type SteamAccessReadResult =
 			familyRead: SteamAccessReadResponse['familyRead'] | null;
 			friendsRead: number | null;
 	  }
-	| { ok: false; error: string };
+	| { ok: false; error: string }
+	| { ok: false; confirm: SteamAccountToConfirm };
+
+/** The Steam account a session would link, shown to the player before it is linked. */
+export type SteamAccountToConfirm = {
+	steamId: string;
+	name: string;
+	avatar: string | null;
+	credential: { sessionKey: string };
+};
 
 const steamAccessKey = (userId: string | null, steamId: string) =>
 	['me', 'steam-access', userId ?? 'guest', steamId] as const;
@@ -102,9 +111,13 @@ export const steamAccess = {
 	}
 };
 
-/** Reads the own games, friends and, with a session key or connector, the Steam family. */
+/**
+ * Reads the own games, friends and, with a session key or connector, the Steam family. When the
+ * read would link a Steam account and `confirmed` is false, returns that account instead.
+ */
 export async function readSteamAccess(
-	input: SteamAccessCredential | 'connector'
+	input: SteamAccessCredential | 'connector',
+	confirmed = false
 ): Promise<SteamAccessReadResult> {
 	let credential: SteamAccessCredential;
 	if (input === 'connector') {
@@ -148,6 +161,11 @@ export async function readSteamAccess(
 				familyRead: null,
 				friendsRead: res.friendLibraries ? res.friendLibraries.length : null
 			};
+		}
+
+		if (!confirmed && !sessionStore.steamId && 'sessionKey' in credential) {
+			const account = await unwrap(api.steam.access.account.$post({ json: credential }));
+			return { ok: false, confirm: { ...account, credential } };
 		}
 
 		const res = await unwrap(api.steam.access.$post({ json: credential }));

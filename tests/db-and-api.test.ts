@@ -1088,6 +1088,19 @@ describe('Turso/libSQL persistence & Hono API', () => {
 		expect((await read({ sessionKey: webToken(TAKEN) })).status).toBe(409);
 		expect(await linkedSteamId()).toBeNull();
 
+		// The account to confirm: shown, not linked; one held by another user is refused up front.
+		const preview = (sessionKey: string) =>
+			req('/api/steam/access/account', {
+				method: 'POST',
+				cookie: newcomer.cookie,
+				body: { sessionKey }
+			});
+		expect((await preview(webToken(TAKEN))).status).toBe(409);
+		const shown = await preview(webToken(NEWCOMER));
+		expect(shown.status).toBe(200);
+		expect(await shown.json()).toMatchObject({ steamId: NEWCOMER });
+		expect(await linkedSteamId()).toBeNull();
+
 		const res = await read({ sessionKey: webToken(NEWCOMER) });
 		expect(res.status).toBe(200);
 		expect(await res.json()).toMatchObject({

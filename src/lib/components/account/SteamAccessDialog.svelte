@@ -1,6 +1,8 @@
 <script lang="ts">
 	import { ChevronDown, CircleCheckBig } from '@lucide/svelte';
+	import Avatar from '$lib/components/Avatar.svelte';
 	import HelpLink from '$lib/components/help/HelpLink.svelte';
+	import { getInitials } from '$lib/domain/friends';
 	import Modal from '$lib/components/Modal.svelte';
 	import { formatDateTime, formatGameCount } from '$lib/format';
 	import * as m from '$lib/paraglide/messages.js';
@@ -13,10 +15,13 @@
 		removeSteamAccess,
 		steamAccess,
 		steamAccessLevelLabel,
-		type SteamAccessReadResult
+		type SteamAccessReadResult,
+		type SteamAccountToConfirm
 	} from '$lib/stores/steam-access.svelte';
 
 	let { open = $bindable(false) }: { open: boolean } = $props();
+
+	const STEAM_SIGN_OUT_URL = 'https://store.steampowered.com/logout/';
 
 	type CredentialKind = 'session' | 'apiKey';
 	const CREDENTIAL_FORMS: Record<
@@ -56,11 +61,15 @@
 	let connectorReads = $derived(Boolean(connector?.features.includes('steam-access')));
 	let shown = $state<'none' | 'session' | 'apiKey'>('none');
 	let credential = $state('');
+	let toConfirm = $state<SteamAccountToConfirm | null>(null);
+	let switchingAccount = $state(false);
 
 	$effect(() => {
 		if (!open) return;
 		linkedBefore = sessionStore.steamId !== null;
 		done = false;
+		toConfirm = null;
+		switchingAccount = false;
 		shown = 'none';
 		credential = '';
 		actionError = null;
@@ -114,18 +123,31 @@
 		credential = '';
 	}
 
-	async function runRead(input: Parameters<typeof readSteamAccess>[0]) {
+	async function runRead(input: Parameters<typeof readSteamAccess>[0], confirmed = false) {
 		reading = true;
 		actionError = null;
+		switchingAccount = false;
 		dismissedLoadErrorAt = steamAccess.loadError?.updatedAt ?? 0;
-		const res = await readSteamAccess(input);
+		const res = await readSteamAccess(input, confirmed);
 		reading = false;
 		if (!res.ok) {
-			actionError = res.error;
+			if ('confirm' in res) toConfirm = res.confirm;
+			else actionError = res.error;
 			return;
 		}
+		toConfirm = null;
 		lastRead = res;
 		done = true;
+	}
+
+	async function confirmAccount() {
+		if (toConfirm) await runRead(toConfirm.credential, true);
+	}
+
+	function useOtherAccount() {
+		toConfirm = null;
+		actionError = null;
+		switchingAccount = true;
 	}
 
 	async function readWithConnector() {
@@ -256,7 +278,43 @@
 {/snippet}
 
 <Modal bind:open maxWidthClass="max-w-md">
-	{#if done && access}
+	{#if toConfirm}
+		<div class="flex flex-col items-center gap-5 p-6 text-center sm:p-8">
+			<h2 class="pr-6 text-lg font-semibold">{m.access_confirm_title()}</h2>
+			<div class="flex flex-col items-center gap-3">
+				<Avatar
+					seed={toConfirm.steamId}
+					initials={getInitials(toConfirm.name)}
+					url={toConfirm.avatar}
+					class="h-20 w-20 text-2xl"
+				/>
+				<p class="text-base font-semibold">{toConfirm.name}</p>
+				<p class="text-sm text-muted-foreground">{m.access_confirm_desc()}</p>
+			</div>
+			{#if error}
+				<p role="alert" class="text-[13px] text-red-300">{error}</p>
+			{/if}
+			<div class="flex flex-col items-center gap-2">
+				<button
+					type="button"
+					onclick={() => void confirmAccount()}
+					disabled={reading}
+					class="pill-btn is-accent"
+				>
+					{reading ? m.access_reading_steam() : m.access_confirm_yes()}
+				</button>
+				<a
+					href={STEAM_SIGN_OUT_URL}
+					target="_blank"
+					rel="noopener noreferrer"
+					onclick={useOtherAccount}
+					class="pill-btn is-ghost"
+				>
+					{m.access_confirm_other()}
+				</a>
+			</div>
+		</div>
+	{:else if done && access}
 		<div role="status" class="flex flex-col items-center gap-4 p-6 text-center sm:p-8">
 			<CircleCheckBig class="h-10 w-10 text-primary" />
 			<div class="flex flex-col gap-2">
@@ -443,6 +501,8 @@
 
 			{#if error}
 				<p role="alert" class="px-1 text-[13px] text-red-300">{error}</p>
+			{:else if switchingAccount}
+				<p role="status" class="px-1 text-sm text-muted-foreground">{m.access_confirm_switch_hint()}</p>
 			{/if}
 
 			{#if access}

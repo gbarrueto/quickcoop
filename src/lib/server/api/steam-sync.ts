@@ -1,6 +1,10 @@
 import { Hono } from 'hono';
 import { z } from 'zod';
-import { getLinkedAccountId, saveExternalAccount } from '../db/accounts';
+import {
+	assertExternalAccountAvailable,
+	getLinkedAccountId,
+	saveExternalAccount
+} from '../db/accounts';
 import { applyVisibilityBySteamAccount, getSteamAccountVisibility } from '../db/game-visibility';
 import { deleteSteamAccess, getSteamAccessSummary, saveSteamAccess } from '../db/steam-access';
 import { deleteSteamFamily, getSteamFamily, writeSteamFamily } from '../db/steam-family';
@@ -36,10 +40,8 @@ const requireAccessSteam = requireLinkedSteam(
 	'access_connect_steam'
 );
 
-const readSchema = z.union([
-	z.object({ sessionKey: z.string().trim().min(20).max(4096) }),
-	z.object({ apiKey: z.string().trim().min(1).max(64) })
-]);
+const sessionSchema = z.object({ sessionKey: z.string().trim().min(20).max(4096) });
+const readSchema = z.union([sessionSchema, z.object({ apiKey: z.string().trim().min(1).max(64) })]);
 
 function resolveCredential(
 	body: z.infer<typeof readSchema>,
@@ -181,6 +183,21 @@ export const steamSync = new Hono<ApiEnv>()
 				| 'unavailable',
 			family: family ? await familyPayload(deps, family, steamId, userId) : null,
 			friendLibraries
+		});
+	})
+	.post('/account', requireAccessUser, zodJson(sessionSchema, PASTE_KEY_ERROR), async (c) => {
+		const deps = c.var.deps;
+		const userId = c.get('userId');
+		const { steamId } = resolveCredential(
+			c.req.valid('json'),
+			await getLinkedAccountId(deps, userId, 'steam')
+		);
+		await assertExternalAccountAvailable(deps, userId, 'steam', steamId);
+		const [profile] = await fetchSteamProfiles(deps, [steamId]).catch(() => []);
+		return c.json({
+			steamId,
+			name: profile?.name ?? steamId,
+			avatar: profile?.avatar ?? null
 		});
 	})
 	.post('/browser', READ_FAILURE, zodJson(readSchema, PASTE_KEY_ERROR), async (c) => {
