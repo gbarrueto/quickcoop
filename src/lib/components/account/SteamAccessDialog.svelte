@@ -7,9 +7,10 @@
 		ChevronRight,
 		CircleAlert,
 		CircleCheckBig,
-		CircleDashed,
 		Gamepad2,
+		Lock,
 		RefreshCw,
+		Trash2,
 		Users,
 		X
 	} from '@lucide/svelte';
@@ -20,7 +21,7 @@
 	import Switch from '$lib/components/Switch.svelte';
 	import { getInitials } from '$lib/domain/friends';
 	import { loadLocalState, saveLocalState } from '$lib/domain/local-state';
-	import { formatDateTime, formatGameCount } from '$lib/format';
+	import { formatDateTime, formatDayMonth, formatGameCount } from '$lib/format';
 	import * as m from '$lib/paraglide/messages.js';
 	import { CONNECTOR_STORE_URL, detectConnector, type ConnectorInfo } from '$lib/qcoop-connector';
 	import { queryClient, queryKeys } from '$lib/query-client.svelte';
@@ -44,8 +45,28 @@
 
 	/** One line of what an option gives (`yes`), leaves out (`no`) or asks of the player (`caution`). */
 	type Fact = { kind: 'yes' | 'no' | 'caution'; text: string };
-	/** A part of the Steam account and how much of it the current access level reads. */
-	type Feature = { label: string; state: 'on' | 'partial' | 'off' };
+	/** A rung of the access track: the level, the step that reaches it and what it adds. */
+	type Rung = {
+		level: 'public' | 'apiKey' | 'session';
+		label: () => string;
+		reach: Step;
+		adds: (() => string)[];
+	};
+	const RUNGS: Rung[] = [
+		{
+			level: 'public',
+			label: m.access_track_public,
+			reach: 'publicLibrary',
+			adds: [m.access_feature_library_public]
+		},
+		{
+			level: 'apiKey',
+			label: m.access_track_apikey,
+			reach: 'apiKey',
+			adds: [m.access_feature_library, m.access_feature_friends_only]
+		},
+		{ level: 'session', label: m.access_track_full, reach: 'full', adds: [m.access_feature_family] }
+	];
 	/** `home` is the sync view once Steam is linked, and the choice of access before. */
 	type Step = 'home' | 'choose' | 'full' | 'publicLibrary' | 'apiKey';
 
@@ -136,13 +157,17 @@
 		}
 		return null;
 	});
-	let features = $derived<Feature[]>([
-		level === 'public'
-			? { label: m.access_feature_library_public(), state: 'partial' }
-			: { label: m.access_feature_library(), state: 'on' },
-		{ label: m.access_feature_friends_only(), state: level === 'public' ? 'off' : 'on' },
-		{ label: m.access_feature_family(), state: level === 'session' ? 'on' : 'off' }
-	]);
+	let rungIndex = $derived(Math.max(0, RUNGS.findIndex((rung) => rung.level === level)));
+	/** Starts empty so the fill grows to the level once the dialog is on screen. */
+	let trackDrawn = $state(false);
+	$effect(() => {
+		if (!open || step !== 'home') {
+			trackDrawn = false;
+			return;
+		}
+		const frame = requestAnimationFrame(() => (trackDrawn = true));
+		return () => cancelAnimationFrame(frame);
+	});
 	let familyNote = $derived(
 		lastRead?.familyRead === 'found'
 			? m.access_family_updated()
@@ -329,65 +354,122 @@
 	</div>
 {/snippet}
 
+{#snippet stat(icon: typeof Gamepad2, value: string, label: string, title: string)}
+	{@const Icon = icon}
+	<div class="flex min-w-0 flex-col items-center gap-1 px-2 text-center" {title}>
+		<Icon class="h-4 w-4 text-secondary" aria-hidden="true" />
+		<span class="text-2xl leading-none font-semibold tracking-tight whitespace-nowrap tabular-nums">{value}</span>
+		<span class="text-xs text-muted-foreground">{label}</span>
+	</div>
+{/snippet}
+
 {#snippet accessStatus()}
-	<div class="flex flex-col gap-3">
-		{#if status}
-			<div class="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm">
-				<span class="flex items-center gap-1.5" title={formatGameCount(status.games)}>
-					<Gamepad2 class="h-4 w-4 text-muted-foreground" aria-hidden="true" />
-					<span class="sr-only">{formatGameCount(status.games)}</span>
-					<span aria-hidden="true" class="font-semibold">{status.games}</span>
-				</span>
-				{#if status.friends !== null}
-					{@const friends =
-						status.friends === 1
-							? m.library_friend_one()
-							: m.library_friend_many({ count: status.friends })}
-					<span class="flex items-center gap-1.5" title={friends}>
-						<Users class="h-4 w-4 text-muted-foreground" aria-hidden="true" />
-						<span class="sr-only">{friends}</span>
-						<span aria-hidden="true" class="font-semibold">{status.friends}</span>
-					</span>
-				{/if}
-				<span
-					class="flex items-center gap-1.5 text-muted-foreground"
-					title={m.access_status_synced({ date: formatDateTime(status.at) })}
-				>
-					<RefreshCw class="h-4 w-4" aria-hidden="true" />
-					<span class="sr-only">{m.access_status_synced({ date: formatDateTime(status.at) })}</span>
-					<span aria-hidden="true">{formatDateTime(status.at)}</span>
-				</span>
-			</div>
-		{:else if ownRead?.hidden}
-			<p class="text-sm {CAUTION_COLOR}">{m.account_steam_hidden()}</p>
+	{#if status}
+		<div
+			class="grid auto-cols-fr grid-flow-col divide-x divide-border/60 rounded-2xl bg-background/50 py-4 shadow-inset-well"
+		>
+			{@render stat(
+				Gamepad2,
+				String(status.games),
+				status.games === 1 ? m.access_stat_game() : m.access_stat_games(),
+				formatGameCount(status.games)
+			)}
+			{#if status.friends !== null}
+				{@render stat(
+					Users,
+					String(status.friends),
+					status.friends === 1 ? m.access_stat_friend() : m.access_stat_friends(),
+					status.friends === 1
+						? m.library_friend_one()
+						: m.library_friend_many({ count: status.friends })
+				)}
+			{/if}
+			{@render stat(
+				RefreshCw,
+				formatDayMonth(status.at),
+				m.access_stat_synced(),
+				m.access_status_synced({ date: formatDateTime(status.at) })
+			)}
+		</div>
+	{:else if ownRead?.hidden}
+		<p class="rounded-2xl bg-background/50 px-4 py-3 text-sm shadow-inset-well {CAUTION_COLOR}">
+			{m.account_steam_hidden()}
+		</p>
+	{/if}
+{/snippet}
+
+{#snippet rungBody(rung: Rung, index: number)}
+	{@const reached = index <= rungIndex}
+	<span
+		class="relative z-10 grid size-9 place-items-center rounded-full transition-[background-color,box-shadow] duration-500 {reached
+			? 'bg-secondary text-background'
+			: 'bg-card text-muted-foreground shadow-[inset_0_0_0_2px_var(--color-border)]'} {index ===
+		rungIndex
+			? 'ring-4 ring-secondary/25'
+			: ''}"
+	>
+		{#if reached}
+			<Check class="h-4.5 w-4.5" strokeWidth={3} aria-hidden="true" />
+		{:else}
+			<Lock class="h-4 w-4" aria-hidden="true" />
 		{/if}
-		<ul class="flex flex-wrap gap-2" aria-label={steamAccessLevelLabel(level)}>
-			{#each features as feature (feature.label)}
+	</span>
+	<span class="text-[13px] leading-tight font-semibold {reached ? 'text-foreground' : 'text-muted-foreground'}">
+		{rung.label()}
+	</span>
+	<span class="flex flex-col gap-1">
+		{#each rung.adds as add (add)}
+			<span class="text-xs leading-snug {reached ? 'text-foreground/80' : 'text-muted-foreground/80'}">
+				{add()}
+			</span>
+		{/each}
+	</span>
+	{#if !reached}
+		<span class="mt-auto pt-1 text-xs font-medium text-secondary group-hover:underline">
+			{m.access_track_how()}<ChevronRight
+				class="-mt-0.5 inline h-3.5 w-3.5"
+				aria-hidden="true"
+			/>
+		</span>
+	{/if}
+{/snippet}
+
+{#snippet accessTrack()}
+	<section class="flex flex-col gap-3" aria-labelledby="steam-access-track">
+		<h3 id="steam-access-track" class="sr-only">{m.access_track_heading()}</h3>
+		<ol class="relative grid grid-cols-3">
+			<!-- The rail runs between the first and the last node, the centers of the outer columns. -->
+			<span
+				aria-hidden="true"
+				class="absolute top-[14px] right-[16.667%] left-[16.667%] h-2 overflow-hidden rounded-full bg-foreground/10 shadow-inset-well"
+			>
+				<span
+					class="access-track-fill block h-full rounded-full"
+					style="width: {trackDrawn ? (rungIndex / (RUNGS.length - 1)) * 100 : 0}%"
+				></span>
+			</span>
+			{#each RUNGS as rung, index (rung.level)}
 				<li
-					class="flex items-center gap-1.5 rounded-full bg-white/5 px-2.5 py-1 text-xs {feature.state ===
-					'off'
-						? 'text-muted-foreground/70'
-						: 'text-foreground'}"
+					class="flex"
+					aria-current={index === rungIndex ? 'step' : undefined}
 				>
-					{#if feature.state === 'on'}
-						<Check class="h-3.5 w-3.5 {SAFE_COLOR}" aria-hidden="true" />
-					{:else if feature.state === 'partial'}
-						<CircleDashed class="h-3.5 w-3.5 {CAUTION_COLOR}" aria-hidden="true" />
+					{#if index <= rungIndex}
+						<div class="flex w-full flex-col items-center gap-2 px-1 text-center">
+							{@render rungBody(rung, index)}
+						</div>
 					{:else}
-						<X class="h-3.5 w-3.5" aria-hidden="true" />
+						<button
+							type="button"
+							onclick={() => goTo(rung.reach)}
+							class="group flex w-full flex-col items-center gap-2 rounded-xl px-1 pb-2 text-center transition-colors hover:bg-white/5 focus-visible:bg-white/5"
+						>
+							{@render rungBody(rung, index)}
+						</button>
 					{/if}
-					<span class="sr-only">
-						{feature.state === 'on'
-							? m.access_feature_on()
-							: feature.state === 'partial'
-								? m.access_feature_partial()
-								: m.access_feature_off()}:
-					</span>
-					{feature.label}
 				</li>
 			{/each}
-		</ul>
-	</div>
+		</ol>
+	</section>
 {/snippet}
 
 {#snippet connectorBlock()}
@@ -511,13 +593,16 @@
 {/snippet}
 
 {#snippet publicLibraryCheck()}
-	<div class="flex flex-wrap items-center gap-3">
+	<div
+		class="flex flex-wrap items-center gap-3 {step === 'home' ? 'flex-col justify-center' : ''}"
+	>
 		<button
 			type="button"
 			onclick={() => void checkPublicLibrary()}
 			disabled={checking}
-			class="pill-btn is-sm"
+			class="pill-btn {step === 'home' ? 'is-accent' : 'is-sm'}"
 		>
+			<RefreshCw class="h-4 w-4 {checking ? 'animate-spin' : ''}" aria-hidden="true" />
 			{m.access_check_again()}
 		</button>
 		{#if ownRead && !checking && step === 'publicLibrary'}
@@ -531,49 +616,40 @@
 {/snippet}
 
 {#snippet chooseStep()}
-	{#if linked}
-		{@render stepHeader(m.access_change_level())}
-	{:else}
-		<div class="flex flex-col gap-2 pr-8">
-			<h2 class="text-lg font-semibold">{m.steam_connect_title()}</h2>
-			<p class="text-sm text-muted-foreground">{m.access_intro()}</p>
-		</div>
-	{/if}
+	<div class="flex flex-col gap-2 pr-8">
+		<h2 class="text-lg font-semibold">{m.steam_connect_title()}</h2>
+		<p class="text-sm text-muted-foreground">{m.access_intro()}</p>
+	</div>
 
 	<div class="flex flex-col">
 		{@render option(m.account_level_session(), fullFacts(), () => goTo('full'))}
-		{#if !linked}
-			<div class="border-t border-border/60"></div>
-			{@render option(m.account_level_public(), publicFacts(), signInInstead)}
-		{/if}
+		<div class="border-t border-border/60"></div>
+		{@render option(m.account_level_public(), publicFacts(), signInInstead)}
 	</div>
-
-	{#if linked}
-		<section
-			class="flex flex-col gap-1 border-t border-border/60 pt-4"
-			aria-labelledby="steam-access-complete"
-		>
-			<h3 id="steam-access-complete" class="text-sm font-semibold text-muted-foreground">
-				{m.access_complete_heading()}
-			</h3>
-			<div class="flex flex-col">
-				{@render option(m.access_public_library_heading(), libraryFacts(), () =>
-					goTo('publicLibrary')
-				)}
-				{@render option(m.access_apikey_heading(), apiKeyFacts(), () => goTo('apiKey'))}
-			</div>
-		</section>
-	{/if}
 {/snippet}
 
 {#snippet syncHome()}
-	<div class="flex flex-col gap-4 pr-8">
-		<div class="flex flex-col gap-1">
+	<div class="flex items-center gap-3 pr-8">
+		{#if steamAccess.profile && sessionStore.steamId}
+			<Avatar
+				seed={sessionStore.steamId}
+				initials={getInitials(steamAccess.profile.name)}
+				url={steamAccess.profile.avatar}
+				class="h-12 w-12 text-base ring-2 ring-secondary/60"
+			/>
+		{/if}
+		<div class="flex min-w-0 flex-col gap-0.5">
 			<h2 class="text-lg font-semibold">{m.access_sync_title()}</h2>
-			<p class="text-sm text-muted-foreground">{steamAccessLevelLabel(level)}</p>
+			<p class="text-sm text-muted-foreground">
+				{steamAccess.profile
+					? m.account_name_level({ name: steamAccess.profile.name, level: steamAccessLevelLabel(level) })
+					: steamAccessLevelLabel(level)}
+			</p>
 		</div>
-		{@render accessStatus()}
 	</div>
+
+	{@render accessStatus()}
+	{@render accessTrack()}
 
 	<div class="flex flex-col gap-4 border-t border-border/60 pt-5">
 		{#if level === 'session'}
@@ -585,12 +661,6 @@
 			{@render publicLibraryCheck()}
 		{/if}
 	</div>
-
-	{#if level !== 'session'}
-		<div class="flex flex-col border-t border-border/60 pt-2">
-			{@render option(m.access_change_level(), [], () => goTo('choose'))}
-		</div>
-	{/if}
 {/snippet}
 
 <Modal bind:open maxWidthClass="max-w-md">
@@ -695,22 +765,24 @@
 			{/if}
 
 			{#if hasSteps || (access && step === 'home')}
-				<div class="flex flex-wrap items-center justify-between gap-3 border-t border-border/60 pt-4">
+				<div class="flex items-center gap-3 border-t border-border/60 pt-4">
 					{#if hasSteps}
-						<span class="flex items-center gap-2.5 text-sm text-muted-foreground">
+						<label class="flex flex-1 cursor-pointer items-center gap-2.5 text-sm text-muted-foreground">
 							<Switch checked={showSteps} label={m.access_show_steps()} onchange={toggleSteps} />
 							<span aria-hidden="true">{m.access_show_steps()}</span>
-						</span>
+						</label>
+					{:else}
+						<span class="flex-1"></span>
 					{/if}
 					{#if access && step === 'home'}
-						<button
-							type="button"
-							onclick={() => void removeAccess()}
+						<IconButton
+							label={m.access_forget_btn()}
+							icon={Trash2}
+							danger
+							busy={reading}
 							disabled={reading}
-							class="pill-btn is-sm is-danger is-ghost"
-						>
-							{m.access_forget_btn()}
-						</button>
+							onclick={() => void removeAccess()}
+						/>
 					{/if}
 				</div>
 			{/if}

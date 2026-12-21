@@ -10,6 +10,16 @@ export function formatShortDate(ms: number): string {
 	}).format(ms);
 }
 
+/** Formats a Unix timestamp in milliseconds as a localized day and short month, with the year only when it is not the current one. */
+export function formatDayMonth(ms: number): string {
+	const sameYear = new Date(ms).getFullYear() === new Date().getFullYear();
+	return new Intl.DateTimeFormat(getLocale(), {
+		day: 'numeric',
+		month: 'short',
+		...(sameYear ? {} : { year: 'numeric' })
+	}).format(ms);
+}
+
 /** Formats a Unix timestamp in milliseconds as a localized date with the time of day. */
 export function formatDateTime(ms: number): string {
 	return new Intl.DateTimeFormat(getLocale(), { dateStyle: 'medium', timeStyle: 'short' }).format(
