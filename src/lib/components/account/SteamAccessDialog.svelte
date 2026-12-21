@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { untrack } from 'svelte';
 	import { ChevronDown, CircleCheckBig } from '@lucide/svelte';
 	import Avatar from '$lib/components/Avatar.svelte';
 	import HelpLink from '$lib/components/help/HelpLink.svelte';
@@ -66,6 +67,11 @@
 
 	$effect(() => {
 		if (!open) return;
+		// Only opening the dialog resets it: linking Steam during a read must not.
+		untrack(() => resetDialog());
+	});
+
+	function resetDialog() {
 		linkedBefore = sessionStore.steamId !== null;
 		done = false;
 		toConfirm = null;
@@ -74,7 +80,7 @@
 		credential = '';
 		actionError = null;
 		dismissedLoadErrorAt = steamAccess.loadError?.updatedAt ?? 0;
-	});
+	}
 
 	function findConnector() {
 		if (!connectorReads) void detectConnector().then((c) => (connector = c));
