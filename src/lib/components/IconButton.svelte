@@ -8,6 +8,7 @@
 		danger = false,
 		selected = false,
 		busy = false,
+		href,
 		...rest
 	}: {
 		/** Accessible name, also shown as the tooltip on hover and keyboard focus. */
@@ -19,12 +20,14 @@
 		selected?: boolean;
 		/** Shows a spinner in place of the icon. */
 		busy?: boolean;
+		/** Renders a link to this address instead of a button. */
+		href?: string;
 	} & Omit<HTMLButtonAttributes, 'aria-label' | 'children' | 'class' | 'type'> = $props();
 
 	const HOVER_DELAY_MS = 300;
 	const GAP_PX = 6;
 
-	let button: HTMLButtonElement | undefined;
+	let button: HTMLElement | undefined;
 	let tip: HTMLSpanElement | undefined;
 	let timer: ReturnType<typeof setTimeout> | undefined;
 
@@ -65,19 +68,22 @@
 
 <!-- As wide as a Switch, so icons and switches in one column share a center line. -->
 <span class="inline-flex w-10.5 shrink-0 justify-center">
-	<button
+	<svelte:element
+		this={href ? 'a' : 'button'}
 		bind:this={button}
-		type="button"
+		{href}
+		type={href ? undefined : 'button'}
 		aria-label={label}
 		class="pill-btn is-icon {danger ? 'is-danger' : ''} {selected ? 'is-selected' : ''}"
-		onpointerenter={(event) => {
+		onpointerenter={(event: PointerEvent) => {
 			if (event.pointerType === 'mouse') timer = setTimeout(show, HOVER_DELAY_MS);
 		}}
 		onpointerleave={hide}
 		onpointerdown={hide}
-		onfocus={(event) => event.currentTarget.matches(':focus-visible') && show()}
+		onfocus={(event: FocusEvent & { currentTarget: HTMLElement }) =>
+			event.currentTarget.matches(':focus-visible') && show()}
 		onblur={hide}
-		onkeydown={(event) => event.key === 'Escape' && hide()}
+		onkeydown={(event: KeyboardEvent) => event.key === 'Escape' && hide()}
 		{...rest}
 	>
 		{#if busy}
@@ -85,7 +91,7 @@
 		{:else}
 			<Icon class="h-4.5 w-4.5" />
 		{/if}
-	</button>
+	</svelte:element>
 	<span
 		bind:this={tip}
 		popover="manual"

@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { ArrowLeft, Filter, Sparkles, Users } from '@lucide/svelte';
+	import IconButton from '$lib/components/IconButton.svelte';
 	import * as m from '$lib/paraglide/messages.js';
 	import { friendsStore } from '$lib/stores/friends.svelte';
 	import { libraryStore } from '$lib/stores/library.svelte';
@@ -73,14 +74,8 @@
 <header
 	class="flex flex-wrap items-center justify-between gap-3 border-b border-border/60 px-4 py-3 sm:px-5"
 >
-	<div class="flex min-w-0 items-center gap-3">
-		<a
-			href="/lobby"
-			class="{BTN_BASE} shrink-0 border-border/80 bg-background/40 text-foreground/85 hover:border-foreground/40 hover:text-foreground"
-		>
-			<ArrowLeft class="h-3.5 w-3.5" />
-			<span>{m.library_change_players()}</span>
-		</a>
+	<div class="flex min-w-0 items-center gap-2">
+		<IconButton href="/lobby" label={m.library_change_players()} icon={ArrowLeft} />
 		<div class="min-w-0">
 			<h2 class="text-lg font-semibold tracking-tight text-foreground sm:text-xl">
 				{m.library_title()}
