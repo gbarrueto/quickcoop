@@ -248,6 +248,7 @@
 	"friends_clear": "Clear",
 	"friends_close_aria": "Close friends panel",
 	"library_title": "Your library",
+	"library_change_players": "Change players",
 	"library_loading": "Loading your connected libraries...",
 	"library_friend_one": "1 friend",
 	"library_friend_many": "{count} friends",
