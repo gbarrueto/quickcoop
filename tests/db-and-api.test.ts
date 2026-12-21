@@ -1072,10 +1072,11 @@ describe('Turso/libSQL persistence & Hono API', () => {
 
 		fakeFetch = mockSteamApi({
 			// A public library answers even a forged key; the friend list does not.
+			// Steam leaves out an empty friend list, as for an account with no friends.
 			ownedGames: () => Response.json({ response: { game_count: 1, games: [{ appid: 570 }] } }),
 			friendsListService: (url) =>
 				validTokens.has(url.searchParams.get('access_token') ?? '')
-					? Response.json({ response: { friendslist: { friends: [] } } })
+					? Response.json({ response: {} })
 					: new Response('', { status: 401 }),
 			familyGroup: () => Response.json({ response: {} })
 		});

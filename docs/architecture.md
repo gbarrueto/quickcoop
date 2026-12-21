@@ -279,7 +279,7 @@ Un usuario con cuenta puede dar a QuickCoop acceso a su propia cuenta de Steam d
 2. **`steamLoginSecure` pegado (avanzado).**
 3. **Clave propia de la Web API (avanzado):** lee juegos y amigos, no la familia. Una clave de otra cuenta solo ve una biblioteca pública, y se rechaza. Requiere Steam ya vinculado, porque la clave no dice de qué cuenta es.
 
-El servidor comprueba que la sesión sea de la cuenta vinculada (`sub` del JWT), usa la credencial y la descarta. Si el usuario no tiene Steam vinculado, una sesión vincula la cuenta de su `sub`, reemplazando el inicio de sesión con Steam: solo después de que Steam respondió a `IFriendsListService/GetFriendsList`, que solo contesta a una sesión válida de su dueño (`GetOwnedGames` puede contestar una biblioteca pública aunque la sesión sea falsa). Una cuenta de Steam ya vinculada a otro usuario se rechaza (409). Quien no quiera dar acceso puede vincular Steam con el inicio de sesión de Steam desde el mismo diálogo. Lo leído reemplaza la lectura anterior; una lectura sin la lista de amigos conserva la guardada. Uso:
+El servidor comprueba que la sesión sea de la cuenta vinculada (`sub` del JWT), usa la credencial y la descarta. Si el usuario no tiene Steam vinculado, una sesión vincula la cuenta de su `sub`, reemplazando el inicio de sesión con Steam: solo después de que Steam respondió a `IFriendsListService/GetFriendsList` (una respuesta sin amigos también cuenta), que solo contesta a una sesión válida de su dueño (`GetOwnedGames` puede contestar una biblioteca pública aunque la sesión sea falsa). Una cuenta de Steam ya vinculada a otro usuario se rechaza (409). Quien no quiera dar acceso puede vincular Steam con el inicio de sesión de Steam desde el mismo diálogo. Lo leído reemplaza la lectura anterior; una lectura sin la lista de amigos conserva la guardada. Uso:
 
 - `GET /api/steam/library` usa Steam en vivo; si Steam la oculta, la guardada (campo `savedAt`).
 - La lista guardada se usa si la de Steam es privada: en `GET /api/steam/friends` y en la regla de acceso (5.2).
@@ -481,6 +481,7 @@ Extensión MV3 publicada en Chrome Web Store (mismo id que la antigua extensión
 | 2026-12-20 | Eliminación de cuenta habilitada con Better Auth (`user.deleteUser.enabled`) y confirmación con contraseña en `/account`; se verificó `PRAGMA foreign_keys = 1` y `ON DELETE CASCADE` en `quickcoop` y `quickcoop-dev` (sin migración necesaria) | `delete_account_feature` |
 | 2026-12-20 | `/privacy` reescrita por opción (qué se lee, qué se guarda, quién lo ve, cómo quitarlo), con los permisos de QCoop Connector, las cookies y los servicios externos; incluye cómo eliminar la cuenta | `refactor/text-changes` |
 | 2026-12-21 | Steam en `/account` como niveles de acceso (público, con clave de Web API, completo) en un solo diálogo; `steam_access.via` guarda con qué se hizo la última lectura; la fila de Steam sigue el formato de Epic (Actualizar junto a Desconectar, juegos y fecha con hora) | `feat/steam-access-levels` |
+| 2026-12-21 | Una sesión de Steam sin amigos también confirma al dueño al vincular: Steam omite la lista vacía en `GetFriendsList` | `feat/steam-access-levels` |
 
 ### Pendiente conocido
 

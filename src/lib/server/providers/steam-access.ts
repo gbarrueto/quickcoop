@@ -70,9 +70,9 @@ async function readFriendIds(
 			{},
 			{ auth: credential, onUnauthorized: 'null', timeoutMs: FETCH_TIMEOUT_MS }
 		);
-		const friends = data?.response?.friendslist?.friends;
-		if (!friends) return null;
-		return friends
+		if (!data) return null;
+		// Steam leaves out `friends` (and may leave out `friendslist`) when the list is empty.
+		return (data.response?.friendslist?.friends ?? [])
 			.filter((f) => f.efriendrelationship === STEAM_RELATIONSHIP_FRIEND)
 			.map((f) => String(f.ulfriendid ?? ''))
 			.filter(isSteamId64);
