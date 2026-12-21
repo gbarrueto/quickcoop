@@ -9,6 +9,7 @@
 		selected = false,
 		busy = false,
 		href,
+		count = 0,
 		...rest
 	}: {
 		/** Accessible name, also shown as the tooltip on hover and keyboard focus. */
@@ -22,10 +23,14 @@
 		busy?: boolean;
 		/** Renders a link to this address instead of a button. */
 		href?: string;
+		/** Shown in a corner badge and added to the name when above zero, such as active filters. */
+		count?: number;
 	} & Omit<HTMLButtonAttributes, 'aria-label' | 'children' | 'class' | 'type'> = $props();
 
 	const HOVER_DELAY_MS = 300;
 	const GAP_PX = 6;
+
+	let name = $derived(count > 0 ? `${label} (${count})` : label);
 
 	let button: HTMLElement | undefined;
 	let tip: HTMLSpanElement | undefined;
@@ -63,7 +68,7 @@
 
 	// A new label changes the tip's width, so an open tip is placed again.
 	$effect(() => {
-		void label;
+		void name;
 		if (tip?.matches(':popover-open')) show();
 	});
 </script>
@@ -75,8 +80,8 @@
 		bind:this={button}
 		{href}
 		type={href ? undefined : 'button'}
-		aria-label={label}
-		class="pill-btn is-icon {danger ? 'is-danger' : ''} {selected ? 'is-selected' : ''}"
+		aria-label={name}
+		class="pill-btn is-icon relative {danger ? 'is-danger' : ''} {selected ? 'is-selected' : ''}"
 		onpointerenter={(event: PointerEvent) => {
 			if (event.pointerType === 'mouse') timer = setTimeout(show, HOVER_DELAY_MS);
 		}}
@@ -93,6 +98,14 @@
 		{:else}
 			<Icon class="h-4.5 w-4.5" />
 		{/if}
+		{#if count > 0}
+			<span
+				aria-hidden="true"
+				class="absolute -top-0.5 -right-0.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-secondary px-1 text-[10px] font-bold text-background ring-2 ring-card"
+			>
+				{count}
+			</span>
+		{/if}
 	</svelte:element>
 	<span
 		bind:this={tip}
@@ -100,6 +113,6 @@
 		aria-hidden="true"
 		class="pointer-events-none fixed inset-auto m-0 rounded-md border-0 bg-popover px-2.5 py-1.5 text-xs whitespace-nowrap text-popover-foreground opacity-0 shadow-panel transition-opacity duration-150 data-shown:opacity-100 motion-reduce:transition-none"
 	>
-		{label}
+		{name}
 	</span>
 </span>

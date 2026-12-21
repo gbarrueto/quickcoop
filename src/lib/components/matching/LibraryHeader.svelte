@@ -97,37 +97,23 @@
 			<span>{m.library_coop_toggle()}</span>
 		</button>
 
-		<button
-			type="button"
-			onclick={onOpenRecommendations}
-			class="{BTN_BASE} border-quaternary/60 text-quaternary-foreground {recommendationsOpen
-				? 'bg-quaternary'
-				: 'bg-quaternary/30 hover:bg-quaternary/55'}"
-		>
-			<Sparkles class="h-3.5 w-3.5" />
-			<span>{m.library_recommendations()}</span>
-		</button>
-
-		{#each drawerButtons as btn (btn.id)}
-			{@const isOpen = activeDrawer === btn.id}
-			<button
-				type="button"
-				onclick={() => onToggleDrawer(btn.id)}
-				aria-expanded={isOpen}
-				class="{BTN_BASE} border-primary/50 text-foreground {isOpen
-					? 'bg-primary'
-					: 'bg-primary/15 hover:bg-primary/30'}"
-			>
-				<btn.Icon class="h-3.5 w-3.5" />
-				<span>{btn.label}</span>
-				{#if btn.count > 0}
-					<span
-						class="ml-0.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-secondary px-1 text-[10px] font-bold text-background"
-					>
-						{btn.count}
-					</span>
-				{/if}
-			</button>
-		{/each}
+		<div class="flex items-center">
+			<IconButton
+				label={m.library_recommendations()}
+				icon={Sparkles}
+				selected={recommendationsOpen}
+				onclick={onOpenRecommendations}
+			/>
+			{#each drawerButtons as btn (btn.id)}
+				<IconButton
+					label={btn.label}
+					icon={btn.Icon}
+					count={btn.count}
+					selected={activeDrawer === btn.id}
+					aria-expanded={activeDrawer === btn.id}
+					onclick={() => onToggleDrawer(btn.id)}
+				/>
+			{/each}
+		</div>
 	</div>
 </header>
