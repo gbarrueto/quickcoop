@@ -333,7 +333,7 @@
 
 	/* One option of a choice, around a visually hidden radio. */
 	.choice-card {
-		@apply flex cursor-pointer flex-col gap-3 rounded-2xl border-2 border-foreground/20 bg-foreground/8 p-3.5 text-left;
+		@apply flex cursor-pointer flex-col gap-1.5 rounded-2xl border-2 border-foreground/20 bg-foreground/8 p-3.5 text-left;
 		background-image: repeating-linear-gradient(
 			135deg,
 			oklch(100% 0 0 / 0.045) 0 2px,
@@ -379,12 +379,12 @@
 		}
 	}
 
-	/* A hexagonal emblem on a `choice-card`, lit while its card is chosen. `--delay` staggers a row. */
+	/* A hexagonal emblem, dark until `is-lit`. `--delay` staggers a row of them lighting up. */
 	.access-emblem {
 		display: grid;
 		place-items: center;
-		width: 3rem;
-		height: 3.4rem;
+		width: 3.5rem;
+		height: 4rem;
 		clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%);
 		background: color-mix(in oklch, var(--color-foreground) 16%, transparent);
 		transform: scale(0.88);
@@ -393,10 +393,11 @@
 			background-color 260ms ease-out,
 			color 260ms ease-out;
 
-		.choice-card:hover & {
+		label:hover > &:not(.is-lit) {
+			background: color-mix(in oklch, var(--color-foreground) 24%, transparent);
 			transform: scale(0.95);
 		}
-		.choice-card:has(:checked) & {
+		&.is-lit {
 			background-color: var(--color-secondary);
 			background-image: repeating-linear-gradient(
 				135deg,

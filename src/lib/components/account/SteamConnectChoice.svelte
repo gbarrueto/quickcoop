@@ -15,28 +15,31 @@
 		onfull: () => void;
 	} = $props();
 
+	const LEVELS = [
+		{ id: 'public', label: m.access_track_public, needs: m.access_fact_public_signin },
+		{ id: 'session', label: m.access_track_full, needs: m.access_fact_full_needs }
+	] as const;
+
 	let full = $derived(choice === 'session');
-	let publicRead = { icon: Globe, label: m.access_emblem_public() };
-	let levels = $derived([
-		{
-			id: 'public',
-			label: m.access_track_public(),
-			needs: m.access_fact_public_signin(),
-			reads: [publicRead]
-		},
-		{
-			id: 'session',
-			label: m.access_track_full(),
-			needs: m.access_fact_full_needs(),
-			reads: [
-				publicRead,
-				{ icon: LibraryBig, label: m.access_feature_library() },
-				{ icon: Users, label: m.access_feature_friends_only() },
-				// QuickCoop keeps a Steam family only with an account.
-				...(sessionStore.user ? [{ icon: House, label: m.access_feature_family() }] : [])
-			]
-		}
+	/** What QuickCoop can read, each with the lowest level that includes it. */
+	let reads = $derived([
+		{ level: 'public', icon: Globe, label: m.access_emblem_public() },
+		{ level: 'session', icon: LibraryBig, label: m.access_feature_library() },
+		{ level: 'session', icon: Users, label: m.access_feature_friends_only() },
+		// QuickCoop keeps a Steam family only with an account.
+		...(sessionStore.user
+			? [{ level: 'session', icon: House, label: m.access_feature_family() }]
+			: [])
 	]);
+
+	/** The ids of the emblems a level includes, for its radio's description. */
+	function readIds(level: 'public' | 'session'): string {
+		return reads
+			.map((read, index) =>
+				level === 'session' || read.level === 'public' ? `steam-access-read-${index}` : ''
+			)
+			.join(' ');
+	}
 
 	let waiting = $state(false);
 	let error = $state<string | null>(null);
@@ -80,37 +83,52 @@
 <div class="flex flex-col gap-5 px-5 pt-5 pb-6 sm:px-6">
 	<p class="text-center text-sm text-balance text-muted-foreground">{m.access_intro()}</p>
 
-	<div role="radiogroup" aria-label={m.access_track_heading()} class="flex flex-col gap-3">
-		{#each levels as level (level.id)}
+	<div role="radiogroup" aria-label={m.access_track_heading()} class="grid grid-cols-2 gap-3">
+		{#each LEVELS as level (level.id)}
 			<label class="choice-card" class:is-disabled={waiting}>
 				<input
+					id="steam-access-{level.id}"
 					type="radio"
 					name="steam-access-level"
 					value={level.id}
 					bind:group={choice}
 					disabled={waiting}
-					aria-labelledby="steam-access-{level.id}"
-					aria-describedby="steam-access-{level.id}-needs steam-access-{level.id}-reads"
+					aria-labelledby="steam-access-{level.id}-name"
+					aria-describedby="steam-access-{level.id}-needs {readIds(level.id)}"
 					class="sr-only"
 				/>
-				<span class="flex items-start justify-between gap-3">
-					<span class="flex flex-col gap-0.5">
-						<span id="steam-access-{level.id}" class="text-lg leading-tight font-bold tracking-tight">
-							{level.label}
-						</span>
-						<span id="steam-access-{level.id}-needs" class="text-[13px] leading-snug text-foreground/80">
-							{level.needs}
-						</span>
-					</span>
+				<span class="flex items-center justify-between gap-2">
+					<span
+						id="steam-access-{level.id}-name"
+						class="text-lg leading-tight font-bold tracking-tight">{level.label()}</span
+					>
 					<span class="choice-dot" aria-hidden="true"></span>
 				</span>
-				<span id="steam-access-{level.id}-reads" class="grid grid-cols-4 gap-1.5">
-					{#each level.reads as read, index (read.label)}
-						<span class="flex flex-col items-center gap-1.5 text-center" style:--delay="{index * 80}ms">
-							<span class="access-emblem"><read.icon class="h-5.5 w-5.5" aria-hidden="true" /></span>
-							<span class="text-xs leading-tight text-balance text-foreground/90">{read.label}</span>
-						</span>
-					{/each}
+				<span id="steam-access-{level.id}-needs" class="text-[13px] leading-snug text-foreground/80">
+					{level.needs()}
+				</span>
+			</label>
+		{/each}
+	</div>
+
+	<div class="grid auto-cols-fr grid-flow-col gap-1.5">
+		{#each reads as read, index (read.label)}
+			{@const lit = full || read.level === 'public'}
+			<label
+				for={lit ? undefined : 'steam-access-session'}
+				class="flex flex-col items-center gap-2 text-center {lit ? '' : 'cursor-pointer'}"
+				style:--delay="{index * 80}ms"
+			>
+				<span class="access-emblem" class:is-lit={lit}>
+					<read.icon class="h-6 w-6" aria-hidden="true" />
+				</span>
+				<span
+					id="steam-access-read-{index}"
+					class="text-xs leading-snug text-balance transition-colors duration-300 {lit
+						? 'text-foreground'
+						: 'text-muted-foreground'}"
+				>
+					{read.label}
 				</span>
 			</label>
 		{/each}
