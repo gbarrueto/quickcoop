@@ -331,51 +331,95 @@
 		}
 	}
 
-	/* One option of a choice, around a visually hidden radio. */
-	.choice-card {
-		@apply flex cursor-pointer flex-col gap-1.5 rounded-2xl border-2 border-foreground/20 bg-foreground/8 p-3.5 text-left;
-		background-image: repeating-linear-gradient(
-			135deg,
-			oklch(100% 0 0 / 0.045) 0 2px,
-			transparent 2px 14px
-		);
-		transition:
-			transform 200ms cubic-bezier(0.16, 1, 0.3, 1),
-			border-color 200ms ease-out,
-			background-color 200ms ease-out;
+	/* A faint comb of the `access-emblem` shape behind the content, fading out towards the top. */
+	.honeycomb {
+		position: relative;
+		isolation: isolate;
+
+		&::before {
+			content: '';
+			position: absolute;
+			inset: 0;
+			z-index: -1;
+			background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='56' height='97' fill='none' stroke='white' stroke-width='1.5'%3E%3Cpath d='M28 0v16.2l28 16.1v32.4L28 80.8 0 64.7V32.3l28-16.1M28 80.8V97'/%3E%3C/svg%3E")
+				center bottom;
+			opacity: 0.07;
+			mask-image: linear-gradient(to top, black, transparent 85%);
+		}
+	}
+
+	/* A two-position switch; `is-full` moves the knob to the right. The knob stretches while pressed. */
+	.access-switch {
+		--knob: 2.75rem;
+		--travel: 3rem;
+		position: relative;
+		width: 6.25rem;
+		height: 3.25rem;
+		cursor: pointer;
+		overflow: hidden;
+		border-radius: 999px;
+		background-color: color-mix(in oklch, var(--color-foreground) 14%, transparent);
+		box-shadow: inset 0 2px 5px oklch(10% 0.03 268 / 0.5);
+		transition: background-color 300ms ease-out;
 
 		&:hover {
-			@apply border-foreground/45 bg-foreground/14;
+			background-color: color-mix(in oklch, var(--color-foreground) 20%, transparent);
 		}
-		&:active {
-			transform: scale(0.985);
-		}
-		&:has(:checked) {
-			@apply border-secondary bg-primary;
-		}
-		&:has(:focus-visible) {
-			outline: 2px solid var(--color-foreground);
-			outline-offset: 3px;
+		&.is-full {
+			background-color: var(--color-secondary);
+			background-image: repeating-linear-gradient(
+				135deg,
+				oklch(100% 0 0 / 0.14) 0 2px,
+				transparent 2px 8px
+			);
 		}
 		&.is-disabled {
 			@apply cursor-default opacity-60;
 		}
+		.group\/levels:has(:focus-visible) & {
+			outline: 2px solid var(--color-foreground);
+			outline-offset: 3px;
+		}
 	}
 
-	.choice-dot {
-		@apply grid size-5 shrink-0 place-items-center rounded-full border-2 border-foreground/50;
+	.access-switch-knob {
+		position: absolute;
+		top: 0.25rem;
+		left: 0.25rem;
+		display: grid;
+		place-items: center;
+		width: var(--knob);
+		height: var(--knob);
+		border-radius: 999px;
+		background-color: var(--color-primary);
+		background-image: repeating-linear-gradient(
+			135deg,
+			oklch(100% 0 0 / 0.07) 0 2px,
+			transparent 2px 10px
+		);
+		box-shadow:
+			0 3px 8px oklch(10% 0.03 270 / 0.5),
+			inset 0 1px 0 oklch(100% 0 0 / 0.3);
+		transition:
+			transform 420ms cubic-bezier(0.34, 1.4, 0.64, 1),
+			width 200ms cubic-bezier(0.16, 1, 0.3, 1);
 
-		&::after {
-			content: '';
-			@apply size-2.5 rounded-full bg-foreground;
-			transform: scale(0);
-			transition: transform 200ms cubic-bezier(0.16, 1, 0.3, 1);
+		& svg {
+			transform: rotate(-10deg);
+			transition: transform 420ms cubic-bezier(0.34, 1.56, 0.64, 1) 80ms;
 		}
-		.choice-card:has(:checked) & {
-			@apply border-foreground;
+		.is-full & {
+			transform: translateX(var(--travel));
+
+			& svg {
+				transform: rotate(10deg);
+			}
 		}
-		.choice-card:has(:checked) &::after {
-			transform: none;
+		.access-switch:active:not(.is-disabled) & {
+			width: calc(var(--knob) + 0.6rem);
+		}
+		.access-switch.is-full:active:not(.is-disabled) & {
+			transform: translateX(calc(var(--travel) - 0.6rem));
 		}
 	}
 
@@ -467,8 +511,9 @@
 	}
 
 	@media (prefers-reduced-motion: reduce) {
-		.choice-card,
-		.choice-dot::after,
+		.access-switch,
+		.access-switch-knob,
+		.access-switch-knob svg,
 		.access-emblem,
 		.access-cable {
 			transition: none;

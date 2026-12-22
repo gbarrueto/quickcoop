@@ -69,6 +69,41 @@
 	}
 </script>
 
+{#snippet levelOption(level: (typeof LEVELS)[number])}
+	{@const chosen = choice === level.id}
+	<label
+		class="group flex min-h-13 flex-col gap-0.5 {level.id === 'public'
+			? 'text-right'
+			: 'text-left'} {waiting ? 'opacity-60' : 'cursor-pointer'}"
+	>
+		<input
+			id="steam-access-{level.id}"
+			type="radio"
+			name="steam-access-level"
+			value={level.id}
+			bind:group={choice}
+			disabled={waiting}
+			aria-labelledby="steam-access-{level.id}-name"
+			aria-describedby="steam-access-{level.id}-needs {readIds(level.id)}"
+			class="sr-only"
+		/>
+		<span
+			id="steam-access-{level.id}-name"
+			class="text-lg leading-tight font-bold tracking-tight transition-colors duration-200 group-hover:text-foreground {chosen
+				? 'text-foreground'
+				: 'text-muted-foreground'}">{level.label()}</span
+		>
+		<span
+			id="steam-access-{level.id}-needs"
+			class="text-[13px] leading-snug transition-colors duration-200 group-hover:text-foreground {chosen
+				? 'text-foreground/90'
+				: 'text-muted-foreground'}"
+		>
+			{level.needs()}
+		</span>
+	</label>
+{/snippet}
+
 <div class="brand-band flex flex-col items-center gap-3 px-6 pt-7 pb-5 text-center">
 	<div class="flex items-center" aria-hidden="true">
 		<img src={STORES.steam.icon} alt="" class="h-14 w-14 rounded-full bg-foreground shadow-lg shadow-background/40" />
@@ -80,35 +115,26 @@
 	<h2 id="steam-connect-title" class="text-2xl font-bold tracking-tight">{m.steam_connect_title()}</h2>
 </div>
 
-<div class="flex flex-col gap-5 px-5 pt-5 pb-6 sm:px-6">
+<div class="honeycomb flex flex-col gap-6 px-5 pt-5 pb-6 sm:px-6">
 	<p class="text-center text-sm text-balance text-muted-foreground">{m.access_intro()}</p>
 
-	<div role="radiogroup" aria-label={m.access_track_heading()} class="grid grid-cols-2 gap-3">
-		{#each LEVELS as level (level.id)}
-			<label class="choice-card" class:is-disabled={waiting}>
-				<input
-					id="steam-access-{level.id}"
-					type="radio"
-					name="steam-access-level"
-					value={level.id}
-					bind:group={choice}
-					disabled={waiting}
-					aria-labelledby="steam-access-{level.id}-name"
-					aria-describedby="steam-access-{level.id}-needs {readIds(level.id)}"
-					class="sr-only"
-				/>
-				<span class="flex items-center justify-between gap-2">
-					<span
-						id="steam-access-{level.id}-name"
-						class="text-lg leading-tight font-bold tracking-tight">{level.label()}</span
-					>
-					<span class="choice-dot" aria-hidden="true"></span>
-				</span>
-				<span id="steam-access-{level.id}-needs" class="text-[13px] leading-snug text-foreground/80">
-					{level.needs()}
-				</span>
-			</label>
-		{/each}
+	<div
+		role="radiogroup"
+		aria-label={m.access_track_heading()}
+		class="group/levels grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-start gap-3 sm:gap-4"
+	>
+		{@render levelOption(LEVELS[0])}
+		<!-- A pointer shortcut to the other level; the radios carry the choice for everyone else. -->
+		<label
+			for="steam-access-{full ? 'public' : 'session'}"
+			class="access-switch"
+			class:is-full={full}
+			class:is-disabled={waiting}
+			aria-hidden="true"
+		>
+			<span class="access-switch-knob"><Gamepad2 class="h-6 w-6" /></span>
+		</label>
+		{@render levelOption(LEVELS[1])}
 	</div>
 
 	<div class="grid auto-cols-fr grid-flow-col gap-1.5">
