@@ -1,5 +1,6 @@
 import { browser } from '$app/environment';
 import {
+	ApiError,
 	api,
 	unwrap,
 	type SteamAccessCredential,
@@ -26,6 +27,26 @@ const CONNECTOR_FAILURES: Record<ConnectorSessionFailure, () => string> = {
 	failed: m.store_connector_failed
 };
 
+/** Messages for read errors about the Steam session QCoop Connector found, by API error code. */
+const CONNECTOR_READ_ERRORS: Record<string, () => string> = {
+	steam_session_rejected: m.store_connector_session_rejected,
+	access_session_expired: m.store_connector_session_expired,
+	steam_token_no_games: m.store_connector_no_games,
+	access_unconfirmed: m.store_connector_unconfirmed
+};
+
+/**
+ * How much of the player's Steam account QuickCoop can read: nothing linked, only what Steam shows
+ * in public, or what their own Steam session showed at the last read.
+ */
+export type SteamAccessLevel = 'none' | 'public' | 'session';
+
+/** The name of a level of a linked Steam account; 'none' has no name and reads as public. */
+export function steamAccessLevelLabel(level: SteamAccessLevel): string {
+	if (level === 'session') return m.account_level_session();
+	return m.account_level_public();
+}
+
 type AccessData = {
 	access: SteamAccessSummary | null;
 	profile: { name: string; avatar: string | null } | null;
@@ -37,7 +58,16 @@ export type SteamAccessReadResult =
 			familyRead: SteamAccessReadResponse['familyRead'] | null;
 			friendsRead: number | null;
 	  }
-	| { ok: false; error: string };
+	| { ok: false; error: string }
+	| { ok: false; confirm: SteamAccountToConfirm };
+
+/** The Steam account a session would link, shown to the player before it is linked. */
+export type SteamAccountToConfirm = {
+	steamId: string;
+	name: string;
+	avatar: string | null;
+	credential: { sessionKey: string };
+};
 
 const steamAccessKey = (userId: string | null, steamId: string) =>
 	['me', 'steam-access', userId ?? 'guest', steamId] as const;
@@ -71,6 +101,10 @@ export const steamAccess = {
 			? (accessQuery.current.data?.profile ?? null)
 			: null;
 	},
+	get level(): SteamAccessLevel {
+		if (!sessionStore.steamId) return 'none';
+		return this.access ? 'session' : 'public';
+	},
 	get loading(): boolean {
 		return Boolean(sessionStore.steamId && accessQuery.current.isLoading);
 	},
@@ -84,9 +118,13 @@ export const steamAccess = {
 	}
 };
 
-/** Reads the own games, friends and, with a session key or connector, the Steam family. */
+/**
+ * Reads the own games, friends and Steam family with the player's Steam session. When the
+ * read would link a Steam account and `confirmed` is false, returns that account instead.
+ */
 export async function readSteamAccess(
-	input: SteamAccessCredential | 'connector'
+	input: SteamAccessCredential | 'connector',
+	confirmed = false
 ): Promise<SteamAccessReadResult> {
 	let credential: SteamAccessCredential;
 	if (input === 'connector') {
@@ -96,11 +134,18 @@ export async function readSteamAccess(
 	} else {
 		credential = input;
 	}
-
 	const userId = sessionStore.user?.id ?? null;
+	const steamId = sessionStore.steamId;
 	try {
+		if (!confirmed && !steamId) {
+			const account = await unwrap(api.steam.access.account.$post({ json: credential }));
+			return { ok: false, confirm: { ...account, credential } };
+		}
+
 		if (!userId) {
-			const res = await unwrap(api.steam.access.browser.$post({ json: credential }));
+			const res = await unwrap(
+				api.steam.access.browser.$post({ json: { ...credential, steamId: steamId ?? undefined } })
+			);
 			const readAt = Date.now();
 			const read = {
 				games: res.games,
@@ -121,7 +166,8 @@ export async function readSteamAccess(
 				}),
 				profile: null
 			});
-			void queryClient.invalidateQueries({ queryKey: ['steam'] });
+			if (steamId) void queryClient.invalidateQueries({ queryKey: ['steam'] });
+			else sessionStore.setSteamId(res.steamId);
 			return {
 				ok: true,
 				familyRead: null,
@@ -158,7 +204,11 @@ export async function readSteamAccess(
 		void queryClient.invalidateQueries({ queryKey: ['steam'] });
 		return { ok: true, familyRead: res.familyRead, friendsRead };
 	} catch (err: unknown) {
-		return { ok: false, error: errorMessage(err, m.store_err_access_read()) };
+		const connectorError =
+			input === 'connector' && err instanceof ApiError && err.code
+				? CONNECTOR_READ_ERRORS[err.code]
+				: undefined;
+		return { ok: false, error: connectorError?.() ?? errorMessage(err, m.store_err_access_read()) };
 	}
 }
 
@@ -186,7 +236,7 @@ export async function removeSteamAccess(): Promise<{ ok: true } | { ok: false; e
 function browserSummary(
 	steamId: string,
 	saved: Pick<SavedSteamRead, 'readAt' | 'games' | 'friends'>
-): SteamAccessSummary {
+): NonNullable<SteamAccessSummary> {
 	return {
 		steamId,
 		gameCount: saved.games?.length ?? 0,

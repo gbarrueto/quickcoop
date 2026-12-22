@@ -11,6 +11,7 @@ import {
 	saveSecondaryAccount
 } from '../src/lib/server/db/accounts';
 import { deleteCache, getCache, setCache } from '../src/lib/server/db/kv-cache';
+import { saveSteamAccess } from '../src/lib/server/db/steam-access';
 import {
 	account as accountTable,
 	externalAccounts,
@@ -985,6 +986,12 @@ describe('Turso/libSQL persistence & Hono API', () => {
 
 		const owner = await signUpAndGetCookie('Owner', 'owner@example.com');
 		await saveExternalAccount(deps, owner.userId, 'steam', OWNER);
+		// Another user's saved read must not add to the owner's counts.
+		const other = await signUpAndGetCookie('Other', 'other@example.com');
+		await saveSteamAccess(deps, other.userId, '76561198000000099', {
+			games: [{ appId: 10, name: 'Other', playtimeMinutes: 0 }],
+			friendSteamIds: [FRIEND]
+		});
 
 		const read = (body: Record<string, string>) =>
 			req('/api/steam/access', { method: 'POST', cookie: owner.cookie, body });
@@ -1053,7 +1060,7 @@ describe('Turso/libSQL persistence & Hono API', () => {
 		await expectDbNotToContain(client, token.split('.')[1]);
 	});
 
-	it('links Steam from a session key Steam confirms, never from a Web API key or a key Steam refuses, nor to an account linked elsewhere', async () => {
+	it('links Steam from a session key Steam confirms, never from a key Steam refuses, nor to an account linked elsewhere', async () => {
 		const NEWCOMER = '76561198000000110';
 		const TAKEN = '76561198000000120';
 		const validTokens = new Set([webToken(NEWCOMER), webToken(TAKEN)]);
@@ -1067,15 +1074,13 @@ describe('Turso/libSQL persistence & Hono API', () => {
 		const linkedSteamId = async () =>
 			(await reqJson('/api/me', { cookie: newcomer.cookie })).body.accounts.steamId;
 
-		// A Web API key does not say whose it is: refused before Steam is asked.
-		expect((await read({ apiKey: 'A'.repeat(32) })).status).toBe(409);
-
 		fakeFetch = mockSteamApi({
 			// A public library answers even a forged key; the friend list does not.
+			// Steam leaves out an empty friend list, as for an account with no friends.
 			ownedGames: () => Response.json({ response: { game_count: 1, games: [{ appid: 570 }] } }),
 			friendsListService: (url) =>
 				validTokens.has(url.searchParams.get('access_token') ?? '')
-					? Response.json({ response: { friendslist: { friends: [] } } })
+					? Response.json({ response: {} })
 					: new Response('', { status: 401 }),
 			familyGroup: () => Response.json({ response: {} })
 		});
@@ -1084,7 +1089,25 @@ describe('Turso/libSQL persistence & Hono API', () => {
 		expect((await read({ sessionKey: forged })).status).toBe(400);
 		expect(await linkedSteamId()).toBeNull();
 
+		// An expired session is named as expired, without asking Steam.
+		const expired = await read({ sessionKey: webToken(NEWCOMER, 1_000_000_000) });
+		expect(await expired.json()).toMatchObject({ code: 'access_session_expired' });
+		expect(await linkedSteamId()).toBeNull();
+
 		expect((await read({ sessionKey: webToken(TAKEN) })).status).toBe(409);
+		expect(await linkedSteamId()).toBeNull();
+
+		// The account to confirm: shown, not linked; one held by another user is refused up front.
+		const preview = (sessionKey: string) =>
+			req('/api/steam/access/account', {
+				method: 'POST',
+				cookie: newcomer.cookie,
+				body: { sessionKey }
+			});
+		expect((await preview(webToken(TAKEN))).status).toBe(409);
+		const shown = await preview(webToken(NEWCOMER));
+		expect(shown.status).toBe(200);
+		expect(await shown.json()).toMatchObject({ steamId: NEWCOMER });
 		expect(await linkedSteamId()).toBeNull();
 
 		const res = await read({ sessionKey: webToken(NEWCOMER) });
@@ -1241,11 +1264,11 @@ describe('Turso/libSQL persistence & Hono API', () => {
 		await expectDbNotToContain(client, 'Team Fortress 2');
 	});
 
-	it('reads the games of a player without an account and of their friends with their own key, for their browser only', async () => {
+	it('connects a player without an account from a session Steam confirms, and keeps what it reads for their browser only', async () => {
 		const PLAYER = '76561198000000610';
 		const FRIEND = '76561198000000620';
 		const OTHER = '76561198000000630';
-		const userKey = 'ABCDEF0123456789ABCDEF0123456789';
+		const token = webToken(PLAYER);
 		await upsertListings(deps, 'steam', [
 			makeListing('620', 'Portal 2', {
 				requirements: {},
@@ -1268,43 +1291,54 @@ describe('Turso/libSQL persistence & Hono API', () => {
 		};
 		fakeFetch = mockSteamApi({
 			ownedGames: (url, steamId) => {
-				if (url.searchParams.get('key') !== userKey) return;
+				if (steamId !== PLAYER && url.searchParams.get('access_token') !== token) return;
 				const owned = libraries[steamId];
 				return Response.json({ response: owned ? { game_count: owned.length, games: owned } : {} });
 			},
-			friendList: (url) =>
-				url.searchParams.get('key') === userKey
-					? Response.json({ friendslist: { friends: [{ steamid: FRIEND }] } })
-					: undefined,
+			friendsListService: (url) =>
+				url.searchParams.get('access_token') === token
+					? Response.json({
+							response: {
+								friendslist: { friends: [{ ulfriendid: FRIEND, efriendrelationship: 3 }] }
+							}
+						})
+					: new Response('', { status: 401 }),
 			playerSummaries: () => steamPlayersResponse([FRIEND], 1, { [FRIEND]: 'Friend' })
 		});
 
-		expect(
-			(await req('/api/steam/access/browser', { method: 'POST', body: { apiKey: userKey } })).status
-		).toBe(401);
 		expect(
 			(
 				await req('/api/steam/access/browser', {
 					method: 'POST',
 					cookie: steamProofCookie(PLAYER),
-					body: { sessionKey: webToken(OTHER) }
+					body: { sessionKey: webToken(OTHER), steamId: PLAYER }
 				})
 			).status
 		).toBe(403);
 
+		// A forged session of an account with a public library proves nothing: no cookie for it.
+		const refused = await req('/api/steam/access/browser', {
+			method: 'POST',
+			body: { sessionKey: token.replace('signature-checked-by-steam', 'forged') }
+		});
+		expect(refused.status).toBe(400);
+		expect(refused.headers.get('set-cookie')).toBeNull();
+
 		const { res, body } = await reqJson('/api/steam/access/browser', {
 			method: 'POST',
-			cookie: steamProofCookie(PLAYER),
-			body: { apiKey: userKey }
+			body: { sessionKey: token }
 		});
 		expect(res.status).toBe(200);
+		// The session alone connects the account: this browser can now ask for its library.
+		expect(await libraryStatus(PLAYER)).toBe(401);
+		expect(await libraryStatus(PLAYER, extractCookies(res))).toBe(200);
 		expect(body.games.map((g: { name: string }) => g.name)).toEqual(['Portal 2']);
 		expect(body.friends.map((f: { steamId: string }) => f.steamId)).toEqual([FRIEND]);
 		expect(body.friendLibraries).toEqual([
 			{ steamId: FRIEND, games: [expect.objectContaining({ name: 'Team Fortress 2' })] }
 		]);
 
-		await expectDbNotToContain(client, 'Team Fortress 2', userKey, PLAYER);
+		await expectDbNotToContain(client, 'Team Fortress 2', token, PLAYER);
 	});
 
 	it('reads again from Steam a game flagged as adult for its age rating alone, and counts it', async () => {
@@ -1345,18 +1379,18 @@ describe('Turso/libSQL persistence & Hono API', () => {
 		expect(row.isNsfw).toBe(false);
 	});
 
-	it('serves saved games and friends when Steam keeps them private, and refuses a key that cannot see the library', async () => {
+	it('serves saved games and friends when Steam keeps them private, and refuses a session that cannot see the library', async () => {
 		const OWNER = '76561198000000210';
 		const VIEWER = '76561198000000220';
-		const USER_KEY = 'ABCDEF0123456789ABCDEF0123456789';
-		let keyReadsLibrary = true;
+		const token = webToken(OWNER);
+		let sessionReadsLibrary = true;
 
 		const owner = await signUpAndGetCookie('Saver', 'saver@example.com');
 		await saveExternalAccount(deps, owner.userId, 'steam', OWNER);
 
 		fakeFetch = mockSteamApi({
 			ownedGames: (url) => {
-				if (url.searchParams.get('key') === USER_KEY && keyReadsLibrary) {
+				if (url.searchParams.get('access_token') === token && sessionReadsLibrary) {
 					return Response.json({
 						response: {
 							game_count: 1,
@@ -1364,26 +1398,32 @@ describe('Turso/libSQL persistence & Hono API', () => {
 						}
 					});
 				}
-				// The server's key, or a key of another account, sees nothing of a private library.
+				// The server's key sees nothing of a private library.
 				return Response.json({ response: {} });
 			},
-			friendList: (url) =>
-				url.searchParams.get('key') === USER_KEY
-					? Response.json({ friendslist: { friends: [{ steamid: VIEWER }] } })
+			friendList: () => new Response('', { status: 401 }),
+			friendsListService: (url) =>
+				url.searchParams.get('access_token') === token
+					? Response.json({
+							response: {
+								friendslist: { friends: [{ ulfriendid: VIEWER, efriendrelationship: 3 }] }
+							}
+						})
 					: new Response('', { status: 401 }),
+			familyGroup: () => Response.json({ response: { is_not_member_of_any_group: true } }),
 			playerSummaries: (_, ids) => steamPlayersResponse(ids, 1)
 		});
 
-		const readWithKey = () =>
+		const readWithSession = () =>
 			req('/api/steam/access', {
 				method: 'POST',
 				cookie: owner.cookie,
-				body: { apiKey: USER_KEY.toLowerCase() }
+				body: { sessionKey: `${OWNER}%7C%7C${token}` }
 			});
 
 		expect(await libraryStatus(OWNER, steamProofCookie(VIEWER))).toBe(403);
 
-		const saved = await readWithKey();
+		const saved = await readWithSession();
 		expect(saved.status).toBe(200);
 		expect((await saved.json()).access).toMatchObject({ gameCount: 1, friendCount: 1 });
 
@@ -1404,8 +1444,8 @@ describe('Turso/libSQL persistence & Hono API', () => {
 		expect(friendList.isPrivate).toBe(false);
 		expect(friendList.friends.map((f: { steamId: string }) => f.steamId)).toEqual([VIEWER]);
 
-		keyReadsLibrary = false;
-		expect((await readWithKey()).status).toBe(400);
+		sessionReadsLibrary = false;
+		expect((await readWithSession()).status).toBe(400);
 		expect(await libraryStatus(OWNER, steamProofCookie(VIEWER))).toBe(200);
 
 		await req('/api/steam/disconnect', { method: 'POST', cookie: owner.cookie });

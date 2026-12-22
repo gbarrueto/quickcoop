@@ -229,6 +229,11 @@
 
 	.app-header {
 		height: var(--app-header-h);
+		box-shadow: 0 8px 24px oklch(10% 0.03 270 / 0.35);
+	}
+
+	.app-header,
+	.brand-band {
 		border-bottom: 3px solid var(--color-secondary);
 		background-color: var(--color-primary);
 		background-image: repeating-linear-gradient(
@@ -236,7 +241,6 @@
 			oklch(100% 0 0 / 0.045) 0 2px,
 			transparent 2px 14px
 		);
-		box-shadow: 0 8px 24px oklch(10% 0.03 270 / 0.35);
 	}
 
 	.brand-mark {
@@ -327,6 +331,207 @@
 		}
 	}
 
+	/* A faint comb of the `access-emblem` shape behind the content, fading out towards the top. */
+	.honeycomb {
+		position: relative;
+		isolation: isolate;
+
+		&::before {
+			content: '';
+			position: absolute;
+			inset: 0;
+			z-index: -1;
+			background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='56' height='97' fill='none' stroke='white' stroke-width='1.5'%3E%3Cpath d='M28 0v16.2l28 16.1v32.4L28 80.8 0 64.7V32.3l28-16.1M28 80.8V97'/%3E%3C/svg%3E")
+				center bottom;
+			opacity: 0.07;
+			mask-image: linear-gradient(to top, black, transparent 85%);
+		}
+	}
+
+	/* A two-position switch; `is-full` moves the knob to the right. The knob stretches while pressed. */
+	.access-switch {
+		--knob: 2.75rem;
+		--travel: 3rem;
+		position: relative;
+		width: 6.25rem;
+		height: 3.25rem;
+		cursor: pointer;
+		overflow: hidden;
+		border-radius: 999px;
+		background-color: color-mix(in oklch, var(--color-foreground) 14%, transparent);
+		box-shadow: inset 0 2px 5px oklch(10% 0.03 268 / 0.5);
+		transition: background-color 300ms ease-out;
+
+		&:hover {
+			background-color: color-mix(in oklch, var(--color-foreground) 20%, transparent);
+		}
+		&.is-full {
+			background-color: var(--color-secondary);
+			background-image: repeating-linear-gradient(
+				135deg,
+				oklch(100% 0 0 / 0.14) 0 2px,
+				transparent 2px 8px
+			);
+		}
+		&.is-disabled {
+			@apply cursor-default opacity-60;
+		}
+		.group\/levels:has(:focus-visible) & {
+			outline: 2px solid var(--color-foreground);
+			outline-offset: 3px;
+		}
+	}
+
+	.access-switch-knob {
+		position: absolute;
+		top: 0.25rem;
+		left: 0.25rem;
+		display: grid;
+		place-items: center;
+		width: var(--knob);
+		height: var(--knob);
+		border-radius: 999px;
+		background-color: var(--color-primary);
+		background-image: repeating-linear-gradient(
+			135deg,
+			oklch(100% 0 0 / 0.07) 0 2px,
+			transparent 2px 10px
+		);
+		box-shadow:
+			0 3px 8px oklch(10% 0.03 270 / 0.5),
+			inset 0 1px 0 oklch(100% 0 0 / 0.3);
+		transition:
+			transform 420ms cubic-bezier(0.34, 1.4, 0.64, 1),
+			width 200ms cubic-bezier(0.16, 1, 0.3, 1);
+
+		& svg {
+			transform: rotate(-10deg);
+			transition: transform 420ms cubic-bezier(0.34, 1.56, 0.64, 1) 80ms;
+		}
+		.is-full & {
+			transform: translateX(var(--travel));
+
+			& svg {
+				transform: rotate(10deg);
+			}
+		}
+		.access-switch:active:not(.is-disabled) & {
+			width: calc(var(--knob) + 0.6rem);
+		}
+		.access-switch.is-full:active:not(.is-disabled) & {
+			transform: translateX(calc(var(--travel) - 0.6rem));
+		}
+	}
+
+	/* A hexagonal emblem, dark until `is-lit`. `--delay` staggers a row of them lighting up. */
+	.access-emblem {
+		display: grid;
+		place-items: center;
+		width: 3.5rem;
+		height: 4rem;
+		clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%);
+		background: color-mix(in oklch, var(--color-foreground) 16%, transparent);
+		transform: scale(0.88);
+		transition:
+			transform 420ms cubic-bezier(0.34, 1.56, 0.64, 1),
+			background-color 260ms ease-out,
+			color 260ms ease-out;
+
+		button:hover > &:not(.is-lit) {
+			background: color-mix(in oklch, var(--color-foreground) 24%, transparent);
+			transform: scale(0.95);
+		}
+		&.is-lit {
+			background-color: var(--color-secondary);
+			background-image: repeating-linear-gradient(
+				135deg,
+				oklch(100% 0 0 / 0.14) 0 2px,
+				transparent 2px 8px
+			);
+			color: var(--color-background);
+			transform: none;
+			transition-delay: var(--delay, 0ms);
+		}
+		button:hover > &.is-lit {
+			filter: brightness(1.12);
+		}
+	}
+
+	/* The cable between the two marks of a connect dialog; thicker with full access. */
+	.access-cable {
+		position: relative;
+		overflow: hidden;
+		height: 4px;
+		background: var(--color-secondary);
+		transition: height 420ms cubic-bezier(0.34, 1.56, 0.64, 1);
+
+		&.is-full {
+			height: 14px;
+			background-image: repeating-linear-gradient(
+				135deg,
+				oklch(100% 0 0 / 0.18) 0 2px,
+				transparent 2px 8px
+			);
+		}
+		&.is-full::after {
+			content: '';
+			position: absolute;
+			inset: 0;
+			background: linear-gradient(
+				100deg,
+				transparent 30%,
+				oklch(100% 0 0 / 0.55) 50%,
+				transparent 70%
+			);
+			transform: translateX(-120%);
+			animation: access-track-glint 700ms ease-out 250ms both;
+		}
+	}
+
+	.access-track-fill {
+		position: relative;
+		overflow: hidden;
+		background:
+			repeating-linear-gradient(135deg, oklch(100% 0 0 / 0.18) 0 2px, transparent 2px 8px),
+			var(--color-secondary);
+		box-shadow: 0 0 12px color-mix(in oklch, var(--color-secondary) 45%, transparent);
+		transition: width 900ms cubic-bezier(0.16, 1, 0.3, 1);
+
+		/* One sweep after the fill lands. */
+		&::after {
+			content: '';
+			position: absolute;
+			inset: 0;
+			background: linear-gradient(
+				100deg,
+				transparent 30%,
+				oklch(100% 0 0 / 0.55) 50%,
+				transparent 70%
+			);
+			transform: translateX(-120%);
+			animation: access-track-glint 900ms ease-out 700ms both;
+		}
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		.access-switch,
+		.access-switch-knob,
+		.access-switch-knob svg,
+		.access-emblem,
+		.access-cable {
+			transition: none;
+		}
+		.access-cable.is-full::after {
+			display: none;
+		}
+		.access-track-fill {
+			transition: none;
+			&::after {
+				display: none;
+			}
+		}
+	}
+
 	.nav-link {
 		@apply inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-full px-2.5 text-sm whitespace-nowrap text-foreground/80 transition-colors duration-150;
 
@@ -344,6 +549,12 @@
 		&:hover {
 			@apply text-secondary;
 		}
+	}
+}
+
+@keyframes access-track-glint {
+	to {
+		transform: translateX(120%);
 	}
 }
 

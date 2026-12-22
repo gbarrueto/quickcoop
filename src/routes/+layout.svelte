@@ -12,19 +12,10 @@
 	import StoreConnectDialog from '$lib/components/landing/StoreConnectDialog.svelte';
 	import SpecsDialog from '$lib/components/matching/SpecsDialog.svelte';
 	import * as m from '$lib/paraglide/messages.js';
-	import type { AccountStore } from '$lib/platforms';
 	import { queryClient } from '$lib/query-client.svelte';
 	import { sessionStore, type GlobalDialog } from '$lib/stores/session.svelte';
 
 	let { children }: { children: Snippet } = $props();
-	let storeDialog = $state<AccountStore>('steam');
-
-	$effect.pre(() => {
-		if (sessionStore.activeDialog === 'steam' || sessionStore.activeDialog === 'epic') {
-			storeDialog = sessionStore.activeDialog;
-		}
-	});
-
 	function openBinding(dialog: GlobalDialog) {
 		return {
 			get: () => sessionStore.activeDialog === dialog,
@@ -36,6 +27,7 @@
 	}
 
 	const authBinding = openBinding('auth');
+	const epicBinding = openBinding('epic');
 	const importBinding = openBinding('import');
 	const familyBinding = openBinding('family');
 	const accessBinding = openBinding('steam-access');
@@ -71,17 +63,7 @@
 	{@render children()}
 
 	<AuthDialog bind:open={authBinding.get, authBinding.set} />
-	<StoreConnectDialog
-		store={storeDialog}
-		bind:open={
-			() => sessionStore.activeDialog === 'steam' || sessionStore.activeDialog === 'epic',
-			(open) => {
-				if (!open && (sessionStore.activeDialog === 'steam' || sessionStore.activeDialog === 'epic')) {
-					sessionStore.activeDialog = null;
-				}
-			}
-		}
-	/>
+	<StoreConnectDialog store="epic" bind:open={epicBinding.get, epicBinding.set} />
 	<ImportGamesDialog bind:open={importBinding.get, importBinding.set} />
 	<SteamFamilyDialog bind:open={familyBinding.get, familyBinding.set} />
 	<SteamAccessDialog bind:open={accessBinding.get, accessBinding.set} />

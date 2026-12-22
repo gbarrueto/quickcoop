@@ -17,6 +17,8 @@ type LocalAppState = {
 	importedGames: ImportedGame[];
 	playerSpecs: PlayerSystemSpecs | null;
 	mergedFriendGroups: MergedFriendGroup[];
+	/** Whether the Steam access dialog shows the how-to steps next to each way to read. */
+	showSteamSteps: boolean;
 };
 
 const nonEmptyStr = z.string().check(z.trim(), z.minLength(1));
@@ -68,7 +70,8 @@ function defaultState(): LocalAppState {
 		hasGamePass: false,
 		importedGames: [],
 		playerSpecs: null,
-		mergedFriendGroups: []
+		mergedFriendGroups: [],
+		showSteamSteps: true
 	};
 }
 
@@ -79,7 +82,8 @@ const localStateSchema: z.ZodMiniType<LocalAppState> = z.catch(
 		hasGamePass: z.catch(z.boolean(), false),
 		importedGames: validItems(importedGameSchema),
 		playerSpecs: z.transform(sanitizePlayerSpecs),
-		mergedFriendGroups: validItems(mergedGroupSchema)
+		mergedFriendGroups: validItems(mergedGroupSchema),
+		showSteamSteps: z.catch(z.boolean(), true)
 	}),
 	defaultState
 );

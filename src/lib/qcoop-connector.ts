@@ -1,5 +1,5 @@
 export const CONNECTOR_STORE_URL =
-	'https://chromewebstore.google.com/detail/quickcoop-epic-connector/ibmloahikjidoineflnicphldfjaaljg';
+	'https://chromewebstore.google.com/detail/qcoop-connector/ibmloahikjidoineflnicphldfjaaljg';
 
 /** What the installed extension announces: older versions only know Epic. */
 export type ConnectorInfo = { version: string | null; features: string[] };

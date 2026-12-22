@@ -159,10 +159,13 @@ export function steamLibrary(
 	const params = new URLSearchParams({ steamId });
 	if (opts?.enrich === false) params.set('enrich', 'false');
 	if (opts?.onProgress && opts.enrich !== false) params.set('stream', '1');
-	return fetchJsonOrNdjson<{ steamId: string; isPrivate: boolean; games: GameCard[] }>(
-		`/api/steam/library?${params}`,
-		opts?.onProgress
-	);
+	return fetchJsonOrNdjson<{
+		steamId: string;
+		isPrivate: boolean;
+		/** When the games come from a read saved with the owner's own access, because Steam hides them. */
+		savedAt: number | null;
+		games: GameCard[];
+	}>(`/api/steam/library?${params}`, opts?.onProgress);
 }
 
 export function epicLibrary(opts?: { onProgress?: (progress: LibraryLoadProgress) => void }) {

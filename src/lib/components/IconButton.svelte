@@ -10,6 +10,7 @@
 		busy = false,
 		href,
 		count = 0,
+		attention,
 		...rest
 	}: {
 		/** Accessible name, also shown as the tooltip on hover and keyboard focus. */
@@ -25,12 +26,16 @@
 		href?: string;
 		/** Shown in a corner badge and added to the name when above zero, such as active filters. */
 		count?: number;
+		/** Marks the button with a caution dot and adds this to the name, such as a state to fix. */
+		attention?: string;
 	} & Omit<HTMLButtonAttributes, 'aria-label' | 'children' | 'class' | 'type'> = $props();
 
 	const HOVER_DELAY_MS = 300;
 	const GAP_PX = 6;
 
-	let name = $derived(count > 0 ? `${label} (${count})` : label);
+	let name = $derived(
+		count > 0 ? `${label} (${count})` : attention ? `${label} (${attention})` : label
+	);
 
 	let button: HTMLElement | undefined;
 	let tip: HTMLSpanElement | undefined;
@@ -105,6 +110,11 @@
 			>
 				{count}
 			</span>
+		{:else if attention}
+			<span
+				aria-hidden="true"
+				class="absolute top-0 right-0 h-2.5 w-2.5 rounded-full bg-[oklch(85%_0.12_80)] ring-2 ring-card"
+			></span>
 		{/if}
 	</svelte:element>
 	<span

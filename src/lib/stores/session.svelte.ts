@@ -1,5 +1,6 @@
 import { clearSteamReads, steamReader } from '$lib/steam-read-cache';
 import { goto } from '$app/navigation';
+import { tick } from 'svelte';
 import { DEFAULT_PLAYER_SPECS, sanitizePlayerSpecs } from '$lib/domain/specs';
 import type { SteamCurrency } from '$lib/domain/currency';
 import { browser } from '$app/environment';
@@ -8,19 +9,12 @@ import { api, unwrap, type PendingGuestConnections } from '$lib/api-client';
 import { errorMessage, translateApiError } from '$lib/api-errors';
 import { getAuthClient } from '$lib/auth-client';
 import { clearLocalState, loadLocalState, saveLocalState } from '$lib/domain/local-state';
+import { formatDateTime } from '$lib/format';
 import * as m from '$lib/paraglide/messages.js';
-import { getLocale } from '$lib/paraglide/runtime.js';
 import { queryClient } from '$lib/query-client.svelte';
 import type { AuthUser, ImportedGame, PlayerSystemSpecs } from '$lib/types';
 
-export type GlobalDialog =
-	| 'auth'
-	| 'steam'
-	| 'epic'
-	| 'import'
-	| 'family'
-	| 'steam-access'
-	| 'specs';
+export type GlobalDialog = 'auth' | 'epic' | 'import' | 'family' | 'steam-access' | 'specs';
 
 class SessionStore {
 	user = $state<AuthUser | null>(null);
@@ -30,11 +24,7 @@ class SessionStore {
 	epicLastSyncedAt = $state<number | null>(null);
 	/** When the Epic library was last read, as the player's locale writes a date and time. */
 	epicLastSyncedLabel = $derived(
-		this.epicLastSyncedAt === null
-			? null
-			: new Intl.DateTimeFormat(getLocale(), { dateStyle: 'medium', timeStyle: 'short' }).format(
-					new Date(this.epicLastSyncedAt)
-				)
+		this.epicLastSyncedAt === null ? null : formatDateTime(this.epicLastSyncedAt)
 	);
 	epicNeedsResync = $state(false);
 	hasGamePass = $state(false);
@@ -127,7 +117,8 @@ class SessionStore {
 	setSteamId(id: string | null): void {
 		this.steamId = id;
 		saveLocalState({ steamId: id });
-		void queryClient.invalidateQueries({ queryKey: ['steam'] });
+		// After the flush, queries keyed by the old account are disabled and are not fetched again.
+		void tick().then(() => queryClient.invalidateQueries({ queryKey: ['steam'] }));
 	}
 
 	private clearEpicState(): void {
@@ -229,8 +220,11 @@ class SessionStore {
 		try {
 			await unwrap(api.steam.disconnect.$post());
 		} finally {
+			if (reader) await clearSteamReads(reader);
 			this.setSteamId(null);
-			if (reader) void clearSteamReads(reader);
+			// Removing a query still on screen would fetch it again, so its view lets go of it first.
+			await tick();
+			queryClient.removeQueries({ queryKey: ['me', 'steam-access'] });
 		}
 	}
 
