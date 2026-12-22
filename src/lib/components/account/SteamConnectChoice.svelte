@@ -23,12 +23,12 @@
 	let full = $derived(choice === 'session');
 	/** What QuickCoop can read, each with the lowest level that includes it. */
 	let reads = $derived([
-		{ level: 'public', icon: Globe, label: m.access_emblem_public() },
-		{ level: 'session', icon: LibraryBig, label: m.access_feature_library() },
-		{ level: 'session', icon: Users, label: m.access_feature_friends_only() },
+		{ level: 'public', icon: Globe, label: m.access_emblem_public(), detail: m.access_detail_public() },
+		{ level: 'session', icon: LibraryBig, label: m.access_feature_library(), detail: m.access_detail_library() },
+		{ level: 'session', icon: Users, label: m.access_feature_friends_only(), detail: m.access_detail_friends_only() },
 		// QuickCoop keeps a Steam family only with an account.
 		...(sessionStore.user
-			? [{ level: 'session', icon: House, label: m.access_feature_family() }]
+			? [{ level: 'session', icon: House, label: m.access_feature_family(), detail: m.access_detail_family() }]
 			: [])
 	]);
 
@@ -39,6 +39,28 @@
 				level === 'session' || read.level === 'public' ? `steam-access-read-${index}` : ''
 			)
 			.join(' ');
+	}
+
+	const GAP_PX = 8;
+
+	/** Centers an emblem's detail over it, or under it when there is no room above. */
+	function placeDetail(event: ToggleEvent & { currentTarget: HTMLElement }) {
+		const detail = event.currentTarget;
+		const anchor = detail.previousElementSibling?.getBoundingClientRect();
+		if (event.newState !== 'open' || !anchor) {
+			delete detail.dataset.shown;
+			return;
+		}
+		const box = detail.getBoundingClientRect();
+		const above = anchor.top - box.height - GAP_PX;
+		const centered = anchor.left + (anchor.width - box.width) / 2;
+		detail.style.top = `${above >= GAP_PX ? above : anchor.bottom + GAP_PX}px`;
+		detail.style.left = `${Math.max(GAP_PX, Math.min(centered, innerWidth - box.width - GAP_PX))}px`;
+		detail.dataset.shown = '';
+	}
+
+	function hideDetail() {
+		document.querySelector<HTMLElement>('[id^="steam-access-detail-"]:popover-open')?.hidePopover();
 	}
 
 	let waiting = $state(false);
@@ -68,6 +90,8 @@
 		else if (res.error) error = res.error;
 	}
 </script>
+
+<svelte:window onscrollcapture={hideDetail} onresize={hideDetail} />
 
 {#snippet levelOption(level: (typeof LEVELS)[number])}
 	{@const chosen = choice === level.id}
@@ -140,23 +164,34 @@
 	<div class="grid auto-cols-fr grid-flow-col gap-1.5">
 		{#each reads as read, index (read.label)}
 			{@const lit = full || read.level === 'public'}
-			<label
-				for={lit ? undefined : 'steam-access-session'}
-				class="flex flex-col items-center gap-2 text-center {lit ? '' : 'cursor-pointer'}"
-				style:--delay="{index * 80}ms"
-			>
-				<span class="access-emblem" class:is-lit={lit}>
-					<read.icon class="h-6 w-6" aria-hidden="true" />
-				</span>
-				<span
-					id="steam-access-read-{index}"
-					class="text-xs leading-snug text-balance transition-colors duration-300 {lit
-						? 'text-foreground'
-						: 'text-muted-foreground'}"
+			<div>
+				<button
+					type="button"
+					popovertarget="steam-access-detail-{index}"
+					class="flex w-full cursor-pointer flex-col items-center gap-2 rounded-xl text-center"
+					style:--delay="{index * 80}ms"
 				>
-					{read.label}
-				</span>
-			</label>
+					<span class="access-emblem" class:is-lit={lit}>
+						<read.icon class="h-6 w-6" aria-hidden="true" />
+					</span>
+					<span
+						id="steam-access-read-{index}"
+						class="text-xs leading-snug text-balance transition-colors duration-300 {lit
+							? 'text-foreground'
+							: 'text-muted-foreground'}"
+					>
+						{read.label}
+					</span>
+				</button>
+				<div
+					id="steam-access-detail-{index}"
+					popover="auto"
+					ontoggle={placeDetail}
+					class="fixed inset-auto m-0 w-64 max-w-[calc(100vw-1rem)] rounded-xl border border-border bg-popover px-4 py-3 text-left text-sm text-pretty text-popover-foreground opacity-0 shadow-panel transition-opacity duration-150 data-shown:opacity-100 motion-reduce:transition-none"
+				>
+					{read.detail}
+				</div>
+			</div>
 		{/each}
 	</div>
 

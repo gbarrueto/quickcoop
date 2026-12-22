@@ -437,7 +437,7 @@
 			background-color 260ms ease-out,
 			color 260ms ease-out;
 
-		label:hover > &:not(.is-lit) {
+		button:hover > &:not(.is-lit) {
 			background: color-mix(in oklch, var(--color-foreground) 24%, transparent);
 			transform: scale(0.95);
 		}
@@ -451,6 +451,9 @@
 			color: var(--color-background);
 			transform: none;
 			transition-delay: var(--delay, 0ms);
+		}
+		button:hover > &.is-lit {
+			filter: brightness(1.12);
 		}
 	}
 

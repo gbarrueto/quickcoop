@@ -63,7 +63,8 @@
 
 	let linkedBefore = $state(false);
 	let done = $state(false);
-	let reading = $state(false);
+	/** The action in progress: a read by its source, or forgetting the saved read. */
+	let reading = $state<'connector' | 'session' | 'forget' | null>(null);
 	let checking = $state(false);
 	let actionError = $state<string | null>(null);
 	let dismissedLoadErrorAt = $state(0);
@@ -167,12 +168,12 @@
 	}
 
 	async function runRead(input: Parameters<typeof readSteamAccess>[0], confirmed = false) {
-		reading = true;
+		reading = input === 'connector' ? 'connector' : 'session';
 		actionError = null;
 		switchingAccount = false;
 		dismissedLoadErrorAt = steamAccess.loadError?.updatedAt ?? 0;
 		const res = await readSteamAccess(input, confirmed);
-		reading = false;
+		reading = null;
 		if (!res.ok) {
 			if ('confirm' in res) toConfirm = res.confirm;
 			else actionError = res.error;
@@ -202,11 +203,11 @@
 	}
 
 	async function removeAccess() {
-		reading = true;
+		reading = 'forget';
 		actionError = null;
 		dismissedLoadErrorAt = steamAccess.loadError?.updatedAt ?? 0;
 		const res = await removeSteamAccess();
-		reading = false;
+		reading = null;
 		if (!res.ok) {
 			actionError = res.error;
 			return;
@@ -288,8 +289,8 @@
 			placeholder={m.access_session_input_placeholder()}
 			class="h-11 min-w-0 flex-1 rounded-full bg-background/70 px-4 text-sm text-foreground shadow-inset-well placeholder:text-muted-foreground focus:ring-2 focus:ring-ring/50 focus:outline-none"
 		/>
-		<button type="submit" disabled={!credential.trim() || reading} class="pill-btn h-11 shrink-0">
-			{reading ? m.access_reading() : m.access_read_account()}
+		<button type="submit" disabled={!credential.trim() || reading !== null} class="pill-btn h-11 shrink-0">
+			{reading === 'session' ? m.access_reading() : m.access_read_account()}
 		</button>
 	</div>
 {/snippet}
@@ -405,10 +406,10 @@
 			<button
 				type="button"
 				onclick={() => void runRead('connector')}
-				disabled={reading}
+				disabled={reading !== null}
 				class="pill-btn is-accent self-center"
 			>
-				{reading
+				{reading === 'connector'
 					? m.access_reading_steam()
 					: linked
 						? m.access_sync_with_connector()
@@ -579,7 +580,7 @@
 				<button
 					type="button"
 					onclick={() => void confirmAccount()}
-					disabled={reading}
+					disabled={reading !== null}
 					class="pill-btn is-accent gap-2"
 				>
 					{reading ? m.access_reading_steam() : m.access_confirm_yes()}
@@ -624,7 +625,7 @@
 	{:else if choosing}
 		<SteamConnectChoice bind:choice onfull={() => goTo('full')} />
 	{:else}
-		<div class="flex flex-col gap-6 p-5 sm:p-6">
+		<div class="honeycomb flex flex-col gap-6 p-5 sm:p-6">
 			{#if step === 'full'}
 				{@render stepHeader(m.account_level_session())}
 				{@render connectorBlock()}
@@ -654,8 +655,8 @@
 						label={m.access_forget_btn()}
 						icon={Trash2}
 						danger
-						busy={reading}
-						disabled={reading || disconnecting}
+						busy={reading === 'forget'}
+						disabled={reading !== null || disconnecting}
 						onclick={() => void removeAccess()}
 					/>
 				{/if}
@@ -665,7 +666,7 @@
 						icon={Unplug}
 						danger
 						busy={disconnecting}
-						disabled={reading || disconnecting}
+						disabled={reading !== null || disconnecting}
 						onclick={() => void disconnect()}
 					/>
 				{/if}
