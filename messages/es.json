@@ -449,6 +449,7 @@
 	"access_intro": "Elige cuánto puede leer QuickCoop de tu cuenta de Steam. Puedes cambiarlo después.",
 	"access_emblem_public": "Perfil público",
 	"access_not_included": "no incluido",
+	"access_reads_heading": "QuickCoop podrá leer",
 	"access_choose_full": "Continuar con acceso completo",
 	"access_sync_title": "Sincronizar Steam",
 	"access_sync_with_connector": "Sincronizar con QCoop Connector",

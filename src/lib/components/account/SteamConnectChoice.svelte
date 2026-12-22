@@ -1,7 +1,6 @@
 <script lang="ts">
-	import { Gamepad2, Globe, House, LibraryBig, Users } from '@lucide/svelte';
+	import { Check, Gamepad2, Globe, House, LibraryBig, Users, X } from '@lucide/svelte';
 	import { runAuthPopup, type RunningAuthPopup } from '$lib/auth-popup';
-	import AccessTrack, { node } from '$lib/components/account/AccessTrack.svelte';
 	import * as m from '$lib/paraglide/messages.js';
 	import { STORES } from '$lib/platforms';
 	import { sessionStore } from '$lib/stores/session.svelte';
@@ -17,17 +16,17 @@
 	} = $props();
 
 	const LEVELS = [
-		{ id: 'public', label: m.access_track_public },
-		{ id: 'session', label: m.access_track_full }
+		{ id: 'public', label: m.access_track_public, needs: m.access_fact_public_signin },
+		{ id: 'session', label: m.access_track_full, needs: m.access_fact_full_needs }
 	] as const;
 
 	let full = $derived(choice === 'session');
-	let emblems = $derived([
-		{ icon: Globe, label: m.access_emblem_public(), lit: true },
-		{ icon: LibraryBig, label: m.access_feature_library(), lit: full },
-		{ icon: Users, label: m.access_feature_friends_only(), lit: full },
+	let reads = $derived([
+		{ icon: Globe, label: m.access_emblem_public(), included: true },
+		{ icon: LibraryBig, label: m.access_feature_library(), included: full },
+		{ icon: Users, label: m.access_feature_friends_only(), included: full },
 		// QuickCoop keeps a Steam family only with an account.
-		...(sessionStore.user ? [{ icon: House, label: m.access_feature_family(), lit: full }] : [])
+		...(sessionStore.user ? [{ icon: House, label: m.access_feature_family(), included: full }] : [])
 	]);
 
 	let waiting = $state(false);
@@ -72,65 +71,57 @@
 <div class="flex flex-col gap-6 px-5 pt-5 pb-6 sm:px-6">
 	<p class="text-center text-sm text-balance text-muted-foreground">{m.access_intro()}</p>
 
-	<AccessTrack steps={LEVELS.length} current={full ? 1 : 0}>
-		<div role="radiogroup" aria-label={m.access_track_heading()} class="relative grid grid-cols-2">
-			{#each LEVELS as level, index (level.id)}
-				<label
-					class="group flex cursor-pointer flex-col items-center gap-2 rounded-xl pb-1 has-focus-visible:outline-2 has-focus-visible:outline-offset-4"
-				>
-					<input
-						type="radio"
-						name="steam-access-level"
-						value={level.id}
-						bind:group={choice}
-						disabled={waiting}
-						aria-describedby={choice === level.id ? 'steam-access-emblems' : undefined}
-						class="sr-only"
-					/>
-					{@render node(index === 0 || full, choice === level.id)}
-					<span
-						class="text-[15px] font-semibold transition-colors group-hover:text-foreground {choice ===
-						level.id
-							? 'text-foreground'
-							: 'text-muted-foreground'}"
-					>
-						{level.label()}
-					</span>
-				</label>
-			{/each}
-		</div>
-	</AccessTrack>
-
-	<ul id="steam-access-emblems" class="grid auto-cols-fr grid-flow-col gap-2">
-		{#each emblems as emblem, index (emblem.label)}
-			<li class="flex flex-col items-center gap-2 text-center">
-				<span
-					class="access-emblem"
-					class:is-lit={emblem.lit}
-					style:--delay="{full ? index * 90 : 0}ms"
-				>
-					<emblem.icon class="h-6 w-6" aria-hidden="true" />
+	<div role="radiogroup" aria-label={m.access_track_heading()} class="grid grid-cols-2 gap-3">
+		{#each LEVELS as level (level.id)}
+			<label class="choice-card" class:is-disabled={waiting}>
+				<input
+					type="radio"
+					name="steam-access-level"
+					value={level.id}
+					bind:group={choice}
+					disabled={waiting}
+					aria-describedby="steam-access-needs-{level.id}{choice === level.id
+						? ' steam-access-reads'
+						: ''}"
+					class="sr-only"
+				/>
+				<span class="flex items-center justify-between gap-2">
+					<span class="text-base font-semibold">{level.label()}</span>
+					<span class="choice-dot" aria-hidden="true"></span>
 				</span>
-				<span
-					class="text-xs leading-snug text-balance transition-colors duration-300 {emblem.lit
-						? 'text-foreground'
-						: 'text-muted-foreground'}"
-				>
-					{emblem.label}
-					{#if !emblem.lit}<span class="sr-only">({m.access_not_included()})</span>{/if}
+				<span id="steam-access-needs-{level.id}" class="text-[13px] leading-snug text-foreground/75">
+					{level.needs()}
 				</span>
-			</li>
+			</label>
 		{/each}
-	</ul>
+	</div>
+
+	<section class="flex flex-col gap-3" aria-labelledby="steam-access-reads-title">
+		<h3 id="steam-access-reads-title" class="text-sm font-semibold">{m.access_reads_heading()}</h3>
+		<ul id="steam-access-reads" class="flex flex-col gap-2.5">
+			{#each reads as read, index (read.label)}
+				<li
+					class="access-read"
+					class:is-included={read.included}
+					style:--delay="{full ? index * 70 : 0}ms"
+				>
+					<read.icon class="h-4.5 w-4.5 shrink-0" aria-hidden="true" />
+					<span class="flex-1">{read.label}</span>
+					{#if read.included}
+						<Check class="access-read-mark h-4 w-4 shrink-0" strokeWidth={3} aria-hidden="true" />
+					{:else}
+						<X class="h-4 w-4 shrink-0" aria-hidden="true" />
+						<span class="sr-only">({m.access_not_included()})</span>
+					{/if}
+				</li>
+			{/each}
+		</ul>
+	</section>
 
 	<div class="flex flex-col items-center gap-3 border-t border-border/60 pt-5">
-		<p class="text-center text-sm text-muted-foreground" aria-live="polite">
-			{waiting
+		<p class="text-center text-sm text-muted-foreground empty:hidden" aria-live="polite">{waiting
 				? m.steam_waiting()
-				: full
-					? m.access_fact_full_needs()
-					: m.access_fact_public_signin()}
-		</p>
+				: ''}</p>
 		<div class="flex h-11 items-center">
 			{#if full}
 				<button type="button" onclick={onfull} class="pill-btn is-accent">

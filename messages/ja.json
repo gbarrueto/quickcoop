@@ -449,6 +449,7 @@
 	"access_intro": "QuickCoop が Steam アカウントから読み取れる範囲を選んでください。後で変更できます。",
 	"access_emblem_public": "公開プロフィール",
 	"access_not_included": "対象外",
+	"access_reads_heading": "QuickCoop が読み取れる情報",
 	"access_choose_full": "フルアクセスで続ける",
 	"access_sync_title": "Steam を同期",
 	"access_sync_with_connector": "QCoop Connector で同期",

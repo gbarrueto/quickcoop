@@ -331,30 +331,56 @@
 		}
 	}
 
-	/* A hexagonal emblem, dark until `is-lit`. `--delay` staggers a row of them. */
-	.access-emblem {
-		display: grid;
-		place-items: center;
-		width: 3.5rem;
-		height: 4rem;
-		clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%);
-		background: color-mix(in oklch, var(--color-foreground) 9%, transparent);
-		color: var(--color-muted-foreground);
-		transform: scale(0.88);
-		transition:
-			transform 420ms cubic-bezier(0.34, 1.56, 0.64, 1) var(--delay, 0ms),
-			background-color 260ms ease-out var(--delay, 0ms),
-			color 260ms ease-out var(--delay, 0ms);
+	/* One option of a choice, around a visually hidden radio. */
+	.choice-card {
+		@apply flex cursor-pointer flex-col gap-1.5 rounded-2xl border-2 border-foreground/20 bg-foreground/8 p-3.5 text-left transition-colors duration-200;
 
-		&.is-lit {
-			background-color: var(--color-secondary);
-			background-image: repeating-linear-gradient(
-				135deg,
-				oklch(100% 0 0 / 0.14) 0 2px,
-				transparent 2px 8px
-			);
-			color: var(--color-background);
+		&:hover {
+			@apply border-foreground/45 bg-foreground/14;
+		}
+		&:has(:checked) {
+			border-color: oklch(68% 0.19 309.862);
+			background: color-mix(in oklch, var(--color-primary) 38%, transparent);
+		}
+		&:has(:focus-visible) {
+			outline: 2px solid var(--color-foreground);
+			outline-offset: 3px;
+		}
+		&.is-disabled {
+			@apply cursor-default opacity-60;
+		}
+	}
+
+	.choice-dot {
+		@apply grid size-5 shrink-0 place-items-center rounded-full border-2 border-foreground/50;
+
+		&::after {
+			content: '';
+			@apply size-2.5 rounded-full bg-foreground;
+			transform: scale(0);
+			transition: transform 200ms cubic-bezier(0.16, 1, 0.3, 1);
+		}
+		.choice-card:has(:checked) & {
+			@apply border-foreground;
+		}
+		.choice-card:has(:checked) &::after {
 			transform: none;
+		}
+	}
+
+	/* A line of what an access level reads. `--delay` staggers a list of them. */
+	.access-read {
+		@apply flex items-center gap-3 text-sm text-muted-foreground;
+		transition: color 260ms ease-out var(--delay, 0ms);
+
+		&.is-included {
+			@apply text-foreground;
+		}
+		&.is-included svg {
+			color: oklch(83% 0.1 165);
+		}
+		& .access-read-mark {
+			animation: access-read-mark 320ms cubic-bezier(0.16, 1, 0.3, 1) var(--delay, 0ms) backwards;
 		}
 	}
 
@@ -384,8 +410,12 @@
 	}
 
 	@media (prefers-reduced-motion: reduce) {
-		.access-emblem {
+		.choice-dot::after,
+		.access-read {
 			transition: none;
+		}
+		.access-read .access-read-mark {
+			animation: none;
 		}
 		.access-track-fill {
 			transition: none;
@@ -412,6 +442,13 @@
 		&:hover {
 			@apply text-secondary;
 		}
+	}
+}
+
+@keyframes access-read-mark {
+	from {
+		opacity: 0;
+		transform: scale(0.4);
 	}
 }
 
