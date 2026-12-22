@@ -333,14 +333,25 @@
 
 	/* One option of a choice, around a visually hidden radio. */
 	.choice-card {
-		@apply flex cursor-pointer flex-col gap-1.5 rounded-2xl border-2 border-foreground/20 bg-foreground/8 p-3.5 text-left transition-colors duration-200;
+		@apply flex cursor-pointer flex-col gap-3 rounded-2xl border-2 border-foreground/20 bg-foreground/8 p-3.5 text-left;
+		background-image: repeating-linear-gradient(
+			135deg,
+			oklch(100% 0 0 / 0.045) 0 2px,
+			transparent 2px 14px
+		);
+		transition:
+			transform 200ms cubic-bezier(0.16, 1, 0.3, 1),
+			border-color 200ms ease-out,
+			background-color 200ms ease-out;
 
 		&:hover {
 			@apply border-foreground/45 bg-foreground/14;
 		}
+		&:active {
+			transform: scale(0.985);
+		}
 		&:has(:checked) {
-			border-color: oklch(68% 0.19 309.862);
-			background: color-mix(in oklch, var(--color-primary) 38%, transparent);
+			@apply border-secondary bg-primary;
 		}
 		&:has(:focus-visible) {
 			outline: 2px solid var(--color-foreground);
@@ -368,19 +379,64 @@
 		}
 	}
 
-	/* A line of what an access level reads. `--delay` staggers a list of them. */
-	.access-read {
-		@apply flex items-center gap-3 text-sm text-muted-foreground;
-		transition: color 260ms ease-out var(--delay, 0ms);
+	/* A hexagonal emblem on a `choice-card`, lit while its card is chosen. `--delay` staggers a row. */
+	.access-emblem {
+		display: grid;
+		place-items: center;
+		width: 3rem;
+		height: 3.4rem;
+		clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%);
+		background: color-mix(in oklch, var(--color-foreground) 16%, transparent);
+		transform: scale(0.88);
+		transition:
+			transform 420ms cubic-bezier(0.34, 1.56, 0.64, 1),
+			background-color 260ms ease-out,
+			color 260ms ease-out;
 
-		&.is-included {
-			@apply text-foreground;
+		.choice-card:hover & {
+			transform: scale(0.95);
 		}
-		&.is-included svg {
-			color: oklch(83% 0.1 165);
+		.choice-card:has(:checked) & {
+			background-color: var(--color-secondary);
+			background-image: repeating-linear-gradient(
+				135deg,
+				oklch(100% 0 0 / 0.14) 0 2px,
+				transparent 2px 8px
+			);
+			color: var(--color-background);
+			transform: none;
+			transition-delay: var(--delay, 0ms);
 		}
-		& .access-read-mark {
-			animation: access-read-mark 320ms cubic-bezier(0.16, 1, 0.3, 1) var(--delay, 0ms) backwards;
+	}
+
+	/* The cable between the two marks of a connect dialog; thicker with full access. */
+	.access-cable {
+		position: relative;
+		overflow: hidden;
+		height: 4px;
+		background: var(--color-secondary);
+		transition: height 420ms cubic-bezier(0.34, 1.56, 0.64, 1);
+
+		&.is-full {
+			height: 14px;
+			background-image: repeating-linear-gradient(
+				135deg,
+				oklch(100% 0 0 / 0.18) 0 2px,
+				transparent 2px 8px
+			);
+		}
+		&.is-full::after {
+			content: '';
+			position: absolute;
+			inset: 0;
+			background: linear-gradient(
+				100deg,
+				transparent 30%,
+				oklch(100% 0 0 / 0.55) 50%,
+				transparent 70%
+			);
+			transform: translateX(-120%);
+			animation: access-track-glint 700ms ease-out 250ms both;
 		}
 	}
 
@@ -410,12 +466,14 @@
 	}
 
 	@media (prefers-reduced-motion: reduce) {
+		.choice-card,
 		.choice-dot::after,
-		.access-read {
+		.access-emblem,
+		.access-cable {
 			transition: none;
 		}
-		.access-read .access-read-mark {
-			animation: none;
+		.access-cable.is-full::after {
+			display: none;
 		}
 		.access-track-fill {
 			transition: none;
@@ -442,13 +500,6 @@
 		&:hover {
 			@apply text-secondary;
 		}
-	}
-}
-
-@keyframes access-read-mark {
-	from {
-		opacity: 0;
-		transform: scale(0.4);
 	}
 }
 

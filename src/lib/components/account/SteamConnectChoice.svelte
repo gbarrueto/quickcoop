@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Check, Gamepad2, Globe, House, LibraryBig, Users, X } from '@lucide/svelte';
+	import { Gamepad2, Globe, House, LibraryBig, Users } from '@lucide/svelte';
 	import { runAuthPopup, type RunningAuthPopup } from '$lib/auth-popup';
 	import * as m from '$lib/paraglide/messages.js';
 	import { STORES } from '$lib/platforms';
@@ -15,18 +15,27 @@
 		onfull: () => void;
 	} = $props();
 
-	const LEVELS = [
-		{ id: 'public', label: m.access_track_public, needs: m.access_fact_public_signin },
-		{ id: 'session', label: m.access_track_full, needs: m.access_fact_full_needs }
-	] as const;
-
 	let full = $derived(choice === 'session');
-	let reads = $derived([
-		{ icon: Globe, label: m.access_emblem_public(), included: true },
-		{ icon: LibraryBig, label: m.access_feature_library(), included: full },
-		{ icon: Users, label: m.access_feature_friends_only(), included: full },
-		// QuickCoop keeps a Steam family only with an account.
-		...(sessionStore.user ? [{ icon: House, label: m.access_feature_family(), included: full }] : [])
+	let publicRead = { icon: Globe, label: m.access_emblem_public() };
+	let levels = $derived([
+		{
+			id: 'public',
+			label: m.access_track_public(),
+			needs: m.access_fact_public_signin(),
+			reads: [publicRead]
+		},
+		{
+			id: 'session',
+			label: m.access_track_full(),
+			needs: m.access_fact_full_needs(),
+			reads: [
+				publicRead,
+				{ icon: LibraryBig, label: m.access_feature_library() },
+				{ icon: Users, label: m.access_feature_friends_only() },
+				// QuickCoop keeps a Steam family only with an account.
+				...(sessionStore.user ? [{ icon: House, label: m.access_feature_family() }] : [])
+			]
+		}
 	]);
 
 	let waiting = $state(false);
@@ -60,7 +69,7 @@
 <div class="brand-band flex flex-col items-center gap-3 px-6 pt-7 pb-5 text-center">
 	<div class="flex items-center" aria-hidden="true">
 		<img src={STORES.steam.icon} alt="" class="h-14 w-14 rounded-full bg-foreground shadow-lg shadow-background/40" />
-		<span class="h-1.5 w-10 bg-secondary"></span>
+		<span class="grid w-14 items-center"><span class="access-cable" class:is-full={full}></span></span>
 		<span class="grid h-14 w-14 place-items-center rounded-2xl bg-background shadow-lg shadow-background/40">
 			<Gamepad2 class="h-8 w-8 text-secondary" />
 		</span>
@@ -68,11 +77,11 @@
 	<h2 id="steam-connect-title" class="text-2xl font-bold tracking-tight">{m.steam_connect_title()}</h2>
 </div>
 
-<div class="flex flex-col gap-6 px-5 pt-5 pb-6 sm:px-6">
+<div class="flex flex-col gap-5 px-5 pt-5 pb-6 sm:px-6">
 	<p class="text-center text-sm text-balance text-muted-foreground">{m.access_intro()}</p>
 
-	<div role="radiogroup" aria-label={m.access_track_heading()} class="grid grid-cols-2 gap-3">
-		{#each LEVELS as level (level.id)}
+	<div role="radiogroup" aria-label={m.access_track_heading()} class="flex flex-col gap-3">
+		{#each levels as level (level.id)}
 			<label class="choice-card" class:is-disabled={waiting}>
 				<input
 					type="radio"
@@ -80,45 +89,34 @@
 					value={level.id}
 					bind:group={choice}
 					disabled={waiting}
-					aria-describedby="steam-access-needs-{level.id}{choice === level.id
-						? ' steam-access-reads'
-						: ''}"
+					aria-labelledby="steam-access-{level.id}"
+					aria-describedby="steam-access-{level.id}-needs steam-access-{level.id}-reads"
 					class="sr-only"
 				/>
-				<span class="flex items-center justify-between gap-2">
-					<span class="text-base font-semibold">{level.label()}</span>
+				<span class="flex items-start justify-between gap-3">
+					<span class="flex flex-col gap-0.5">
+						<span id="steam-access-{level.id}" class="text-lg leading-tight font-bold tracking-tight">
+							{level.label}
+						</span>
+						<span id="steam-access-{level.id}-needs" class="text-[13px] leading-snug text-foreground/80">
+							{level.needs}
+						</span>
+					</span>
 					<span class="choice-dot" aria-hidden="true"></span>
 				</span>
-				<span id="steam-access-needs-{level.id}" class="text-[13px] leading-snug text-foreground/75">
-					{level.needs()}
+				<span id="steam-access-{level.id}-reads" class="grid grid-cols-4 gap-1.5">
+					{#each level.reads as read, index (read.label)}
+						<span class="flex flex-col items-center gap-1.5 text-center" style:--delay="{index * 80}ms">
+							<span class="access-emblem"><read.icon class="h-5.5 w-5.5" aria-hidden="true" /></span>
+							<span class="text-xs leading-tight text-balance text-foreground/90">{read.label}</span>
+						</span>
+					{/each}
 				</span>
 			</label>
 		{/each}
 	</div>
 
-	<section class="flex flex-col gap-3" aria-labelledby="steam-access-reads-title">
-		<h3 id="steam-access-reads-title" class="text-sm font-semibold">{m.access_reads_heading()}</h3>
-		<ul id="steam-access-reads" class="flex flex-col gap-2.5">
-			{#each reads as read, index (read.label)}
-				<li
-					class="access-read"
-					class:is-included={read.included}
-					style:--delay="{full ? index * 70 : 0}ms"
-				>
-					<read.icon class="h-4.5 w-4.5 shrink-0" aria-hidden="true" />
-					<span class="flex-1">{read.label}</span>
-					{#if read.included}
-						<Check class="access-read-mark h-4 w-4 shrink-0" strokeWidth={3} aria-hidden="true" />
-					{:else}
-						<X class="h-4 w-4 shrink-0" aria-hidden="true" />
-						<span class="sr-only">({m.access_not_included()})</span>
-					{/if}
-				</li>
-			{/each}
-		</ul>
-	</section>
-
-	<div class="flex flex-col items-center gap-3 border-t border-border/60 pt-5">
+	<div class="flex flex-col items-center gap-3">
 		<p class="text-center text-sm text-muted-foreground empty:hidden" aria-live="polite">{waiting
 				? m.steam_waiting()
 				: ''}</p>
