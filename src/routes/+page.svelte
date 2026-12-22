@@ -47,7 +47,7 @@
 			connected: Boolean(sessionStore.steamId),
 			ariaLabel: sessionStore.steamId ? m.landing_steam_connected() : m.landing_connect_steam(),
 			onclick: (): void => {
-				sessionStore.activeDialog = 'steam';
+				sessionStore.activeDialog = 'steam-access';
 			},
 			isSwitch: false
 		},

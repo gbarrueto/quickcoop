@@ -1264,7 +1264,7 @@ describe('Turso/libSQL persistence & Hono API', () => {
 		await expectDbNotToContain(client, 'Team Fortress 2');
 	});
 
-	it('reads the games of a player without an account and of their friends with their own session, for their browser only', async () => {
+	it('connects a player without an account from a session Steam confirms, and keeps what it reads for their browser only', async () => {
 		const PLAYER = '76561198000000610';
 		const FRIEND = '76561198000000620';
 		const OTHER = '76561198000000630';
@@ -1291,7 +1291,7 @@ describe('Turso/libSQL persistence & Hono API', () => {
 		};
 		fakeFetch = mockSteamApi({
 			ownedGames: (url, steamId) => {
-				if (url.searchParams.get('access_token') !== token) return;
+				if (steamId !== PLAYER && url.searchParams.get('access_token') !== token) return;
 				const owned = libraries[steamId];
 				return Response.json({ response: owned ? { game_count: owned.length, games: owned } : {} });
 			},
@@ -1302,30 +1302,36 @@ describe('Turso/libSQL persistence & Hono API', () => {
 								friendslist: { friends: [{ ulfriendid: FRIEND, efriendrelationship: 3 }] }
 							}
 						})
-					: undefined,
+					: new Response('', { status: 401 }),
 			playerSummaries: () => steamPlayersResponse([FRIEND], 1, { [FRIEND]: 'Friend' })
 		});
 
-		expect(
-			(await req('/api/steam/access/browser', { method: 'POST', body: { sessionKey: token } }))
-				.status
-		).toBe(401);
 		expect(
 			(
 				await req('/api/steam/access/browser', {
 					method: 'POST',
 					cookie: steamProofCookie(PLAYER),
-					body: { sessionKey: webToken(OTHER) }
+					body: { sessionKey: webToken(OTHER), steamId: PLAYER }
 				})
 			).status
 		).toBe(403);
 
+		// A forged session of an account with a public library proves nothing: no cookie for it.
+		const refused = await req('/api/steam/access/browser', {
+			method: 'POST',
+			body: { sessionKey: token.replace('signature-checked-by-steam', 'forged') }
+		});
+		expect(refused.status).toBe(400);
+		expect(refused.headers.get('set-cookie')).toBeNull();
+
 		const { res, body } = await reqJson('/api/steam/access/browser', {
 			method: 'POST',
-			cookie: steamProofCookie(PLAYER),
 			body: { sessionKey: token }
 		});
 		expect(res.status).toBe(200);
+		// The session alone connects the account: this browser can now ask for its library.
+		expect(await libraryStatus(PLAYER)).toBe(401);
+		expect(await libraryStatus(PLAYER, extractCookies(res))).toBe(200);
 		expect(body.games.map((g: { name: string }) => g.name)).toEqual(['Portal 2']);
 		expect(body.friends.map((f: { steamId: string }) => f.steamId)).toEqual([FRIEND]);
 		expect(body.friendLibraries).toEqual([

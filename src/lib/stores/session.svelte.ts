@@ -14,14 +14,7 @@ import * as m from '$lib/paraglide/messages.js';
 import { queryClient } from '$lib/query-client.svelte';
 import type { AuthUser, ImportedGame, PlayerSystemSpecs } from '$lib/types';
 
-export type GlobalDialog =
-	| 'auth'
-	| 'steam'
-	| 'epic'
-	| 'import'
-	| 'family'
-	| 'steam-access'
-	| 'specs';
+export type GlobalDialog = 'auth' | 'epic' | 'import' | 'family' | 'steam-access' | 'specs';
 
 class SessionStore {
 	user = $state<AuthUser | null>(null);
@@ -227,8 +220,11 @@ class SessionStore {
 		try {
 			await unwrap(api.steam.disconnect.$post());
 		} finally {
+			if (reader) await clearSteamReads(reader);
 			this.setSteamId(null);
-			if (reader) void clearSteamReads(reader);
+			// Removing a query still on screen would fetch it again, so its view lets go of it first.
+			await tick();
+			queryClient.removeQueries({ queryKey: ['me', 'steam-access'] });
 		}
 	}
 

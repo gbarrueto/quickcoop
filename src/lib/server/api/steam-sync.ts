@@ -18,11 +18,16 @@ import {
 	webTokenClaims,
 	webTokenFromPaste
 } from '../providers/steam-access';
+import { isSteamId64 } from '../providers/utils';
 import {
 	onFailure,
 	readSteamProof,
 	requireLinkedSteam,
 	requireUser,
+	setHttpOnlyCookie,
+	signSteamProof,
+	STEAM_PROOF_COOKIE,
+	STEAM_PROOF_TTL_SECONDS,
 	zodJson,
 	type ApiEnv
 } from './shared';
@@ -39,6 +44,10 @@ const requireAccessSteam = requireLinkedSteam(
 );
 
 const sessionSchema = z.object({ sessionKey: z.string().trim().min(20).max(4096) });
+const browserSessionSchema = sessionSchema.extend({
+	/** The Steam account this browser is connected to, if any: the session must belong to it. */
+	steamId: z.string().refine(isSteamId64).optional()
+});
 
 function resolveSession(
 	body: z.infer<typeof sessionSchema>,
@@ -98,6 +107,10 @@ const READ_FAILURE = onFailure(
 	'access_read_failed',
 	'Could not read your Steam account. Try again later.'
 );
+const UNCONFIRMED_ERROR = {
+	error: 'Steam could not confirm this key is yours. Try again.',
+	code: 'access_unconfirmed'
+};
 const PASTE_KEY_ERROR = { error: 'Paste your Steam key to continue.', code: 'access_paste_key' };
 
 export const steamSync = new Hono<ApiEnv>()
@@ -132,13 +145,7 @@ export const steamSync = new Hono<ApiEnv>()
 			if (!linkedSteamId) {
 				// GetFriendsList answers only to a valid session of its owner; GetOwnedGames can answer public libraries.
 				if (read.friendSteamIds === null) {
-					return c.json(
-						{
-							error: 'Steam could not confirm this key is yours. Try again.',
-							code: 'access_unconfirmed'
-						},
-						400
-					);
+					return c.json(UNCONFIRMED_ERROR, 400);
 				}
 				await saveExternalAccount(deps, userId, 'steam', steamId);
 			}
@@ -170,14 +177,14 @@ export const steamSync = new Hono<ApiEnv>()
 			});
 		}
 	)
-	.post('/account', requireAccessUser, zodJson(sessionSchema, PASTE_KEY_ERROR), async (c) => {
+	.post('/account', zodJson(sessionSchema, PASTE_KEY_ERROR), async (c) => {
 		const deps = c.var.deps;
 		const userId = c.get('userId');
 		const { steamId } = resolveSession(
 			c.req.valid('json'),
-			await getLinkedAccountId(deps, userId, 'steam')
+			userId ? await getLinkedAccountId(deps, userId, 'steam') : null
 		);
-		await assertExternalAccountAvailable(deps, userId, 'steam', steamId);
+		if (userId) await assertExternalAccountAvailable(deps, userId, 'steam', steamId);
 		const [profile] = await fetchSteamProfiles(deps, [steamId]).catch(() => []);
 		return c.json({
 			steamId,
@@ -185,7 +192,7 @@ export const steamSync = new Hono<ApiEnv>()
 			avatar: profile?.avatar ?? null
 		});
 	})
-	.post('/browser', READ_FAILURE, zodJson(sessionSchema, PASTE_KEY_ERROR), async (c) => {
+	.post('/browser', READ_FAILURE, zodJson(browserSessionSchema, PASTE_KEY_ERROR), async (c) => {
 		if (c.get('userId')) {
 			return c.json(
 				{
@@ -195,20 +202,16 @@ export const steamSync = new Hono<ApiEnv>()
 				409
 			);
 		}
-		const provenSteamId = readSteamProof(c);
-		if (!provenSteamId) {
-			return c.json(
-				{
-					error: 'Sign in through Steam again to read your account.',
-					code: 'access_sign_in_again'
-				},
-				401
-			);
-		}
 		const deps = c.var.deps;
-		const { token, steamId } = resolveSession(c.req.valid('json'), provenSteamId);
+		const body = c.req.valid('json');
+		const { token, steamId } = resolveSession(body, body.steamId ?? null);
 
 		const read = await readOwnSteamAccount(deps, token, steamId);
+		if (readSteamProof(c) !== steamId) {
+			// GetFriendsList answers only to a valid session of its owner; GetOwnedGames can answer public libraries.
+			if (read.friendSteamIds === null) return c.json(UNCONFIRMED_ERROR, 400);
+			setHttpOnlyCookie(c, STEAM_PROOF_COOKIE, signSteamProof(steamId), STEAM_PROOF_TTL_SECONDS);
+		}
 		const visibility = await getSteamAccountVisibility(deps, steamId);
 		const [games, friends, friendLibraries] = await Promise.all([
 			steamLibraryCards(deps, read.games, visibility),

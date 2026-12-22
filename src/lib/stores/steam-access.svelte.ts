@@ -135,9 +135,17 @@ export async function readSteamAccess(
 		credential = input;
 	}
 	const userId = sessionStore.user?.id ?? null;
+	const steamId = sessionStore.steamId;
 	try {
+		if (!confirmed && !steamId) {
+			const account = await unwrap(api.steam.access.account.$post({ json: credential }));
+			return { ok: false, confirm: { ...account, credential } };
+		}
+
 		if (!userId) {
-			const res = await unwrap(api.steam.access.browser.$post({ json: credential }));
+			const res = await unwrap(
+				api.steam.access.browser.$post({ json: { ...credential, steamId: steamId ?? undefined } })
+			);
 			const readAt = Date.now();
 			const read = {
 				games: res.games,
@@ -158,17 +166,13 @@ export async function readSteamAccess(
 				}),
 				profile: null
 			});
-			void queryClient.invalidateQueries({ queryKey: ['steam'] });
+			if (steamId) void queryClient.invalidateQueries({ queryKey: ['steam'] });
+			else sessionStore.setSteamId(res.steamId);
 			return {
 				ok: true,
 				familyRead: null,
 				friendsRead: res.friendLibraries ? res.friendLibraries.length : null
 			};
-		}
-
-		if (!confirmed && !sessionStore.steamId) {
-			const account = await unwrap(api.steam.access.account.$post({ json: credential }));
-			return { ok: false, confirm: { ...account, credential } };
 		}
 
 		const res = await unwrap(api.steam.access.$post({ json: credential }));

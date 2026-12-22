@@ -8,12 +8,14 @@
 		CircleAlert,
 		CircleCheckBig,
 		Gamepad2,
-		Lock,
 		RefreshCw,
 		Trash2,
+		Unplug,
 		Users,
 		X
 	} from '@lucide/svelte';
+	import AccessTrack, { node } from '$lib/components/account/AccessTrack.svelte';
+	import SteamConnectChoice from '$lib/components/account/SteamConnectChoice.svelte';
 	import Avatar from '$lib/components/Avatar.svelte';
 	import HelpLink from '$lib/components/help/HelpLink.svelte';
 	import IconButton from '$lib/components/IconButton.svelte';
@@ -23,6 +25,7 @@
 	import { loadLocalState, saveLocalState } from '$lib/domain/local-state';
 	import { formatDateTime, formatDayMonth, formatGameCount } from '$lib/format';
 	import * as m from '$lib/paraglide/messages.js';
+	import { STORES } from '$lib/platforms';
 	import { CONNECTOR_STORE_URL, detectConnector, type ConnectorInfo } from '$lib/qcoop-connector';
 	import { queryClient, queryKeys } from '$lib/query-client.svelte';
 	import { libraryStore } from '$lib/stores/library.svelte';
@@ -68,6 +71,8 @@
 	let connector = $state<ConnectorInfo | null | undefined>(undefined);
 	let connectorReads = $derived(Boolean(connector?.features.includes('steam-access')));
 	let step = $state<Step>('home');
+	let choice = $state<'public' | 'session'>('public');
+	let disconnecting = $state(false);
 	let sessionShown = $state(false);
 	let credential = $state('');
 	let toConfirm = $state<SteamAccountToConfirm | null>(null);
@@ -88,6 +93,7 @@
 		switchingAccount = false;
 		checkedPublic = false;
 		step = 'home';
+		choice = 'public';
 		sessionShown = false;
 		credential = '';
 		actionError = null;
@@ -131,16 +137,6 @@
 		return null;
 	});
 	let rungIndex = $derived(Math.max(0, RUNGS.findIndex((rung) => rung.level === level)));
-	/** Starts empty so the fill grows to the level once the dialog is on screen. */
-	let trackDrawn = $state(false);
-	$effect(() => {
-		if (!open || step !== 'home') {
-			trackDrawn = false;
-			return;
-		}
-		const frame = requestAnimationFrame(() => (trackDrawn = true));
-		return () => cancelAnimationFrame(frame);
-	});
 	let familyNote = $derived(
 		lastRead?.familyRead === 'found'
 			? m.access_family_updated()
@@ -157,7 +153,6 @@
 				: null)
 	);
 	let choosing = $derived(step === 'home' && !linked);
-	let hasSteps = $derived(!choosing);
 
 	function goTo(next: Step) {
 		step = next;
@@ -219,6 +214,19 @@
 		lastRead = null;
 	}
 
+	async function disconnect() {
+		disconnecting = true;
+		actionError = null;
+		try {
+			await sessionStore.disconnectSteam();
+			lastRead = null;
+			choice = 'public';
+		} catch {
+			actionError = m.steam_disconnect_error();
+		}
+		disconnecting = false;
+	}
+
 	async function checkPublicLibrary() {
 		if (!sessionStore.steamId) return;
 		checking = true;
@@ -227,20 +235,6 @@
 		checkedPublic = true;
 	}
 
-	function signInInstead() {
-		sessionStore.activeDialog = 'steam';
-	}
-
-	const fullFacts = (): Fact[] => [
-		{ kind: 'yes', text: m.access_fact_full_private() },
-		{ kind: 'yes', text: m.access_fact_friends_only() },
-		{ kind: 'caution', text: m.access_fact_full_needs() }
-	];
-	const publicFacts = (): Fact[] => [
-		{ kind: 'yes', text: m.access_fact_public_signin() },
-		{ kind: 'no', text: m.access_fact_public_only() },
-		{ kind: 'no', text: m.access_fact_no_family_friends() }
-	];
 	const libraryFacts = (): Fact[] => [
 		{ kind: 'yes', text: m.access_fact_nothing_to_paste() },
 		{ kind: 'no', text: m.access_fact_no_family_friends() }
@@ -272,24 +266,7 @@
 	</span>
 {/snippet}
 
-{#snippet option(title: string, facts: Fact[], onclick: () => void)}
-	<button
-		type="button"
-		{onclick}
-		class="group -mx-3 flex items-center gap-3 rounded-xl px-3 py-3 text-left transition-colors hover:bg-white/5 focus-visible:bg-white/5"
-	>
-		<span class="flex min-w-0 flex-1 flex-col gap-2">
-			<span class="text-[15px] font-semibold text-foreground">{title}</span>
-			{#if facts.length > 0}
-				{@render factList(facts)}
-			{/if}
-		</span>
-		<ChevronRight
-			class="h-4 w-4 shrink-0 text-muted-foreground transition-colors group-hover:text-foreground"
-			aria-hidden="true"
-		/>
-	</button>
-{/snippet}
+
 
 {#snippet stepHeader(title: string)}
 	<div class="flex items-center gap-2 pr-8">
@@ -363,25 +340,12 @@
 
 {#snippet rungBody(rung: Rung, index: number)}
 	{@const reached = index <= rungIndex}
-	<span
-		class="relative z-10 grid size-9 place-items-center rounded-full transition-[background-color,box-shadow] duration-500 {reached
-			? 'bg-secondary text-background'
-			: 'bg-card text-muted-foreground shadow-[inset_0_0_0_2px_var(--color-border)]'} {index ===
-		rungIndex
-			? 'ring-4 ring-secondary/25'
-			: ''}"
-	>
-		{#if reached}
-			<Check class="h-4.5 w-4.5" strokeWidth={3} aria-hidden="true" />
-		{:else}
-			<Lock class="h-4 w-4" aria-hidden="true" />
-		{/if}
-	</span>
+	{@render node(reached, index === rungIndex)}
 	<span class="text-[13px] leading-tight font-semibold {reached ? 'text-foreground' : 'text-muted-foreground'}">
 		{rung.label()}
 	</span>
 	<span class="flex flex-col gap-1">
-		{#each rung.adds as add (add)}
+		{#each rung.adds.filter((add) => !inBrowser || add !== m.access_feature_family) as add (add)}
 			<span class="text-xs leading-snug {reached ? 'text-foreground/80' : 'text-muted-foreground/80'}">
 				{add()}
 			</span>
@@ -400,18 +364,8 @@
 {#snippet accessTrack()}
 	<section class="flex flex-col gap-3" aria-labelledby="steam-access-track">
 		<h3 id="steam-access-track" class="sr-only">{m.access_track_heading()}</h3>
-		<ol class="relative grid grid-cols-2">
-			<!-- The rail runs between the first and the last node, the centers of the outer columns. -->
-			<span
-				aria-hidden="true"
-				style:inset-inline="{50 / RUNGS.length}%"
-				class="absolute top-[14px] h-2 overflow-hidden rounded-full bg-foreground/10 shadow-inset-well"
-			>
-				<span
-					class="access-track-fill block h-full rounded-full"
-					style="width: {trackDrawn ? (rungIndex / (RUNGS.length - 1)) * 100 : 0}%"
-				></span>
-			</span>
+		<AccessTrack steps={RUNGS.length} current={rungIndex}>
+		<ol class="grid grid-cols-2">
 			{#each RUNGS as rung, index (rung.level)}
 				<li
 					class="flex"
@@ -433,6 +387,7 @@
 				</li>
 			{/each}
 		</ol>
+		</AccessTrack>
 	</section>
 {/snippet}
 
@@ -517,9 +472,9 @@
 				type="button"
 				onclick={() => (sessionShown = true)}
 				aria-expanded="false"
-				class="pill-btn is-sm is-ghost gap-1.5"
+				class="pill-btn is-sm is-ghost h-auto min-h-8.5 max-w-full gap-1.5 py-1.5 text-left whitespace-normal"
 			>
-				<ChevronDown class="h-3.5 w-3.5" />
+				<ChevronDown class="h-3.5 w-3.5 shrink-0" />
 				{m.access_use_session_btn()}
 			</button>
 		{/if}
@@ -566,18 +521,7 @@
 	</section>
 {/snippet}
 
-{#snippet chooseStep()}
-	<div class="flex flex-col gap-2 pr-8">
-		<h2 class="text-lg font-semibold">{m.steam_connect_title()}</h2>
-		<p class="text-sm text-muted-foreground">{m.access_intro()}</p>
-	</div>
 
-	<div class="flex flex-col">
-		{@render option(m.account_level_session(), fullFacts(), () => goTo('full'))}
-		<div class="border-t border-border/60"></div>
-		{@render option(m.account_level_public(), publicFacts(), signInInstead)}
-	</div>
-{/snippet}
 
 {#snippet syncHome()}
 	<div class="flex items-center gap-3 pr-8">
@@ -588,6 +532,8 @@
 				url={steamAccess.profile.avatar}
 				class="h-12 w-12 text-base ring-2 ring-secondary/60"
 			/>
+		{:else}
+			<img src={STORES.steam.icon} alt="" class="h-12 w-12 rounded-full bg-foreground ring-2 ring-secondary/60" />
 		{/if}
 		<div class="flex min-w-0 flex-col gap-0.5">
 			<h2 class="text-lg font-semibold">{m.access_sync_title()}</h2>
@@ -675,14 +621,14 @@
 				{m.access_done_btn()}
 			</button>
 		</div>
+	{:else if choosing}
+		<SteamConnectChoice bind:choice onfull={() => goTo('full')} />
 	{:else}
 		<div class="flex flex-col gap-6 p-5 sm:p-6">
 			{#if step === 'full'}
 				{@render stepHeader(m.account_level_session())}
 				{@render connectorBlock()}
 				{@render sessionBlock()}
-			{:else if choosing}
-				{@render chooseStep()}
 			{:else}
 				{@render syncHome()}
 			{/if}
@@ -691,30 +637,39 @@
 				<p role="alert" class="px-1 text-[13px] text-red-300">{error}</p>
 			{:else if switchingAccount}
 				<p role="status" class="px-1 text-sm text-muted-foreground">{m.access_confirm_switch_hint()}</p>
+			{:else if inBrowser && linked && step === 'home'}
+				<p class="px-1 text-sm text-muted-foreground">
+					<strong class="hl">{m.steam_guest_save_hl()}</strong>
+					{m.steam_guest_save_rest()}
+				</p>
 			{/if}
 
-			{#if hasSteps || (access && step === 'home')}
-				<div class="flex items-center gap-3 border-t border-border/60 pt-4">
-					{#if hasSteps}
-						<label class="flex flex-1 cursor-pointer items-center gap-2.5 text-sm text-muted-foreground">
-							<Switch checked={showSteps} label={m.access_show_steps()} onchange={toggleSteps} />
-							<span aria-hidden="true">{m.access_show_steps()}</span>
-						</label>
-					{:else}
-						<span class="flex-1"></span>
-					{/if}
-					{#if access && step === 'home'}
-						<IconButton
-							label={m.access_forget_btn()}
-							icon={Trash2}
-							danger
-							busy={reading}
-							disabled={reading}
-							onclick={() => void removeAccess()}
-						/>
-					{/if}
-				</div>
-			{/if}
+			<div class="flex items-center gap-1 border-t border-border/60 pt-4">
+				<label class="flex flex-1 cursor-pointer items-center gap-2.5 text-sm text-muted-foreground">
+					<Switch checked={showSteps} label={m.access_show_steps()} onchange={toggleSteps} />
+					<span aria-hidden="true">{m.access_show_steps()}</span>
+				</label>
+				{#if access && step === 'home'}
+					<IconButton
+						label={m.access_forget_btn()}
+						icon={Trash2}
+						danger
+						busy={reading}
+						disabled={reading || disconnecting}
+						onclick={() => void removeAccess()}
+					/>
+				{/if}
+				{#if inBrowser && linked && step === 'home'}
+					<IconButton
+						label={m.steam_disconnect_account()}
+						icon={Unplug}
+						danger
+						busy={disconnecting}
+						disabled={reading || disconnecting}
+						onclick={() => void disconnect()}
+					/>
+				{/if}
+			</div>
 		</div>
 	{/if}
 </Modal>

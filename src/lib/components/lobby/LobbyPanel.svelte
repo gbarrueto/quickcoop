@@ -93,7 +93,7 @@
 				<IconButton
 					label={m.account_connect_target({ name: STORES.steam.name })}
 					icon={Plug}
-					onclick={() => (sessionStore.activeDialog = 'steam')}
+					onclick={() => (sessionStore.activeDialog = 'steam-access')}
 				/>
 			{/if}
 		{/snippet}

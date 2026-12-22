@@ -42,7 +42,6 @@ const STATIC_ERROR_MESSAGES: Record<string, () => string> = {
 	access_sign_in: m.api_err_access_sign_in,
 	access_connect_steam: m.api_err_access_connect_steam,
 	access_other_account: m.api_err_access_other_account,
-	access_sign_in_again: m.api_err_access_sign_in_again,
 	access_use_account_page: m.api_err_access_use_account_page,
 	access_paste_key: m.api_err_access_paste_key,
 	access_invalid_session: m.api_err_access_invalid_session,

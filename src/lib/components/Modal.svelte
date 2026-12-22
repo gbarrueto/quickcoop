@@ -85,7 +85,7 @@
 				type="button"
 				onclick={close}
 				aria-label={m.common_close_dialog()}
-				class="absolute top-3 right-3 z-10 rounded-full p-1.5 text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground"
+				class="absolute top-3 right-3 z-10 rounded-full p-1.5 text-foreground/75 transition-colors hover:bg-foreground/10 hover:text-foreground"
 			>
 				<X class="h-4 w-4" />
 			</button>
