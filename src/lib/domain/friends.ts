@@ -152,18 +152,22 @@ export function buildFriendNotices(
 
 /**
  * The loaded libraries of a friend's store accounts and second accounts, for counting how they
- * own the shared games.
+ * own the shared games. `inFamily` marks Steam accounts whose copies belong to `family`.
  */
 export function friendLibraries(
 	profile: FriendProfile,
 	libraries: Record<string, FriendLibrarySnapshot>,
-	secondLibraries: SecondLibraries = {}
-): Array<{ source: AccountStore; library: FriendLibrarySnapshot }> {
-	const sources: Array<{ source: AccountStore; library: FriendLibrarySnapshot }> = [];
+	secondLibraries: SecondLibraries = {},
+	family?: SteamFamily
+): Array<{ source: AccountStore; library: FriendLibrarySnapshot; inFamily: boolean }> {
+	const sources: ReturnType<typeof friendLibraries> = [];
 	for (const identity of profile.identities) {
 		const library = libraries[identityKey(identity)];
 		if (library && isAccountStore(identity.platform) && isIdentityReadable(identity, libraries)) {
-			sources.push({ source: identity.platform, library });
+			const inFamily =
+				identity.platform === 'steam' &&
+				Boolean(family?.memberSteamIds.includes(identity.accountId));
+			sources.push({ source: identity.platform, library, inFamily });
 		}
 	}
 	return [...sources, ...friendSecondLibraries(profile, secondLibraries)];
@@ -177,11 +181,11 @@ export function friendMatchPlayer(
 	family?: SteamFamily
 ): MatchPlayer | null {
 	if (isFriendExcluded(profile, libraries, secondLibraries)) return null;
-	const entries = friendLibraries(profile, libraries, secondLibraries);
+	const entries = friendLibraries(profile, libraries, secondLibraries, family);
 	return {
 		library: mergeLibrarySnapshots(entries.map((entry) => entry.library)),
-		offSteam: mergeLibrarySnapshots(
-			entries.filter((entry) => entry.source !== 'steam').map((entry) => entry.library)
+		outsideFamily: mergeLibrarySnapshots(
+			entries.filter((entry) => !entry.inFamily).map((entry) => entry.library)
 		),
 		family
 	};

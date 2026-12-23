@@ -21,8 +21,8 @@ export type SteamFamily = {
 export type MatchPlayer = {
 	/** Every game the player owns on their own accounts, on any store. */
 	library: FriendLibrarySnapshot;
-	/** The part of `library` that is not on Steam (Epic, Game Pass, imported list). */
-	offSteam: FriendLibrarySnapshot;
+	/** The part of `library` that uses no family copy: other stores and Steam accounts outside `family`. */
+	outsideFamily: FriendLibrarySnapshot;
 	/** The player's Steam family, when QuickCoop knows it. */
 	family?: SteamFamily;
 };
@@ -37,7 +37,7 @@ type PlayTogetherCheck =
 
 /**
  * Whether every player can play `game` at the same time. Each family license is lent to one
- * member at a time unless the game is free, excluded from sharing, or owned on another store.
+ * member at a time unless the game is free, excluded from sharing, or owned outside the family.
  */
 export function checkPlayTogether(game: GameCard, players: MatchPlayer[]): PlayTogetherCheck {
 	const free = isFreePrice(game.price);
@@ -58,7 +58,7 @@ export function checkPlayTogether(game: GameCard, players: MatchPlayer[]): PlayT
 		let steamCopiesNeeded = 0;
 
 		for (const member of members) {
-			if (libraryHasGame(member.offSteam, game)) continue;
+			if (libraryHasGame(member.outsideFamily, game)) continue;
 			if (free) {
 				if (app || libraryHasGame(member.library, game)) continue;
 				return 'missing';

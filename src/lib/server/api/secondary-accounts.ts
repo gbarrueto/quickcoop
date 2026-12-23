@@ -2,10 +2,16 @@ import { and, eq } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { hashIdFromString } from '$lib/domain/matching';
 import type { GameCard } from '$lib/types';
-import { listSecondaryAccounts, saveSecondaryAccount, type SecondaryAccount } from '../db/accounts';
+import {
+	getLinkedAccountId,
+	listSecondaryAccounts,
+	saveSecondaryAccount,
+	type SecondaryAccount
+} from '../db/accounts';
 import { getEpicOwnedListings, replaceEpicOwnedListings } from '../db/catalog';
 import { applyGameVisibility, getGameVisibility } from '../db/game-visibility';
 import { secondaryAccounts as secondaryAccountsTable } from '../db/schema';
+import { sameFamilyAs } from '../db/steam-family';
 import type { ServerDeps } from '../deps';
 import { isEpicDlc } from '../providers/epic';
 import { syncEpicWithCode } from '../providers/epic-account';
@@ -151,19 +157,33 @@ export const secondaryAccounts = mountSteamPopupRoutes(new Hono<ApiEnv>(), {
 
 		const accounts = await listSecondaryAccounts(deps, targetId);
 		if (accounts.length === 0)
-			return c.json({ steam: [] as LibraryEntry[], epic: [] as LibraryEntry[] });
+			return c.json({
+				steam: [] as LibraryEntry[],
+				steamFamily: [] as LibraryEntry[],
+				epic: [] as LibraryEntry[]
+			});
 		if (targetId !== userId && !(await areQcoopFriends(deps, userId, targetId))) {
 			return c.json({ error: 'Forbidden', code: 'forbidden' }, 403);
 		}
 
-		const libraries: Record<'steam' | 'epic', LibraryEntry[]> = { steam: [], epic: [] };
+		const steamIds = accounts.filter((a) => a.store === 'steam').map((a) => a.accountId);
+		const mainSteamId =
+			steamIds.length > 0 ? await getLinkedAccountId(deps, targetId, 'steam') : null;
+		const inFamily = mainSteamId
+			? await sameFamilyAs(deps, mainSteamId, steamIds)
+			: new Set<string>();
+		const libraries: Record<'steam' | 'steamFamily' | 'epic', LibraryEntry[]> = {
+			steam: [],
+			steamFamily: [],
+			epic: []
+		};
 		await Promise.all(
 			accounts.map(async (account) => {
 				if (account.store === 'steam') {
 					// A second account that turned private adds nothing; the friend still counts.
 					const owned = await fetchSteamOwnedGames(deps, account.accountId).catch(() => null);
 					for (const game of owned?.games ?? []) {
-						libraries.steam.push({
+						libraries[inFamily.has(account.accountId) ? 'steamFamily' : 'steam'].push({
 							appId: game.appid,
 							name: game.name ?? `Steam App ${game.appid}`
 						});
@@ -177,9 +197,10 @@ export const secondaryAccounts = mountSteamPopupRoutes(new Hono<ApiEnv>(), {
 			})
 		);
 		const visibility = await getGameVisibility(deps, targetId);
-		const [steam, epic] = await Promise.all([
+		const [steam, steamFamily, epic] = await Promise.all([
 			applyGameVisibility(deps, visibility, libraries.steam),
+			applyGameVisibility(deps, visibility, libraries.steamFamily),
 			applyGameVisibility(deps, visibility, libraries.epic)
 		]);
-		return c.json({ steam, epic });
+		return c.json({ steam, steamFamily, epic });
 	});

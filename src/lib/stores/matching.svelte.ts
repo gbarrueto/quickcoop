@@ -60,8 +60,12 @@ class MatchingStore {
 		return new Map([...secondAccountsStore.sourceNames].filter(([key]) => !main.has(key)));
 	});
 
-	private ownOffSteam = $derived(
+	private ownOutsideFamily = $derived(
 		toLibrarySnapshot([
+			...secondAccountsStore
+				.of('steam')
+				.filter((account) => !familyStore.ownFamily?.memberSteamIds.includes(account.accountId))
+				.flatMap((account) => secondAccountsStore.libraries[account.id] ?? []),
 			...libraryStore.ownedGames.epic,
 			...libraryStore.ownedGames.xbox,
 			...libraryStore.importedGameCards
@@ -74,7 +78,7 @@ class MatchingStore {
 			? [
 					{
 						library: libraryStore.ownLibrarySnapshot,
-						offSteam: this.ownOffSteam,
+						outsideFamily: this.ownOutsideFamily,
 						family: familyStore.ownFamily
 					}
 				]

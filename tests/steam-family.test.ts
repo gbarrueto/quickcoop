@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { friendMatchPlayer } from '../src/lib/domain/friends';
 import { toLibrarySnapshot } from '../src/lib/domain/matching';
 import {
 	buildSteamFamily,
@@ -6,7 +7,7 @@ import {
 	type MatchPlayer,
 	type SteamFamily
 } from '../src/lib/domain/steam-family';
-import type { GameCard } from '../src/lib/types';
+import type { FriendProfile, GameCard } from '../src/lib/types';
 
 const PAID: GameCard = {
 	appId: 620,
@@ -41,10 +42,14 @@ function family(apps: Record<number, { owners: string[]; shareable?: boolean }>)
 	};
 }
 
-function member(fam: SteamFamily, owns: GameCard[] = [], offSteam: GameCard[] = []): MatchPlayer {
+function member(
+	fam: SteamFamily,
+	owns: GameCard[] = [],
+	outsideFamily: GameCard[] = []
+): MatchPlayer {
 	return {
-		library: toLibrarySnapshot([...owns, ...offSteam]),
-		offSteam: toLibrarySnapshot(offSteam),
+		library: toLibrarySnapshot([...owns, ...outsideFamily]),
+		outsideFamily: toLibrarySnapshot(outsideFamily),
 		family: fam
 	};
 }
@@ -69,10 +74,45 @@ describe('Steam family copies', () => {
 		expect(checkPlayTogether(PAID, players)).toBe('ok');
 	});
 
+	it("counts a friend's copy on a Steam account outside the family, but not one inside it", () => {
+		const fam = family({ 620: { owners: ['ana'] } });
+		const beto: FriendProfile = {
+			profileId: 'steam:beto',
+			selected: true,
+			identities: [
+				{ platform: 'steam', accountId: 'beto', displayName: 'Beto', qcoopUserId: 'u-beto' }
+			]
+		};
+		const owns = toLibrarySnapshot([PAID]);
+		const checkWith = (
+			libraries: Parameters<typeof friendMatchPlayer>[1],
+			second: Parameters<typeof friendMatchPlayer>[2],
+			profile = beto
+		) =>
+			checkPlayTogether(PAID, [
+				member(fam, [PAID]),
+				friendMatchPlayer(profile, libraries, second, fam)!
+			]);
+
+		expect(checkWith({ 'steam:beto': none }, { 'u-beto': { steam: owns } })).toBe('ok');
+		expect(checkWith({ 'steam:beto': none }, { 'u-beto': { steamFamily: owns } })).toBe(
+			'not-enough-copies'
+		);
+
+		const merged: FriendProfile = {
+			...beto,
+			identities: [
+				...beto.identities,
+				{ platform: 'steam', accountId: 'beto-alt', displayName: 'Beto alt' }
+			]
+		};
+		expect(checkWith({ 'steam:beto': none, 'steam:beto-alt': owns }, {}, merged)).toBe('ok');
+	});
+
 	it('lends one copy to a single member playing with friends outside the family', () => {
 		const fam = family({ 620: { owners: ['ana'] } });
-		const outsider: MatchPlayer = { library: toLibrarySnapshot([PAID]), offSteam: none };
-		const outsiderWithout: MatchPlayer = { library: none, offSteam: none };
+		const outsider: MatchPlayer = { library: toLibrarySnapshot([PAID]), outsideFamily: none };
+		const outsiderWithout: MatchPlayer = { library: none, outsideFamily: none };
 
 		expect(checkPlayTogether(PAID, [member(fam), outsider])).toBe('ok');
 		expect(checkPlayTogether(PAID, [member(fam), outsiderWithout])).toBe('missing');
@@ -96,7 +136,7 @@ describe('Steam family copies', () => {
 			{ steamId: 'owner', games: [{ appId: PAID.appId }] },
 			{ steamId: 'me', games: [] }
 		]);
-		const me: MatchPlayer = { library: none, offSteam: none, family: basic };
+		const me: MatchPlayer = { library: none, outsideFamily: none, family: basic };
 		expect(checkPlayTogether(PAID, [me])).toBe('ok');
 		expect(checkPlayTogether({ ...PAID, familySharing: false }, [me])).toBe('missing');
 	});

@@ -377,21 +377,27 @@ export function toLibrarySnapshot(
 
 /**
  * Games of a QuickCoop friend's second accounts, by store and keyed by their QuickCoop user id.
- * They add to the friend's library like their main accounts do.
+ * They add to the friend's library like their main accounts do. `steamFamily` holds the Steam
+ * accounts that are in the same Steam family as the friend's main one.
  */
-export type SecondLibraries = Record<string, Partial<Record<AccountStore, FriendLibrarySnapshot>>>;
+export type SecondLibraries = Record<
+	string,
+	Partial<Record<AccountStore | 'steamFamily', FriendLibrarySnapshot>>
+>;
 
 /** The second-account libraries of a friend, with the store each one comes from. */
 export function friendSecondLibraries(
 	profile: Pick<FriendProfile, 'identities'>,
 	secondLibraries: SecondLibraries
-): Array<{ source: AccountStore; library: FriendLibrarySnapshot }> {
+): Array<{ source: AccountStore; library: FriendLibrarySnapshot; inFamily: boolean }> {
 	const owner = profileOwner(profile);
 	const byStore = owner ? secondLibraries[owner] : undefined;
 	if (!byStore) return [];
-	return (Object.entries(byStore) as Array<[AccountStore, FriendLibrarySnapshot | undefined]>)
-		.filter((entry): entry is [AccountStore, FriendLibrarySnapshot] => Boolean(entry[1]))
-		.map(([source, library]) => ({ source, library }));
+	return (['steam', 'steamFamily', 'epic'] as const).flatMap((key) => {
+		const library = byStore[key];
+		const inFamily = key === 'steamFamily';
+		return library ? [{ source: inFamily ? 'steam' : key, library, inFamily }] : [];
+	});
 }
 
 export type FriendStatus = 'loading' | 'private' | 'unlinked' | 'ready';

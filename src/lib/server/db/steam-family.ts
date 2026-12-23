@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { eq } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import type { ServerDeps } from '../deps';
 import { DomainError } from '../errors';
 import { isSteamId64 } from '../providers/utils';
@@ -62,6 +62,29 @@ export async function getSteamFamily(
 		name: group.name,
 		syncedAt: group.syncedAt
 	};
+}
+
+/** The accounts among `steamIds` that some saved family lists together with `mainSteamId`. */
+export async function sameFamilyAs(
+	deps: ServerDeps,
+	mainSteamId: string,
+	steamIds: string[]
+): Promise<Set<string>> {
+	await deps.ready();
+	const groupsOfMain = deps.db
+		.select({ groupId: steamFamilyMembers.groupId })
+		.from(steamFamilyMembers)
+		.where(eq(steamFamilyMembers.steamId, mainSteamId));
+	const rows = await deps.db
+		.select({ steamId: steamFamilyMembers.steamId })
+		.from(steamFamilyMembers)
+		.where(
+			and(
+				inArray(steamFamilyMembers.steamId, steamIds),
+				inArray(steamFamilyMembers.groupId, groupsOfMain)
+			)
+		);
+	return new Set(rows.map((row) => row.steamId));
 }
 
 /** The shared library saved for a family read from Steam; empty for families set up by hand. */
