@@ -77,7 +77,8 @@ export const SCENARIOS: Scenario[] = [
 	},
 	{
 		title: 'Secundaria con biblioteca privada',
-		expected: 'Portal 2; la secundaria sale como privada en /account',
+		expected:
+			'Portal 2; al actualizar la secundaria en /account con su sesión, también Deep Rock Galactic',
 		main: { name: 'Ana', games: [PORTAL] },
 		second: { name: 'Ana secundaria', games: [DEEP_ROCK], visibility: 'private' },
 		friend: { name: 'Beto', games: [PORTAL, DEEP_ROCK] }
