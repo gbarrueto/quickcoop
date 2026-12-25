@@ -18,6 +18,8 @@ export type SecondaryAccount = {
 	accountId: string;
 	displayName: string | null;
 	lastSyncedAt: number;
+	/** When its Steam games were saved with its own session; null when they never were. */
+	steamReadAt: number | null;
 };
 
 function duplicateLinkError(provider: AccountStore, ownSecondAccount = false): DomainError {
@@ -286,7 +288,8 @@ function toSecondaryAccount(row: typeof secondaryAccounts.$inferSelect): Seconda
 		store: row.provider as AccountStore,
 		accountId: row.providerAccountId,
 		displayName: row.displayName,
-		lastSyncedAt: row.lastSyncedAt
+		lastSyncedAt: row.lastSyncedAt,
+		steamReadAt: row.steamReadAt
 	};
 }
 
@@ -311,6 +314,30 @@ export async function listSecondaryAccounts(
 }
 
 /**
+ * Throws a `DomainError` when the user cannot have this store account as a second one. Returns its
+ * row when they already do.
+ */
+export async function assertSecondaryAccountAvailable(
+	deps: ServerDeps,
+	userId: string,
+	provider: AccountStore,
+	providerAccountId: string
+): Promise<typeof secondaryAccounts.$inferSelect | undefined> {
+	await deps.ready();
+	const { main, secondary: existing } = await findAccountOwners(deps, provider, providerAccountId);
+	if (main) {
+		throw secondaryAccountError(main.userId === userId ? 'main-account' : 'taken', provider);
+	}
+	if (existing) {
+		if (existing.userId !== userId) throw secondaryAccountError('taken', provider);
+		return existing;
+	}
+	const current = await listSecondaryAccounts(deps, userId, provider);
+	if (current.length >= MAX_SECONDARY_ACCOUNTS) throw secondaryAccountError('limit', provider);
+	return undefined;
+}
+
+/**
  * Adds a store account as one of the user's second accounts, or refreshes it when they already
  * added it. Throws a `DomainError` when it is anyone's main account, another user's second
  * account, or the user already has the most second accounts for that store.
@@ -323,12 +350,7 @@ export async function saveSecondaryAccount(
 	displayName: string | null,
 	syncedAt = Date.now()
 ): Promise<SecondaryAccount> {
-	await deps.ready();
-	const { main, secondary: existing } = await findAccountOwners(deps, provider, providerAccountId);
-	if (main) {
-		throw secondaryAccountError(main.userId === userId ? 'main-account' : 'taken', provider);
-	}
-	if (existing && existing.userId !== userId) throw secondaryAccountError('taken', provider);
+	const existing = await assertSecondaryAccountAvailable(deps, userId, provider, providerAccountId);
 	if (existing) {
 		const nextName = displayName ?? existing.displayName;
 		await deps.db
@@ -338,11 +360,6 @@ export async function saveSecondaryAccount(
 		return toSecondaryAccount({ ...existing, displayName: nextName, lastSyncedAt: syncedAt });
 	}
 
-	const current = await listSecondaryAccounts(deps, userId, provider);
-	if (current.length >= MAX_SECONDARY_ACCOUNTS) {
-		throw secondaryAccountError('limit', provider);
-	}
-
 	const row = {
 		id: randomUUID(),
 		userId,
@@ -350,6 +367,7 @@ export async function saveSecondaryAccount(
 		providerAccountId,
 		displayName,
 		lastSyncedAt: syncedAt,
+		steamReadAt: null,
 		createdAt: syncedAt
 	};
 	try {

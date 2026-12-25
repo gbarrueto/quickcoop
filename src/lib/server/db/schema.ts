@@ -201,6 +201,8 @@ export const secondaryAccounts = sqliteTable(
 		displayName: text('display_name'),
 		/** When its games were last read. */
 		lastSyncedAt: integer('last_synced_at').notNull(),
+		/** When a Steam account's games were saved with its own session; null when they never were. */
+		steamReadAt: integer('steam_read_at'),
 		createdAt: integer('created_at').notNull()
 	},
 	(t) => [
@@ -221,6 +223,20 @@ export const secondaryAccountGames = sqliteTable(
 			.references(() => gameListings.id, { onDelete: 'cascade' })
 	},
 	(t) => [primaryKey({ columns: [t.accountId, t.listingId] })]
+);
+
+/** Games of a second Steam account, as read with its own session. */
+export const secondarySteamGames = sqliteTable(
+	'secondary_steam_games',
+	{
+		accountId: text('account_id')
+			.notNull()
+			.references(() => secondaryAccounts.id, { onDelete: 'cascade' }),
+		appId: integer('app_id').notNull(),
+		name: text('name'),
+		playtimeMinutes: integer('playtime_minutes').notNull().default(0)
+	},
+	(t) => [primaryKey({ columns: [t.accountId, t.appId] })]
 );
 
 /**

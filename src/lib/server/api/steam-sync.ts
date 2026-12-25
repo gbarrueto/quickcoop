@@ -43,13 +43,14 @@ const requireAccessSteam = requireLinkedSteam(
 	'access_connect_steam'
 );
 
-const sessionSchema = z.object({ sessionKey: z.string().trim().min(20).max(4096) });
+export const sessionSchema = z.object({ sessionKey: z.string().trim().min(20).max(4096) });
 const browserSessionSchema = sessionSchema.extend({
 	/** The Steam account this browser is connected to, if any: the session must belong to it. */
 	steamId: z.string().refine(isSteamId64).optional()
 });
 
-function resolveSession(
+/** The token and account of a pasted Steam session, which must be `knownSteamId`'s when given. */
+export function resolveSession(
 	body: z.infer<typeof sessionSchema>,
 	knownSteamId: string | null
 ): { token: string; steamId: string } {
@@ -102,16 +103,19 @@ async function visibleFriendLibraries(
 		.map(([steamId, games]) => ({ steamId, games }));
 }
 
-const READ_FAILURE = onFailure(
+export const READ_FAILURE = onFailure(
 	502,
 	'access_read_failed',
 	'Could not read your Steam account. Try again later.'
 );
-const UNCONFIRMED_ERROR = {
+export const UNCONFIRMED_ERROR = {
 	error: 'Steam could not confirm this key is yours. Try again.',
 	code: 'access_unconfirmed'
 };
-const PASTE_KEY_ERROR = { error: 'Paste your Steam key to continue.', code: 'access_paste_key' };
+export const PASTE_KEY_ERROR = {
+	error: 'Paste your Steam key to continue.',
+	code: 'access_paste_key'
+};
 
 export const steamSync = new Hono<ApiEnv>()
 	.get('/', requireAccessSteam, async (c) => {
