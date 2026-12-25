@@ -4,6 +4,7 @@ import { toLibrarySnapshot } from '../src/lib/domain/matching';
 import {
 	buildSteamFamily,
 	checkPlayTogether,
+	gamesOutsideFamily,
 	type MatchPlayer,
 	type SteamFamily
 } from '../src/lib/domain/steam-family';
@@ -107,6 +108,22 @@ describe('Steam family copies', () => {
 			]
 		};
 		expect(checkWith({ 'steam:beto': none, 'steam:beto-alt': owns }, {}, merged)).toBe('ok');
+	});
+
+	it("counts the player's copy on a second account outside the family, but not one inside it", () => {
+		const fam = family({ 620: { owners: ['beto'] } });
+		const checkWithSecond = (steamId: string) =>
+			checkPlayTogether(PAID, [
+				{
+					library: toLibrarySnapshot([PAID]),
+					outsideFamily: gamesOutsideFamily([], [{ steamId, games: [PAID] }], fam),
+					family: fam
+				},
+				member(fam, [PAID])
+			]);
+
+		expect(checkWithSecond('ana-alt')).toBe('ok');
+		expect(checkWithSecond('caro')).toBe('not-enough-copies');
 	});
 
 	it('lends one copy to a single member playing with friends outside the family', () => {

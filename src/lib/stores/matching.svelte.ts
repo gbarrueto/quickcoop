@@ -12,6 +12,7 @@ import { buildUserRecommendations } from '$lib/domain/recommendations';
 import {
 	familyOf,
 	filterPlayableTogether,
+	gamesOutsideFamily,
 	type MatchPlayer,
 	type SteamFamily
 } from '$lib/domain/steam-family';
@@ -61,15 +62,18 @@ class MatchingStore {
 	});
 
 	private ownOutsideFamily = $derived(
-		toLibrarySnapshot([
-			...secondAccountsStore
-				.of('steam')
-				.filter((account) => !familyStore.ownFamily?.memberSteamIds.includes(account.accountId))
-				.flatMap((account) => secondAccountsStore.libraries[account.id] ?? []),
-			...libraryStore.ownedGames.epic,
-			...libraryStore.ownedGames.xbox,
-			...libraryStore.importedGameCards
-		])
+		gamesOutsideFamily(
+			[
+				...libraryStore.ownedGames.epic,
+				...libraryStore.ownedGames.xbox,
+				...libraryStore.importedGameCards
+			],
+			secondAccountsStore.of('steam').map((account) => ({
+				steamId: account.accountId,
+				games: secondAccountsStore.libraries[account.id] ?? []
+			})),
+			familyStore.ownFamily
+		)
 	);
 
 	/** The party for the family copy rules; friends whose library can't be read don't count. */

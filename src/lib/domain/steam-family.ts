@@ -1,4 +1,4 @@
-import { dedupeGameCards, isFreePrice, libraryHasGame } from './matching';
+import { dedupeGameCards, isFreePrice, libraryHasGame, toLibrarySnapshot } from './matching';
 import type { FriendLibrarySnapshot, GameCard } from '../types';
 
 /** A game in a Steam family's shared library. */
@@ -131,6 +131,20 @@ export function familyLendableGames(
 					!libraryHasGame(ownLibrary, game)
 			)
 	);
+}
+
+/** The player's games that use no copy of `family`: other stores and Steam accounts not in it. */
+export function gamesOutsideFamily(
+	otherStores: GameCard[],
+	steamAccounts: Array<{ steamId: string; games: GameCard[] }>,
+	family: SteamFamily | null
+): FriendLibrarySnapshot {
+	return toLibrarySnapshot([
+		...otherStores,
+		...steamAccounts
+			.filter((account) => !family?.memberSteamIds.includes(account.steamId))
+			.flatMap((account) => account.games)
+	]);
 }
 
 /** The family, among `families`, that holds any of a player's Steam accounts. */
