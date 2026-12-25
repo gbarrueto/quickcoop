@@ -205,24 +205,26 @@ class FriendsStore {
 		return [...seen];
 	});
 
-	#secondQueries = reactiveQueries<Record<'steam' | 'epic', FriendLibrarySnapshot | undefined>>(
-		() =>
-			this.selectedOwnerIds.map((userId) => ({
-				queryKey: ['second-accounts', 'of', userId],
-				queryFn: async () => {
-					const res = await unwrap(
-						api['secondary-accounts'].of[':userId'].$get({
-							param: { userId: encodeURIComponent(userId) }
-						})
-					);
-					return {
-						steam: res.steam.length > 0 ? toLibrarySnapshot(res.steam) : undefined,
-						epic: res.epic.length > 0 ? toLibrarySnapshot(res.epic) : undefined
-					};
-				},
-				staleTime: 10 * 60_000,
-				enabled: browser
-			}))
+	#secondQueries = reactiveQueries<
+		Record<'steam' | 'steamFamily' | 'epic', FriendLibrarySnapshot | undefined>
+	>(() =>
+		this.selectedOwnerIds.map((userId) => ({
+			queryKey: ['second-accounts', 'of', userId],
+			queryFn: async () => {
+				const res = await unwrap(
+					api['secondary-accounts'].of[':userId'].$get({
+						param: { userId: encodeURIComponent(userId) }
+					})
+				);
+				return {
+					steam: res.steam.length > 0 ? toLibrarySnapshot(res.steam) : undefined,
+					steamFamily: res.steamFamily.length > 0 ? toLibrarySnapshot(res.steamFamily) : undefined,
+					epic: res.epic.length > 0 ? toLibrarySnapshot(res.epic) : undefined
+				};
+			},
+			staleTime: 10 * 60_000,
+			enabled: browser
+		}))
 	);
 
 	identityLibraries = $derived<Record<string, FriendLibrarySnapshot>>(
@@ -268,13 +270,7 @@ class FriendsStore {
 			this.#secondQueries.current,
 			(userId) => userId,
 			(res) => {
-				if (res.data) {
-					return {
-						...(res.data.steam ? { steam: res.data.steam } : {}),
-						...(res.data.epic ? { epic: res.data.epic } : {})
-					};
-				}
-				return res.isError ? {} : undefined;
+				return res.data ?? (res.isError ? {} : undefined);
 			}
 		)
 	);

@@ -260,7 +260,7 @@ Solo para usuarios con cuenta y Steam vinculado. Tres formas de armarla, ordenad
 
 Las vías 2 y 3 guardan la biblioteca compartida en `steam_family_apps`, que incluye miembros con biblioteca privada. Steam marca con `exclude_reason` los juegos que no se pueden prestar; el catálogo marca `familySharing` con la categoría 62 de Steam.
 
-Reglas de matching (`src/lib/domain/steam-family.ts`): un juego de la familia cuenta para un jugador si alguien de su familia lo tiene y se puede prestar; varios jugadores de la misma familia juegan a la vez solo si hay una copia por jugador (`owner_steam_ids.length`), salvo juegos gratuitos. Las tarjetas de `/matching` marcan los juegos prestados por la familia.
+Reglas de matching (`src/lib/domain/steam-family.ts`): un juego de la familia cuenta para un jugador si alguien de su familia lo tiene y se puede prestar; varios jugadores de la misma familia juegan a la vez solo si hay una copia por jugador (`owner_steam_ids.length`), salvo juegos gratuitos. Un jugador no necesita copia de la familia si tiene el juego fuera de ella (`outsideFamily`): en otra tienda, en una cuenta adicional de Steam que no es miembro o en otra cuenta de Steam de un perfil unido. Para un amigo, `GET /api/secondary-accounts/of/:userId` separa los juegos de sus cuentas adicionales que comparten familia con su cuenta principal (`steamFamily`) de los demás (`steam`), sin enviar los SteamID de esas cuentas. Las tarjetas de `/matching` marcan los juegos prestados por la familia.
 
 ### 6.6 Acceso a Steam
 
@@ -487,6 +487,7 @@ Extensión MV3 publicada en Chrome Web Store (mismo id que la antigua extensión
 | 2026-12-21 | "Sincronizar Steam" muestra los niveles como una pista con lo que suma cada uno; sin "Cambiar el nivel de acceso". El resumen de `steam_access` cuenta juegos y amigos solo del usuario (la subconsulta contaba los de todos) | `feat/steam-access-levels` |
 | 2026-12-21 | Sin la clave de Web API propia del usuario como forma de acceso (ni su guía): no lee una lista de amigos en "solo amigos". Dos niveles, público y completo; el acceso público se completa poniendo el perfil en público. Sin la columna `steam_access.via` ni su migración, que no llegaron a `development` | `feat/steam-access-levels` |
 | 2026-12-21 | Quien no tiene cuenta también conecta Steam con su sesión (acceso completo), sin iniciar sesión con Steam antes: el servidor firma `qcoop_steam_proof` solo si Steam responde la lista de amigos a esa sesión. Un solo diálogo conecta Steam con y sin cuenta; el nivel inicial es el público | `feat/steam-access-levels` |
+| 2026-12-22 | La copia de un juego en una cuenta de Steam fuera de la familia cuenta como propia en las reglas de copias, igual que la de otra tienda | `fix/family-copies-secondary` |
 
 ### Pendiente conocido
 

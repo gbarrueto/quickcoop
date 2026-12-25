@@ -118,14 +118,14 @@ describe('matching domain logic', () => {
 				{ appId: 620, name: 'Different Localized Title' },
 				{ appId: 1_999_000_001, name: 'Deep Rock Galactic™' }
 			]),
-			offSteam: EMPTY_SNAPSHOT
+			outsideFamily: EMPTY_SNAPSHOT
 		};
 		const friendB: MatchPlayer = {
 			library: toLibrarySnapshot([
 				{ appId: 1_888_000_002, name: 'portal 2' },
 				{ appId: 548430, name: 'Deep Rock Galactic' }
 			]),
-			offSteam: EMPTY_SNAPSHOT
+			outsideFamily: EMPTY_SNAPSHOT
 		};
 
 		expect(filterPlayableTogether(userGames, [friendA, friendB]).map((g) => g.name)).toEqual([

@@ -938,7 +938,9 @@ describe('Turso/libSQL persistence & Hono API', () => {
 					friendslist: { friends: of === FRIEND ? [{ steamid: OWNER }] : [] }
 				}),
 			ownedGames: (_, of) => {
-				const owned = of === '76561198000000041' ? [{ appid: 620, name: 'Portal 2' }] : [];
+				const owned = ['76561198000000041', '76561198000000043'].includes(of ?? '')
+					? [{ appid: 620, name: 'Portal 2' }]
+					: [];
 				return Response.json({ response: { game_count: owned.length, games: owned } });
 			}
 		});
@@ -973,6 +975,15 @@ describe('Turso/libSQL persistence & Hono API', () => {
 			(await req('/api/steam/library?steamId=76561198000000041', { cookie: friend.cookie })).status
 		).toBe(403);
 		expect((await familyOf(stranger)).status).toBe(403);
+
+		// A copy on an account in the family is the family's; one on any other account is the owner's own.
+		const secondOf = async () =>
+			(await req(`/api/secondary-accounts/of/${owner.userId}`, { cookie: friend.cookie })).json();
+		const portal = [{ appId: 620, name: 'Portal 2' }];
+		await saveSecondaryAccount(deps, owner.userId, 'steam', '76561198000000041', null);
+		expect(await secondOf()).toMatchObject({ steam: [], steamFamily: portal });
+		await saveSecondaryAccount(deps, owner.userId, 'steam', '76561198000000043', null);
+		expect(await secondOf()).toMatchObject({ steam: portal, steamFamily: portal });
 
 		await req('/api/steam/disconnect', { method: 'POST', cookie: owner.cookie });
 		expect((await (await familyOf(friend)).json()).memberSteamIds).toBeNull();
