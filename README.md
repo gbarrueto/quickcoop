@@ -42,18 +42,19 @@ See [.env.example](.env.example) for the template:
 
 ## Scripts
 
-| Command            | Description                                            |
-| ------------------ | ------------------------------------------------------ |
-| `pnpm dev`         | Start Vite/SvelteKit development server                |
-| `pnpm build`       | Build production bundle for Vercel                     |
-| `pnpm preview`     | Preview the production build locally                   |
-| `pnpm check`       | Run `svelte-kit sync` and `svelte-check` typechecking  |
-| `pnpm test`        | Run Vitest unit & integration test suite               |
-| `pnpm db:generate` | Generate Drizzle SQL migrations from `schema.ts`       |
-| `pnpm db:migrate`  | Apply pending migrations to `TURSO_DATABASE_URL`       |
-| `pnpm db:studio`   | Launch Drizzle Studio to inspect tables                |
-| `pnpm lint`        | Lint codebase with Oxlint (`pnpm lint:fix` to autofix) |
-| `pnpm format`      | Format codebase with Oxfmt (`pnpm format:check` in CI) |
+| Command            | Description                                                    |
+| ------------------ | -------------------------------------------------------------- |
+| `pnpm dev`         | Start Vite/SvelteKit development server                        |
+| `pnpm dev:test`    | Start the app with simulated Steam accounts (no real services) |
+| `pnpm build`       | Build production bundle for Vercel                             |
+| `pnpm preview`     | Preview the production build locally                           |
+| `pnpm check`       | Run `svelte-kit sync` and `svelte-check` typechecking          |
+| `pnpm test`        | Run Vitest unit & integration test suite                       |
+| `pnpm db:generate` | Generate Drizzle SQL migrations from `schema.ts`               |
+| `pnpm db:migrate`  | Apply pending migrations to `TURSO_DATABASE_URL`               |
+| `pnpm db:studio`   | Launch Drizzle Studio to inspect tables                        |
+| `pnpm lint`        | Lint codebase with Oxlint (`pnpm lint:fix` to autofix)         |
+| `pnpm format`      | Format codebase with Oxfmt (`pnpm format:check` in CI)         |
 
 ## Deployment (Vercel + Turso)
 

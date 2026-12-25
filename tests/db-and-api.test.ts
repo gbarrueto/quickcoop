@@ -36,6 +36,7 @@ import {
 	buildSteamGameDetails,
 	verifySteamOpenIdCallback
 } from '../src/lib/server/providers/steam';
+import { webToken } from '../src/lib/server/simulated/steam';
 import {
 	expectDbNotToContain,
 	extractCookies,
@@ -47,8 +48,7 @@ import {
 	steamAnswer,
 	steamConfirmsSignatures,
 	steamPlayersResponse,
-	steamProofCookie,
-	webToken
+	steamProofCookie
 } from './helpers';
 
 let deps: ServerDeps;

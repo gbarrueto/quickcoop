@@ -70,14 +70,6 @@ export function steamProofCookie(steamId: string): string {
 	return `${STEAM_PROOF_COOKIE}=${signSteamProof(steamId)}`;
 }
 
-export function webToken(sub: string, exp = 9999999999): string {
-	return [
-		Buffer.from('{"alg":"EdDSA"}').toString('base64url'),
-		Buffer.from(JSON.stringify({ sub, exp })).toString('base64url'),
-		'signature-checked-by-steam'
-	].join('.');
-}
-
 export function extractCookies(res: Response): string {
 	const raw = res.headers.get('set-cookie') ?? '';
 	return raw

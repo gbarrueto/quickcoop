@@ -1,0 +1,81 @@
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { createApi } from '../src/lib/server/api';
+import type { ServerDeps } from '../src/lib/server/deps';
+import {
+	createSimulatedDeps,
+	simulatedEmail,
+	SIMULATED_PASSWORD
+} from '../src/lib/server/simulated';
+import { SCENARIOS } from '../src/lib/server/simulated/scenarios';
+import { simulatedSteamId, webToken } from '../src/lib/server/simulated/steam';
+import { extractCookies } from './helpers';
+
+let deps: ServerDeps;
+let api: ReturnType<typeof createApi>;
+
+beforeEach(async () => {
+	vi.stubEnv('STEAM_API_KEY', 'simulated');
+	deps = await createSimulatedDeps();
+	api = createApi(deps);
+});
+
+afterEach(() => {
+	deps.client.close();
+	vi.unstubAllEnvs();
+});
+
+async function signIn(index: number) {
+	const res = await api.request('http://localhost:5173/api/auth/sign-in/email', {
+		method: 'POST',
+		headers: { 'content-type': 'application/json' },
+		body: JSON.stringify({ email: simulatedEmail(index), password: SIMULATED_PASSWORD })
+	});
+	expect(res.status).toBe(200);
+	const cookie = extractCookies(res);
+	return async (path: string, body?: unknown) => {
+		const answer = await api.request(`http://localhost:5173${path}`, {
+			method: body ? 'POST' : 'GET',
+			headers: { cookie, 'content-type': 'application/json' },
+			body: body ? JSON.stringify(body) : undefined
+		});
+		expect(answer.status).toBe(200);
+		return answer.json();
+	};
+}
+
+const names = (games: Array<{ name: string }>) => games.map((game) => game.name).toSorted();
+
+it('simulated Steam hides a "friends only" library from the server key and shows it to a friend', async () => {
+	const index = SCENARIOS.findIndex((scenario) => scenario.friend.visibility === 'friends');
+	const call = await signIn(index);
+	const friendId = simulatedSteamId(index, 'friend');
+
+	const hidden = await call(`/api/steam/library?steamId=${friendId}`);
+	expect(hidden).toMatchObject({ isPrivate: true, games: [] });
+
+	const read = await call('/api/steam/access', {
+		sessionKey: webToken(simulatedSteamId(index, 'main'))
+	});
+	expect(read.friendLibraries).toEqual([expect.objectContaining({ steamId: friendId })]);
+	expect(names(read.friendLibraries[0].games)).toEqual(['Deep Rock Galactic', 'Portal 2']);
+});
+
+it('a simulated family reaches the app with the owner of each copy', async () => {
+	const index = SCENARIOS.findIndex((scenario) => scenario.family?.includes('second'));
+	const call = await signIn(index);
+
+	const { family } = await call('/api/steam/family');
+	const deepRock = family.apps.find((app: { appId: number }) => app.appId === 548430);
+	expect(deepRock.ownerSteamIds).toEqual([simulatedSteamId(index, 'second')]);
+	expect(names(family.games)).toEqual(['Deep Rock Galactic']);
+});
+
+it('simulated requests never reach the network', async () => {
+	const network = vi.spyOn(globalThis, 'fetch');
+	vi.spyOn(console, 'warn').mockImplementation(() => {});
+	await expect(deps.fetch('https://example.com/data?key=secret')).rejects.toThrow(
+		/^No simulated answer for https:\/\/example\.com\/data$/
+	);
+	expect(network).not.toHaveBeenCalled();
+	vi.restoreAllMocks();
+});
