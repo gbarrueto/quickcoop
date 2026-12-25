@@ -20,11 +20,20 @@ Referencia de cómo está hecho QuickCoop: qué datos obtiene, dónde viven, qui
 
 Flujo de ramas: cada cambio sale de `development` en su propia rama, entra por PR a `development`, y `development` pasa a `main` con una PR de release. Cada despliegue migra su propia base antes de construir (sección 10).
 
-| Entorno                     | Rama          | Base de Turso                                                     |
-| --------------------------- | ------------- | ----------------------------------------------------------------- |
-| Producción (Vercel)         | `main`        | `quickcoop`                                                       |
-| Preview (Vercel)            | `development` | `quickcoop-dev`                                                   |
-| Servidor local (`pnpm dev`) | -             | `quickcoop-dev` vía `.env.local`, o `file:local.db` sin variables |
+| Entorno                          | Rama          | Base de Turso                                                     |
+| -------------------------------- | ------------- | ----------------------------------------------------------------- |
+| Producción (Vercel)              | `main`        | `quickcoop`                                                       |
+| Preview (Vercel)                 | `development` | `quickcoop-dev`                                                   |
+| Servidor local (`pnpm dev`)      | -             | `quickcoop-dev` vía `.env.local`, o `file:local.db` sin variables |
+| Modo de prueba (`pnpm dev:test`) | -             | En memoria, con Steam simulado                                    |
+
+**Modo de prueba (`pnpm dev:test`).** Abre la app en `http://127.0.0.1:5174` con cuentas de Steam ficticias, para probar casos que dependen de los juegos, amigos, familia o privacidad de cada cuenta. El código está en `src/lib/server/simulated/`:
+
+- `scenarios.ts` define los juegos y los escenarios. Cada escenario tiene su usuario de QuickCoop, su cuenta de Steam, un amigo y, si hace falta, una cuenta adicional y una familia. Para agregar un caso se suma una entrada a `SCENARIOS` y se reinicia el servidor.
+- `steam.ts` reemplaza `ServerDeps.fetch` y responde como Steam: juegos, perfiles, amigos, familia, detalles y precios. Aplica la privacidad de cada cuenta según quién pregunta (clave del servidor o sesión). Una llamada sin respuesta simulada falla y se registra sin sus parámetros; nunca sale a la red.
+- `index.ts` crea la base en memoria y los usuarios. Al recibir la primera petición a la API, la terminal muestra el correo, la contraseña, el resultado esperado y las claves de sesión ficticias de cada escenario. Reiniciar el servidor devuelve los datos al estado inicial.
+
+El modo no lee `.env` ni `.env.local` y quita de `process.env` las claves de servicios reales. `vite.config.ts` impide compilar con él o usarlo en Vercel, y la compilación normal no incluye su código. Usa `127.0.0.1` porque las cookies no distinguen puertos: con `localhost` compartiría la sesión con `pnpm dev`. No cubre el inicio de sesión de Steam (OpenID), QCoop Connector, Epic ni Game Pass.
 
 Las ramas de trabajo no despliegan (`"**": false` en `vercel.json`; `*` no cubre nombres con `/`, como `fix/...`), así que nunca construyen sin base.
 
@@ -488,6 +497,7 @@ Extensión MV3 publicada en Chrome Web Store (mismo id que la antigua extensión
 | 2026-12-21 | Sin la clave de Web API propia del usuario como forma de acceso (ni su guía): no lee una lista de amigos en "solo amigos". Dos niveles, público y completo; el acceso público se completa poniendo el perfil en público. Sin la columna `steam_access.via` ni su migración, que no llegaron a `development` | `feat/steam-access-levels` |
 | 2026-12-21 | Quien no tiene cuenta también conecta Steam con su sesión (acceso completo), sin iniciar sesión con Steam antes: el servidor firma `qcoop_steam_proof` solo si Steam responde la lista de amigos a esa sesión. Un solo diálogo conecta Steam con y sin cuenta; el nivel inicial es el público | `feat/steam-access-levels` |
 | 2026-12-22 | La copia de un juego en una cuenta de Steam fuera de la familia cuenta como propia en las reglas de copias, igual que la de otra tienda | `fix/family-copies-secondary` |
+| 2026-12-25 | Modo de prueba local (`pnpm dev:test`) con Steam simulado y base en memoria, para probar en el navegador casos que exigirían cuentas reales con datos exactos | `feat/local-test-mode` |
 
 ### Pendiente conocido
 
