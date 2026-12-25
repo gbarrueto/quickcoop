@@ -20,7 +20,7 @@
 				aria-labelledby="matched-games-title"
 			>
 				<div
-					class="group relative translate-x-[80%] rounded-2xl bg-card/0 p-6 transition-all duration-300 ease-in-out hover:translate-x-0 hover:bg-card/50 hover:backdrop-blur-md"
+					class="group relative flex max-h-full translate-x-[80%] flex-col rounded-2xl bg-card/0 p-6 transition-all duration-300 ease-in-out hover:translate-x-0 hover:bg-card/50 hover:backdrop-blur-md"
 				>
 					<div
 						class="flex items-center justify-between gap-4 pb-6 opacity-0 transition-all duration-300 ease-in-out group-hover:opacity-100"
@@ -30,7 +30,8 @@
 						</h2>
 					</div>
 
-					<ul class="space-y-1">
+					<!-- The margins let the active game shift left without being clipped by the scroll area. -->
+					<ul class="-mx-6 min-h-0 space-y-1 overflow-y-auto px-6 [scrollbar-width:thin]">
 						{#each games as game, index (`${game.name}-${index}`)}
 							<li>
 								<button
@@ -38,7 +39,7 @@
 									onclick={() => (rotation.index = index)}
 									class="flex w-full cursor-pointer items-center justify-between rounded-xl p-2 text-left transition-all duration-300 ease-in-out hover:bg-primary {index ===
 									rotation.index
-										? '-translate-x-[10%]'
+										? '-translate-x-6'
 										: ''}"
 									aria-current={index === rotation.index ? 'true' : 'false'}
 									aria-label={m.landing_trending_slide({ index: index + 1, name: game.name })}
