@@ -1,8 +1,11 @@
+import { browser } from '$app/environment';
+import { api, unwrap } from '$lib/api-client';
 import { friendLibraries, friendMatchPlayer } from '$lib/domain/friends';
 import {
 	countGamesBySource,
 	dedupeGameCards,
 	filterGamesByCategories,
+	freeGamesNotShared,
 	rankGameLabels,
 	toLibrarySnapshot,
 	type LibrarySource,
@@ -12,16 +15,24 @@ import { buildUserRecommendations } from '$lib/domain/recommendations';
 import {
 	familyOf,
 	filterPlayableTogether,
+	gamesLackingCopies,
 	gamesOutsideFamily,
 	type MatchPlayer,
 	type SteamFamily
 } from '$lib/domain/steam-family';
+import { reactiveQuery } from '$lib/query-client.svelte';
 import { familyStore } from '$lib/stores/family.svelte';
 import { friendsStore } from '$lib/stores/friends.svelte';
+import { gameVisibilityStore } from '$lib/stores/game-visibility.svelte';
 import { libraryStore } from '$lib/stores/library.svelte';
 import { secondAccountsStore } from '$lib/stores/second-accounts.svelte';
 import { sessionStore } from '$lib/stores/session.svelte';
-import type { CategoryFilterMode, FriendLibrarySnapshot, FriendProfile } from '$lib/types';
+import type {
+	CategoryFilterMode,
+	FriendLibrarySnapshot,
+	FriendProfile,
+	GameCard
+} from '$lib/types';
 
 /** The games the party has in common, the filters on them and the picks to suggest. */
 class MatchingStore {
@@ -117,6 +128,30 @@ class MatchingStore {
 	 */
 	sharedGames = $derived(filterPlayableTogether(this.playableGames, this.players));
 
+	/** The free Steam games of the selected friends, whose libraries come without prices. */
+	#friendFreeQuery = reactiveQuery<GameCard[]>(() => {
+		const appIds = friendsStore.isLoadingAnySelectedFriend ? [] : friendsStore.selectedSteamAppIds;
+		return {
+			queryKey: ['steam', 'free-games', sessionStore.user?.id ?? null, appIds],
+			queryFn: async () =>
+				(await unwrap(api.steam['free-games'].$post({ json: { appIds } }))).games,
+			staleTime: 10 * 60_000,
+			enabled: browser && appIds.length > 0
+		};
+	});
+
+	/** Free games someone in the party has and someone else lacks; anyone can get them. */
+	private freeGames = $derived.by(() => {
+		if (friendsStore.selectedProfiles.length === 0) return [];
+		const friendGames = [
+			...friendsStore.selectedDetailedGames,
+			...(this.#friendFreeQuery.current.data ?? [])
+		].filter((game) => gameVisibilityStore.isVisible(game));
+		return freeGamesNotShared([...this.playableGames, ...friendGames], this.sharedGames);
+	});
+
+	private unavailableGames = $derived(gamesLackingCopies(this.playableGames, this.players));
+
 	/** How each party member owns the shared games, keyed by profileId ('self' for the user). */
 	partySourceCounts = $derived.by<Record<string, Partial<Record<LibrarySource, number>>>>(() => {
 		const own: SourceLibrary[] = [
@@ -141,14 +176,21 @@ class MatchingStore {
 
 	availableCategories = $derived(rankGameLabels(this.sharedGames));
 
-	visibleGames = $derived(
-		filterGamesByCategories(
-			this.sharedGames,
+	visibleGames = $derived(this.applyFilters(this.sharedGames));
+	visibleFreeGames = $derived(this.applyFilters(this.freeGames));
+	visibleUnavailableGames = $derived.by(() => {
+		const visible = new Set(this.applyFilters(this.unavailableGames.map((entry) => entry.game)));
+		return this.unavailableGames.filter((entry) => visible.has(entry.game));
+	});
+
+	private applyFilters(games: GameCard[]): GameCard[] {
+		return filterGamesByCategories(
+			games,
 			this.selectedCategories,
 			this.categoryFilterMode,
 			this.coopOnly
-		)
-	);
+		);
+	}
 
 	recommendedGames = $derived(
 		buildUserRecommendations(libraryStore.allUserGames, libraryStore.catalogCandidates)

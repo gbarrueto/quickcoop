@@ -8,11 +8,14 @@
 	let {
 		games,
 		scrollEl,
+		noteOf,
 		onSelectGame
 	}: {
 		games: GameCard[];
 		/** The element that scrolls the grid; the virtualizer reads its offset. */
 		scrollEl: HTMLDivElement | null;
+		/** A line to show under each game's title; every card gets the room for it. */
+		noteOf?: (game: GameCard) => string;
 		onSelectGame: (game: GameCard) => void;
 	} = $props();
 
@@ -80,11 +83,27 @@
 
 	$effect(() => () => clearTimeout(settleTimer));
 
+	/** Distance from the top of the scrolled content to the grid; it moves as content above changes. */
+	let scrollMargin = $state(0);
+	$effect(() => {
+		const content = scrollEl?.firstElementChild;
+		if (!scrollEl || !listEl || !content) return;
+		const scroller = scrollEl;
+		const list = listEl;
+		const observer = new ResizeObserver(() => {
+			scrollMargin = Math.round(
+				list.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop
+			);
+		});
+		observer.observe(content);
+		return () => observer.disconnect();
+	});
+
 	$effect(() => {
 		const options = {
 			count: rows.length,
 			estimateSize: () => rowHeight,
-			scrollMargin: listEl?.offsetTop ?? 0
+			scrollMargin
 		};
 		// Read the store untracked: setOptions republishes it, which would rerun this effect.
 		const instance = untrack(() => $virtualizer);
@@ -117,7 +136,7 @@
 			style:transform="translateY({row.start - $virtualizer.options.scrollMargin}px)"
 		>
 			{#each rows[row.index] ?? [] as game (`${game.platform}-${game.storeGameId}-${game.appId}`)}
-				<LibraryGameCard {game} {showCover} {onSelectGame} />
+				<LibraryGameCard {game} {showCover} note={noteOf?.(game)} {onSelectGame} />
 			{/each}
 		</div>
 	{/each}

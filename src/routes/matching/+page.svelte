@@ -9,6 +9,7 @@
 	import CategoryPanel from '$lib/components/matching/CategoryPanel.svelte';
 	import LibraryEmptyState from '$lib/components/matching/LibraryEmptyState.svelte';
 	import LibraryHeader from '$lib/components/matching/LibraryHeader.svelte';
+	import LibrarySection from '$lib/components/matching/LibrarySection.svelte';
 	import LibraryNotices from '$lib/components/matching/LibraryNotices.svelte';
 	import RecommendationsModal from '$lib/components/matching/RecommendationsModal.svelte';
 	import RequirementsDialog from '$lib/components/matching/RequirementsDialog.svelte';
@@ -24,10 +25,22 @@
 	let activeDrawer = $state<'categories' | 'friends' | null>(null);
 	let recommendationsOpen = $state(false);
 	let selectedGame = $state<GameCard | null>(null);
+	let freeOpen = $state(true);
+	let unavailableOpen = $state(false);
 	let scrollEl = $state<HTMLDivElement | null>(null);
 
 	let anyModalOpen = $derived(
 		sessionStore.activeDialog === 'specs' || recommendationsOpen || Boolean(selectedGame)
+	);
+	let unavailableReasons = $derived(
+		new Map(
+			matchingStore.visibleUnavailableGames.map(({ game, copies, needed }) => [
+				game,
+				copies === 1
+					? m.matching_unavailable_copies_one({ needed })
+					: m.matching_unavailable_copies_many({ copies, needed })
+			])
+		)
 	);
 	let carouselGames = $derived(matchingStore.recommendedGames.slice(0, 8));
 	const carousel = new Rotation(() => carouselGames.length, 8000);
@@ -91,6 +104,10 @@
 
 		{@render body()}
 	</aside>
+{/snippet}
+
+{#snippet gameGrid(games: GameCard[], noteOf?: (game: GameCard) => string)}
+	<VirtualGameGrid {games} {scrollEl} {noteOf} onSelectGame={(game) => (selectedGame = game)} />
 {/snippet}
 
 <svelte:head>
@@ -210,14 +227,38 @@
 										</p>
 										<p class="text-xs">{m.library_loading_friends_desc()}</p>
 									</div>
-								{:else if matchingStore.visibleGames.length === 0}
-									<LibraryEmptyState />
 								{:else}
-									<VirtualGameGrid
-										games={matchingStore.visibleGames}
-										{scrollEl}
-										onSelectGame={(game) => (selectedGame = game)}
-									/>
+									<div class="flex min-h-full flex-col gap-4">
+										{#if matchingStore.visibleGames.length === 0}
+											<LibraryEmptyState />
+										{:else}
+											{@render gameGrid(matchingStore.visibleGames)}
+										{/if}
+
+										{#if matchingStore.visibleFreeGames.length > 0}
+											<LibrarySection
+												title={m.matching_free_title()}
+												count={matchingStore.visibleFreeGames.length}
+												description={m.matching_free_desc()}
+												bind:open={freeOpen}
+											>
+												{@render gameGrid(matchingStore.visibleFreeGames)}
+											</LibrarySection>
+										{/if}
+
+										{#if unavailableReasons.size > 0}
+											<LibrarySection
+												title={m.matching_unavailable_title()}
+												count={unavailableReasons.size}
+												bind:open={unavailableOpen}
+											>
+												{@render gameGrid(
+													[...unavailableReasons.keys()],
+													(game) => unavailableReasons.get(game) ?? ''
+												)}
+											</LibrarySection>
+										{/if}
+									</div>
 								{/if}
 							</div>
 						</section>

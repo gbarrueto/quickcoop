@@ -459,6 +459,14 @@ export function libraryHasGame(
 	);
 }
 
+/** The free games among `candidates` that are not already in `shared`, by name. */
+export function freeGamesNotShared(candidates: GameCard[], shared: GameCard[]): GameCard[] {
+	const known = toLibrarySnapshot(shared);
+	return dedupeGameCards(candidates)
+		.filter((game) => isFreePrice(game.price) && !libraryHasGame(known, game))
+		.toSorted((a, b) => a.name.localeCompare(b.name));
+}
+
 export type LibrarySource = 'steam' | 'family' | 'epic' | 'gamepass' | 'import';
 
 /** One library holding every game of the given ones. */
