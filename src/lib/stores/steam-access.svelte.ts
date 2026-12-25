@@ -1,9 +1,7 @@
 import { browser } from '$app/environment';
 import {
-	ApiError,
 	api,
 	unwrap,
-	type SteamAccessCredential,
 	type SteamAccessReadResponse,
 	type SteamAccessSummary
 } from '$lib/api-client';
@@ -15,25 +13,17 @@ import {
 	steamReader,
 	type SavedSteamRead
 } from '$lib/steam-read-cache';
-import { readSteamSessionWithConnector, type ConnectorSessionFailure } from '$lib/qcoop-connector';
+import {
+	connectorFailureMessage,
+	steamCredential,
+	steamReadErrorMessage,
+	type SteamAccountToConfirm,
+	type SteamReadInput
+} from '$lib/steam-session';
 import * as m from '$lib/paraglide/messages.js';
 import { queryClient, reactiveQuery } from '$lib/query-client.svelte';
 import { familyStore } from '$lib/stores/family.svelte';
 import { sessionStore } from '$lib/stores/session.svelte';
-
-const CONNECTOR_FAILURES: Record<ConnectorSessionFailure, () => string> = {
-	'signed-out': m.store_connector_signed_out,
-	'other-account': m.store_connector_other_account,
-	failed: m.store_connector_failed
-};
-
-/** Messages for read errors about the Steam session QCoop Connector found, by API error code. */
-const CONNECTOR_READ_ERRORS: Record<string, () => string> = {
-	steam_session_rejected: m.store_connector_session_rejected,
-	access_session_expired: m.store_connector_session_expired,
-	steam_token_no_games: m.store_connector_no_games,
-	access_unconfirmed: m.store_connector_unconfirmed
-};
 
 /**
  * How much of the player's Steam account QuickCoop can read: nothing linked, only what Steam shows
@@ -60,14 +50,6 @@ export type SteamAccessReadResult =
 	  }
 	| { ok: false; error: string }
 	| { ok: false; confirm: SteamAccountToConfirm };
-
-/** The Steam account a session would link, shown to the player before it is linked. */
-export type SteamAccountToConfirm = {
-	steamId: string;
-	name: string;
-	avatar: string | null;
-	credential: { sessionKey: string };
-};
 
 const steamAccessKey = (userId: string | null, steamId: string) =>
 	['me', 'steam-access', userId ?? 'guest', steamId] as const;
@@ -123,17 +105,12 @@ export const steamAccess = {
  * read would link a Steam account and `confirmed` is false, returns that account instead.
  */
 export async function readSteamAccess(
-	input: SteamAccessCredential | 'connector',
+	input: SteamReadInput,
 	confirmed = false
 ): Promise<SteamAccessReadResult> {
-	let credential: SteamAccessCredential;
-	if (input === 'connector') {
-		const session = await readSteamSessionWithConnector(sessionStore.steamId);
-		if (!session.ok) return { ok: false, error: CONNECTOR_FAILURES[session.reason]() };
-		credential = { sessionKey: session.sessionKey };
-	} else {
-		credential = input;
-	}
+	const session = await steamCredential(input, sessionStore.steamId);
+	if (!session.ok) return { ok: false, error: connectorFailureMessage(session.reason) };
+	const { credential } = session;
 	const userId = sessionStore.user?.id ?? null;
 	const steamId = sessionStore.steamId;
 	try {
@@ -204,11 +181,7 @@ export async function readSteamAccess(
 		void queryClient.invalidateQueries({ queryKey: ['steam'] });
 		return { ok: true, familyRead: res.familyRead, friendsRead };
 	} catch (err: unknown) {
-		const connectorError =
-			input === 'connector' && err instanceof ApiError && err.code
-				? CONNECTOR_READ_ERRORS[err.code]
-				: undefined;
-		return { ok: false, error: connectorError?.() ?? errorMessage(err, m.store_err_access_read()) };
+		return { ok: false, error: steamReadErrorMessage(input, err) };
 	}
 }
 

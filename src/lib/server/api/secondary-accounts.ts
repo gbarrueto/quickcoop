@@ -1,8 +1,10 @@
 import { and, eq } from 'drizzle-orm';
 import { Hono } from 'hono';
+import { z } from 'zod';
 import { hashIdFromString } from '$lib/domain/matching';
 import type { GameCard } from '$lib/types';
 import {
+	assertSecondaryAccountAvailable,
 	getLinkedAccountId,
 	listSecondaryAccounts,
 	saveSecondaryAccount,
@@ -11,11 +13,13 @@ import {
 import { getEpicOwnedListings, replaceEpicOwnedListings } from '../db/catalog';
 import { applyGameVisibility, getGameVisibility } from '../db/game-visibility';
 import { secondaryAccounts as secondaryAccountsTable } from '../db/schema';
+import { getSecondarySteamGames, saveSecondarySteamGames } from '../db/steam-access';
 import { sameFamilyAs } from '../db/steam-family';
 import type { ServerDeps } from '../deps';
 import { isEpicDlc } from '../providers/epic';
 import { syncEpicWithCode } from '../providers/epic-account';
 import { fetchSteamOwnedGames, fetchSteamProfiles } from '../providers/steam';
+import { readOwnSteamAccount } from '../providers/steam-access';
 import {
 	epicCodeSchema,
 	mountSteamPopupRoutes,
@@ -26,17 +30,30 @@ import {
 	type ApiEnv
 } from './shared';
 import { areQcoopFriends } from './steam-access';
+import {
+	PASTE_KEY_ERROR,
+	READ_FAILURE,
+	resolveSession,
+	sessionSchema,
+	UNCONFIRMED_ERROR
+} from './steam-sync';
 
 const SIGN_IN_REQUIRED = 'Sign in to add an additional account.';
 const STEAM_CALLBACK_PATH = '/api/secondary-accounts/steam/callback';
 const requireSecondUser = requireUser(SIGN_IN_REQUIRED, 'second_sign_in');
 
-async function withGamesCount(deps: ServerDeps, account: SecondaryAccount) {
+const secondSessionSchema = sessionSchema.extend({
+	/** The id of the second account being read again: the session must belong to it. */
+	accountId: z.string().optional()
+});
+
+/** The games saved for a second account; null for a Steam account never read with its session. */
+async function withGamesCount(deps: ServerDeps, userId: string, account: SecondaryAccount) {
 	const gamesCount =
 		account.store === 'epic'
 			? (await getEpicOwnedListings(deps, { accountId: account.id })).filter((g) => !isEpicDlc(g))
 					.length
-			: null;
+			: ((await getSecondarySteamGames(deps, userId, account.accountId))?.games.length ?? null);
 	return { ...account, gamesCount };
 }
 
@@ -72,8 +89,11 @@ export const secondaryAccounts = mountSteamPopupRoutes(new Hono<ApiEnv>(), {
 })
 	.get('/', requireSecondUser, async (c) => {
 		const deps = c.var.deps;
-		const accounts = await listSecondaryAccounts(deps, c.get('userId'));
-		return c.json({ accounts: await Promise.all(accounts.map((a) => withGamesCount(deps, a))) });
+		const userId = c.get('userId');
+		const accounts = await listSecondaryAccounts(deps, userId);
+		return c.json({
+			accounts: await Promise.all(accounts.map((a) => withGamesCount(deps, userId, a)))
+		});
 	})
 	.delete('/:id', requireSecondUser, async (c) => {
 		const deps = c.var.deps;
@@ -90,6 +110,49 @@ export const secondaryAccounts = mountSteamPopupRoutes(new Hono<ApiEnv>(), {
 		return removed.length > 0
 			? c.json({ removed: true })
 			: c.json({ error: 'Not found', code: 'not_found' }, 404);
+	})
+	.post(
+		'/steam',
+		requireSecondUser,
+		READ_FAILURE,
+		zodJson(secondSessionSchema, PASTE_KEY_ERROR),
+		async (c) => {
+			const deps = c.var.deps;
+			const userId = c.get('userId');
+			const body = c.req.valid('json');
+			const known = body.accountId
+				? (await listSecondaryAccounts(deps, userId, 'steam')).find((a) => a.id === body.accountId)
+				: undefined;
+			if (body.accountId && !known) return c.json({ error: 'Not found', code: 'not_found' }, 404);
+			const { token, steamId } = resolveSession(body, known?.accountId ?? null);
+			await assertSecondaryAccountAvailable(deps, userId, 'steam', steamId);
+
+			const read = await readOwnSteamAccount(deps, token, steamId);
+			// GetFriendsList answers only to a valid session of its owner; GetOwnedGames can answer public libraries.
+			if (read.friendSteamIds === null) return c.json(UNCONFIRMED_ERROR, 400);
+
+			const [profile] = await fetchSteamProfiles(deps, [steamId]).catch(() => []);
+			const { id } = await saveSecondaryAccount(
+				deps,
+				userId,
+				'steam',
+				steamId,
+				profile?.name ?? null
+			);
+			await saveSecondarySteamGames(deps, id, read.games);
+			return c.json({ id, gamesCount: read.games.length });
+		}
+	)
+	.post('/steam/account', requireSecondUser, zodJson(sessionSchema, PASTE_KEY_ERROR), async (c) => {
+		const deps = c.var.deps;
+		const { steamId } = resolveSession(c.req.valid('json'), null);
+		await assertSecondaryAccountAvailable(deps, c.get('userId'), 'steam', steamId);
+		const [profile] = await fetchSteamProfiles(deps, [steamId]).catch(() => []);
+		return c.json({
+			steamId,
+			name: profile?.name ?? steamId,
+			avatar: profile?.avatar ?? null
+		});
 	})
 	.post(
 		'/epic',
@@ -121,7 +184,7 @@ export const secondaryAccounts = mountSteamPopupRoutes(new Hono<ApiEnv>(), {
 			});
 
 			return c.json({
-				account: await withGamesCount(deps, account),
+				account: await withGamesCount(deps, userId, account),
 				gamesCount: result.gamesCount
 			});
 		}
@@ -180,12 +243,16 @@ export const secondaryAccounts = mountSteamPopupRoutes(new Hono<ApiEnv>(), {
 		await Promise.all(
 			accounts.map(async (account) => {
 				if (account.store === 'steam') {
-					// A second account that turned private adds nothing; the friend still counts.
-					const owned = await fetchSteamOwnedGames(deps, account.accountId).catch(() => null);
-					for (const game of owned?.games ?? []) {
+					// A private second account without saved games adds nothing; the friend still counts.
+					const live = await fetchSteamOwnedGames(deps, account.accountId).catch(() => null);
+					const games =
+						live && !live.isPrivate
+							? live.games.map((game) => ({ appId: game.appid, name: game.name }))
+							: ((await getSecondarySteamGames(deps, targetId, account.accountId))?.games ?? []);
+					for (const { appId, name } of games) {
 						libraries[inFamily.has(account.accountId) ? 'steamFamily' : 'steam'].push({
-							appId: game.appid,
-							name: game.name ?? `Steam App ${game.appid}`
+							appId,
+							name: name ?? `Steam App ${appId}`
 						});
 					}
 					return;

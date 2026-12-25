@@ -1,16 +1,34 @@
 <script lang="ts">
-	import { Gamepad2, Globe, House, LibraryBig, Users } from '@lucide/svelte';
-	import { runAuthPopup, type RunningAuthPopup } from '$lib/auth-popup';
+	import type { Snippet } from 'svelte';
+	import { Gamepad2 } from '@lucide/svelte';
+	import type { RunningAuthPopup } from '$lib/auth-popup';
 	import * as m from '$lib/paraglide/messages.js';
 	import { STORES } from '$lib/platforms';
-	import { sessionStore } from '$lib/stores/session.svelte';
 
 	let {
 		choice = $bindable(),
+		title,
+		intro,
+		reads,
+		publicHint,
+		openSignIn,
+		onsigned,
 		onfull
 	}: {
 		/** The access level the player is looking at. */
 		choice: 'public' | 'session';
+		title: string;
+		intro: Snippet;
+		/** What QuickCoop can read, each with the lowest level that includes it. */
+		reads: { level: 'public' | 'session'; icon: typeof Gamepad2; label: string; detail: string }[];
+		/** What to know before signing in with Steam. */
+		publicHint?: string;
+		openSignIn: () => RunningAuthPopup<string>;
+		/**
+		 * The sign-in ended with this SteamID, or with null when the popup closed without an answer.
+		 * Resolves to an error message, if any.
+		 */
+		onsigned: (steamId: string | null) => Promise<string | null>;
 		/** The player goes on with full access. */
 		onfull: () => void;
 	} = $props();
@@ -21,17 +39,6 @@
 	] as const;
 
 	let full = $derived(choice === 'session');
-	/** What QuickCoop can read, each with the lowest level that includes it. */
-	let reads = $derived([
-		{ level: 'public', icon: Globe, label: m.access_emblem_public(), detail: m.access_detail_public() },
-		{ level: 'session', icon: LibraryBig, label: m.access_feature_library(), detail: m.access_detail_library() },
-		{ level: 'session', icon: Users, label: m.access_feature_friends_only(), detail: m.access_detail_friends_only() },
-		// QuickCoop keeps a Steam family only with an account.
-		...(sessionStore.user
-			? [{ level: 'session', icon: House, label: m.access_feature_family(), detail: m.access_detail_family() }]
-			: [])
-	]);
-
 	/** The ids of the emblems a level includes, for its radio's description. */
 	function readIds(level: 'public' | 'session'): string {
 		return reads
@@ -66,28 +73,23 @@
 	let waiting = $state(false);
 	let error = $state<string | null>(null);
 	let activePopup: RunningAuthPopup<string> | null = null;
-	$effect(() => () => activePopup?.cancel());
+	$effect(() => () => {
+		const popup = activePopup;
+		activePopup = null;
+		popup?.cancel();
+	});
 
 	async function signInWithSteam() {
 		error = null;
 		activePopup?.cancel();
-		const running = runAuthPopup<string>('/api/steam/login', 'steam-openid-popup', (msg) => {
-			if (msg.type === 'steam-auth-success' && typeof msg.steamId === 'string' && msg.steamId) {
-				return { ok: true, value: msg.steamId };
-			}
-			if (msg.type === 'steam-auth-error') {
-				return { ok: false, fallback: m.steam_auth_error() };
-			}
-			return null;
-		});
+		const running = openSignIn();
 		activePopup = running;
 		waiting = true;
 		const res = await running.done;
 		if (activePopup !== running) return;
 		activePopup = null;
+		error = res.ok ? await onsigned(res.value) : (res.error ?? (await onsigned(null)));
 		waiting = false;
-		if (res.ok) sessionStore.setSteamId(res.value);
-		else if (res.error) error = res.error;
 	}
 </script>
 
@@ -136,11 +138,11 @@
 			<Gamepad2 class="h-8 w-8 text-secondary" />
 		</span>
 	</div>
-	<h2 id="steam-connect-title" class="text-2xl font-bold tracking-tight">{m.steam_connect_title()}</h2>
+	<h2 id="steam-connect-title" class="text-2xl font-bold tracking-tight">{title}</h2>
 </div>
 
 <div class="honeycomb flex flex-col gap-6 px-5 pt-5 pb-6 sm:px-6">
-	<p class="text-center text-sm text-balance text-muted-foreground">{m.access_intro()}</p>
+	<p class="text-center text-sm text-balance text-muted-foreground">{@render intro()}</p>
 
 	<div
 		role="radiogroup"
@@ -198,7 +200,9 @@
 	<div class="flex flex-col items-center gap-3">
 		<p class="text-center text-sm text-muted-foreground empty:hidden" aria-live="polite">{waiting
 				? m.steam_waiting()
-				: ''}</p>
+				: full
+					? ''
+					: publicHint}</p>
 		<div class="flex h-11 items-center">
 			{#if full}
 				<button type="button" onclick={onfull} class="pill-btn is-accent">

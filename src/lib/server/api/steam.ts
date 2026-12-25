@@ -10,7 +10,12 @@ import {
 	getSteamAccountVisibility,
 	type GameVisibility
 } from '../db/game-visibility';
-import { deleteSteamAccess, getSavedSteamGames, steamIdsWithSavedGames } from '../db/steam-access';
+import {
+	deleteSteamAccess,
+	getSavedSteamGames,
+	getSecondarySteamGames,
+	steamIdsWithSavedGames
+} from '../db/steam-access';
 import { deleteSteamFamily } from '../db/steam-family';
 import type { ServerDeps } from '../deps';
 import {
@@ -259,7 +264,10 @@ export const steam = mountSteamPopupRoutes(new Hono<ApiEnv>(), {
 			let isPrivate = ownedLive.isPrivate;
 			let savedAt: number | null = null;
 			if (isPrivate) {
-				const saved = await getSavedSteamGames(deps, steamId);
+				const userId = c.get('userId');
+				const saved =
+					(await getSavedSteamGames(deps, steamId)) ??
+					(userId ? await getSecondarySteamGames(deps, userId, steamId) : null);
 				if (saved) {
 					isPrivate = false;
 					ownedGames = saved.games.map((g) => ({

@@ -63,7 +63,7 @@
 	{@render children()}
 
 	<AuthDialog bind:open={authBinding.get, authBinding.set} />
-	<StoreConnectDialog store="epic" bind:open={epicBinding.get, epicBinding.set} />
+	<StoreConnectDialog bind:open={epicBinding.get, epicBinding.set} />
 	<ImportGamesDialog bind:open={importBinding.get, importBinding.set} />
 	<SteamFamilyDialog bind:open={familyBinding.get, familyBinding.set} />
 	<SteamAccessDialog bind:open={accessBinding.get, accessBinding.set} />

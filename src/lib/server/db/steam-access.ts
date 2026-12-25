@@ -1,7 +1,13 @@
-import { count, eq, inArray } from 'drizzle-orm';
+import { and, count, eq, inArray } from 'drizzle-orm';
 import type { ServerDeps } from '../deps';
 import { chunk } from './chunk';
-import { steamAccess, steamAccessFriends, steamAccessGames } from './schema';
+import {
+	secondaryAccounts,
+	secondarySteamGames,
+	steamAccess,
+	steamAccessFriends,
+	steamAccessGames
+} from './schema';
 
 /** A game in a user's own Steam library. */
 export type SteamAccessGame = { appId: number; name: string | null; playtimeMinutes: number };
@@ -123,6 +129,56 @@ export async function getSavedSteamGames(
 				playtimeMinutes: playtimeMinutes ?? 0
 			}))
 	};
+}
+
+/** Replaces the saved games of a second Steam account. */
+export async function saveSecondarySteamGames(
+	deps: ServerDeps,
+	accountId: string,
+	games: SteamAccessGame[]
+): Promise<void> {
+	await deps.ready();
+	const db = deps.db;
+	const now = Date.now();
+	const rows = [...new Map(games.map((g) => [g.appId, { accountId, ...g }])).values()];
+	await db.batch([
+		db.delete(secondarySteamGames).where(eq(secondarySteamGames.accountId, accountId)),
+		...chunk(rows).map((batch) => db.insert(secondarySteamGames).values(batch)),
+		db
+			.update(secondaryAccounts)
+			.set({ steamReadAt: now, lastSyncedAt: now })
+			.where(eq(secondaryAccounts.id, accountId))
+	]);
+}
+
+/** The saved games of the user's second account `steamId`, or null when none were saved. */
+export async function getSecondarySteamGames(
+	deps: ServerDeps,
+	userId: string,
+	steamId: string
+): Promise<{ games: SteamAccessGame[]; syncedAt: number } | null> {
+	await deps.ready();
+	const account = await deps.db
+		.select({ id: secondaryAccounts.id, readAt: secondaryAccounts.steamReadAt })
+		.from(secondaryAccounts)
+		.where(
+			and(
+				eq(secondaryAccounts.userId, userId),
+				eq(secondaryAccounts.provider, 'steam'),
+				eq(secondaryAccounts.providerAccountId, steamId)
+			)
+		)
+		.get();
+	if (!account || account.readAt === null) return null;
+	const games = await deps.db
+		.select({
+			appId: secondarySteamGames.appId,
+			name: secondarySteamGames.name,
+			playtimeMinutes: secondarySteamGames.playtimeMinutes
+		})
+		.from(secondarySteamGames)
+		.where(eq(secondarySteamGames.accountId, account.id));
+	return { games, syncedAt: account.readAt };
 }
 
 /** The saved friend list of a Steam account, or null when no saved read includes it. */

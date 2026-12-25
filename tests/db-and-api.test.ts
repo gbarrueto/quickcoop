@@ -21,6 +21,7 @@ import {
 	kvCache,
 	secondaryAccountGames,
 	secondaryAccounts,
+	secondarySteamGames,
 	session,
 	steamAccess,
 	steamAccessFriends,
@@ -1647,6 +1648,72 @@ describe('Turso/libSQL persistence & Hono API', () => {
 		});
 		expect(removed.status).toBe(200);
 		expect(await deps.db.select().from(secondaryAccountGames)).toEqual([]);
+	});
+
+	it('reads a private second Steam account with its own session, for its owner and their QuickCoop friends only', async () => {
+		const MAIN = '76561198000000010';
+		const SECOND = '76561198000000011';
+		const FRIEND = '76561198000000020';
+		const SECOND_FRIEND = '76561198000000030';
+		const ana = await signUpAndGetCookie('Ana', 'ana@example.com');
+		const ben = await signUpAndGetCookie('Ben', 'ben@example.com');
+		const cleo = await signUpAndGetCookie('Cleo', 'cleo@example.com');
+		await saveExternalAccount(deps, ana.userId, 'steam', MAIN);
+		await saveExternalAccount(deps, ben.userId, 'steam', FRIEND);
+		await saveExternalAccount(deps, cleo.userId, 'steam', SECOND_FRIEND);
+
+		let sessionValid = false;
+		fakeFetch = mockSteamApi({
+			playerSummaries: (_, ids) => steamPlayersResponse(ids, 1),
+			friendList: (_, of) => {
+				const friends: Record<string, string> = { [MAIN]: FRIEND, [SECOND_FRIEND]: SECOND };
+				return Response.json({
+					friendslist: { friends: friends[of] ? [{ steamid: friends[of] }] : [] }
+				});
+			},
+			friendsListService: () =>
+				sessionValid
+					? Response.json({ response: { friendslist: {} } })
+					: new Response(null, { status: 401 }),
+			ownedGames: (url) =>
+				Response.json({
+					response: url.searchParams.has('access_token')
+						? { game_count: 1, games: [{ appid: 620, name: 'Portal 2' }] }
+						: {}
+				}),
+			appDetails: () => Response.json({ '620': { success: false } })
+		});
+
+		const token = webToken(SECOND);
+		const read = (body: Record<string, string>) =>
+			req('/api/secondary-accounts/steam', { method: 'POST', cookie: ana.cookie, body });
+		const library = async (cookie: string) =>
+			(await req(`/api/steam/library?steamId=${SECOND}`, { cookie })).json();
+
+		// Steam can answer games to a made-up session, so only its friend list proves the owner.
+		expect((await read({ sessionKey: token })).status).toBe(400);
+		expect(await listSecondaryAccounts(deps, ana.userId)).toEqual([]);
+
+		sessionValid = true;
+		expect((await read({ sessionKey: webToken(MAIN) })).status).toBe(409);
+		const added = await read({ sessionKey: token });
+		expect(added.status).toBe(200);
+		const { id } = await added.json();
+		await expectDbNotToContain(client, token);
+
+		const saved = [expect.objectContaining({ appId: 620 })];
+		expect(await library(ana.cookie)).toMatchObject({ isPrivate: false, games: saved });
+		// Being a Steam friend of the second account does not open what its owner saved.
+		expect(await library(cleo.cookie)).toMatchObject({ isPrivate: true, games: [] });
+		const of = (cookie: string) => req(`/api/secondary-accounts/of/${ana.userId}`, { cookie });
+		expect((await (await of(ben.cookie)).json()).steam).toEqual(saved);
+		expect((await of(cleo.cookie)).status).toBe(403);
+
+		// Reading it again takes only a session of that same account.
+		expect((await read({ sessionKey: webToken(MAIN), accountId: id })).status).toBe(403);
+
+		await req(`/api/secondary-accounts/${id}`, { method: 'DELETE', cookie: ana.cookie });
+		expect(await deps.db.select().from(secondarySteamGames)).toEqual([]);
 	});
 
 	it('Steam enrichment keeps an existing rating and fills only unrated games', async () => {
