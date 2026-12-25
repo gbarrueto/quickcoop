@@ -1,8 +1,9 @@
 import type { ServerDeps } from '../deps';
 import { hashIdFromString } from '$lib/domain/matching';
 import type { GameCard } from '$lib/types';
+import { chunk } from '../db/chunk';
 import { getOrFetchCached } from '../db/kv-cache';
-import { mapWithConcurrency } from './utils';
+import { fetchJson, mapWithConcurrency, normalizeTagsAndCoop } from './utils';
 
 const PC_GAMEPASS_SIGL_URL =
 	'https://catalog.gamepass.com/sigls/v2?id=fdd9e2a7-0fee-49f6-ad69-4354098401ff&language=en-us&market=US';
@@ -25,7 +26,7 @@ type DisplayCatalogProduct = {
 	Properties?: {
 		Category?: string;
 		Categories?: string[];
-		Attributes?: Array<{ Name?: string; Maximum?: number }>;
+		Attributes?: Array<{ Name?: string }>;
 	};
 	MarketProperties?: Array<{
 		UsageData?: Array<{
@@ -70,14 +71,9 @@ function pickProductImage(images: Array<{ ImagePurpose?: string; Uri?: string }>
 }
 
 async function fetchSiglIds(deps: ServerDeps, url: string): Promise<string[]> {
-	try {
-		const res = await deps.fetch(url, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
-		if (!res.ok) return [];
-		const data = (await res.json()) as Array<{ id?: string }>;
-		return data.map((item) => item.id).filter((id): id is string => Boolean(id));
-	} catch {
-		return [];
-	}
+	const data = await fetchJson<Array<{ id?: string }>>(deps, url, { timeoutMs: FETCH_TIMEOUT_MS });
+	if (!Array.isArray(data)) return [];
+	return data.map((item) => item.id).filter((id): id is string => Boolean(id));
 }
 
 function toGameCard(product: DisplayCatalogProduct): GameCard | null {
@@ -86,20 +82,11 @@ function toGameCard(product: DisplayCatalogProduct): GameCard | null {
 	const name = loc?.ProductTitle?.trim();
 	if (!storeGameId || !name) return null;
 
-	const rawCategories = [
-		...(product.Properties?.Categories ?? []),
-		...(product.Properties?.Category ? [product.Properties.Category] : [])
-	]
-		.map((c) => c.trim())
-		.filter(Boolean);
-
-	const coopSet = new Set<string>();
-
-	for (const attr of product.Properties?.Attributes ?? []) {
-		if (!attr.Name) continue;
-		const mapped = CAPABILITY_LABELS[attr.Name];
-		if (mapped) coopSet.add(mapped);
-	}
+	const { tags, coopModes } = normalizeTagsAndCoop(
+		[...(product.Properties?.Categories ?? []), product.Properties?.Category],
+		[],
+		(product.Properties?.Attributes ?? []).map((attr) => attr.Name && CAPABILITY_LABELS[attr.Name])
+	);
 
 	const usage = product.MarketProperties?.[0]?.UsageData?.find(
 		(u) => u.AggregateTimeSpan === 'AllTime' && (u.RatingCount ?? 0) > 0
@@ -109,8 +96,6 @@ function toGameCard(product: DisplayCatalogProduct): GameCard | null {
 			? Math.min(100, Math.round(usage.AverageRating * 20))
 			: null;
 
-	const coopModes = [...coopSet];
-	const tags = [...new Set([...rawCategories, ...coopModes])];
 	const description = loc?.ShortDescription?.trim() || loc?.ProductDescription?.trim() || null;
 
 	return {
@@ -139,21 +124,12 @@ export async function fetchGamePassCatalog(deps: ServerDeps): Promise<GameCard[]
 			const uniqueIds = [...new Set([...pcIds, ...consoleIds])];
 			if (uniqueIds.length === 0) return [];
 
-			const chunks: string[][] = [];
-			for (let i = 0; i < uniqueIds.length; i += 20) {
-				chunks.push(uniqueIds.slice(i, i + 20));
-			}
-
-			const chunkProducts = await mapWithConcurrency(chunks, 5, async (chunk) => {
-				try {
-					const url = `${DISPLAY_CATALOG_URL}?bigIds=${encodeURIComponent(chunk.join(','))}&market=US&languages=en-us&MS-CV=DGU1mcuYo0WMMp+F.1`;
-					const res = await deps.fetch(url, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
-					if (!res.ok) return [] as DisplayCatalogProduct[];
-					const data = (await res.json()) as { Products?: DisplayCatalogProduct[] };
-					return Array.isArray(data.Products) ? data.Products : [];
-				} catch {
-					return [] as DisplayCatalogProduct[];
-				}
+			const chunkProducts = await mapWithConcurrency(chunk(uniqueIds, 20), 5, async (batch) => {
+				const url = `${DISPLAY_CATALOG_URL}?bigIds=${encodeURIComponent(batch.join(','))}&market=US&languages=en-us&MS-CV=DGU1mcuYo0WMMp+F.1`;
+				const data = await fetchJson<{ Products?: DisplayCatalogProduct[] }>(deps, url, {
+					timeoutMs: FETCH_TIMEOUT_MS
+				});
+				return Array.isArray(data?.Products) ? data.Products : [];
 			});
 
 			const seenTitles = new Set<string>();
@@ -173,8 +149,7 @@ export async function fetchGamePassCatalog(deps: ServerDeps): Promise<GameCard[]
 		},
 		{
 			ttlSeconds: GAMEPASS_TTL_SECONDS,
-			isValidCached: (games) => games.length > 0,
-			shouldCache: (games) => games.length > 0
+			isValid: (games) => games.length > 0
 		}
 	);
 	return value;

@@ -3,6 +3,12 @@
 import { createClient } from '@libsql/client';
 import { runMigrations } from './migrate.ts';
 
+// A deployment without a database URL would migrate a throwaway file and ship anyway.
+if (process.env.VERCEL && !process.env.TURSO_DATABASE_URL) {
+	console.error('TURSO_DATABASE_URL is not set for this deployment.');
+	process.exit(1);
+}
+
 const url = process.env.TURSO_DATABASE_URL || 'file:local.db';
 const client = createClient({ url, authToken: process.env.TURSO_AUTH_TOKEN || undefined });
 await runMigrations(client);

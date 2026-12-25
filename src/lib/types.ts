@@ -32,7 +32,7 @@ export type GameCard = {
 	platform: Platform;
 	tags: string[];
 	coopModes?: string[];
-	/** Real external rating (0-100 or null when unavailable — never fabricated) */
+	/** External rating (0-100), or null when unavailable */
 	rating: number | null;
 	description?: string | null;
 	price?: GamePrice | null;
@@ -45,6 +45,8 @@ export type GameCard = {
 
 export type RecommendedGame = {
 	appId: number;
+	/** The Steam app id when the game is sold on Steam, for its price in the player's currency. */
+	steamAppId?: number | null;
 	name: string;
 	imageUrl: string;
 	categories: string[];
@@ -64,7 +66,7 @@ export type IdentityRef = {
 	accountId: string;
 	displayName: string;
 	avatar?: string | null;
-	/** Set when the friend also has a QuickCoop account (enables Epic library sharing) */
+	/** Set when the friend also has a QuickCoop account */
 	qcoopUserId?: string | null;
 	qcoopUsername?: string | null;
 	/** Steam community visibility: 3 = public, 1/2 = private/friends-only */
@@ -92,11 +94,6 @@ export type PlayerSystemSpecs = {
 	ramGb: number;
 	vramGb: number;
 	storageGb: number;
-};
-
-export type RequirementsParticipant = {
-	id: string;
-	name: string;
 };
 
 export type AuthUser = {

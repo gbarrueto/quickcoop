@@ -1,10 +1,21 @@
 <script lang="ts">
 	import { Gamepad2 } from '@lucide/svelte';
+	import HelpLink from '$lib/components/help/HelpLink.svelte';
+	import * as m from '$lib/paraglide/messages.js';
 	import { friendsStore } from '$lib/stores/friends.svelte';
 	import { libraryStore } from '$lib/stores/library.svelte';
 	import { matchingStore } from '$lib/stores/matching.svelte';
 
 	let selectedFriendsCount = $derived(friendsStore.selectedProfiles.length);
+	let noUserGames = $derived(libraryStore.allUserGames.length === 0);
+	let noSharedGames = $derived(selectedFriendsCount > 0 && matchingStore.sharedGames.length === 0);
+	let heading = $derived(
+		noUserGames
+			? m.library_empty_no_games_title()
+			: noSharedGames
+				? m.library_empty_no_shared_title()
+				: m.library_empty_filtered_title()
+	);
 </script>
 
 <div class="flex h-full min-h-56 flex-col items-center justify-center gap-3 text-center">
@@ -12,27 +23,26 @@
 		<Gamepad2 class="h-7 w-7 text-muted-foreground" />
 	</div>
 	<div class="max-w-md space-y-1">
-		{#if libraryStore.allUserGames.length === 0}
-			<h3 class="text-base font-semibold text-foreground">No games loaded yet</h3>
-			<p class="text-xs text-muted-foreground">
-				{libraryStore.ownSteamPrivate
-					? 'Your Steam game details are private, so no Steam titles could be retrieved.'
-					: 'No games were returned from your connected accounts yet.'}
-			</p>
-		{:else if selectedFriendsCount > 0 && matchingStore.sharedGames.length === 0}
-			<h3 class="text-base font-semibold text-foreground">No shared games found</h3>
-			<p class="text-xs text-muted-foreground">
-				None of your games matched all currently selected friends. Check if
-				<strong class="hl">a friend's Steam profile is private</strong> or try
-				<strong class="hl">selecting fewer friends</strong>.
-			</p>
-		{:else}
-			<h3 class="text-base font-semibold text-foreground">No games match your filters</h3>
-			<p class="text-xs text-muted-foreground">
-				Try disabling the <strong class="hl">Co-op / Multiplayer</strong> toggle or clearing your
-				selected categories.
-			</p>
-		{/if}
+		<h3 class="text-base font-semibold text-foreground">{heading}</h3>
+		<p class="text-xs text-muted-foreground">
+			{#if noUserGames}
+				{#if libraryStore.ownSteamPrivate}
+					{m.library_empty_private_desc()}
+					<HelpLink topic="privacy" />
+				{:else}
+					{m.library_empty_none_returned()}
+				{/if}
+			{:else if noSharedGames}
+				{m.library_empty_no_shared_prefix()}
+				<strong class="hl">{m.library_empty_no_shared_hl1()}</strong>
+				{m.library_empty_no_shared_mid()}
+				<strong class="hl">{m.library_empty_no_shared_hl2()}</strong>{m.library_empty_no_shared_suffix()}
+			{:else}
+				{m.library_empty_filtered_prefix()}
+				<strong class="hl">{m.library_coop_toggle()}</strong>
+				{m.library_empty_filtered_suffix()}
+			{/if}
+		</p>
 	</div>
 	<div class="flex flex-wrap items-center justify-center gap-2">
 		{#if matchingStore.selectedCategories.length > 0 || matchingStore.coopOnly}
@@ -41,7 +51,7 @@
 				onclick={() => matchingStore.clearCategoryFilters()}
 				class="rounded-lg border border-primary/50 bg-primary/20 px-3 py-1.5 text-xs font-medium text-foreground hover:bg-primary/35"
 			>
-				Clear filters
+				{m.categories_clear_filters()}
 			</button>
 		{/if}
 		{#if selectedFriendsCount > 0}
@@ -50,7 +60,7 @@
 				onclick={() => friendsStore.clearSelectedFriends()}
 				class="rounded-lg border border-border bg-muted/40 px-3 py-1.5 text-xs font-medium text-foreground hover:bg-muted/70"
 			>
-				Clear selected friends
+				{m.library_clear_friends()}
 			</button>
 		{/if}
 	</div>

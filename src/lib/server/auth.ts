@@ -3,25 +3,41 @@ import { drizzleAdapter } from 'better-auth/adapters/drizzle';
 import type { ServerDeps } from './deps';
 import * as schema from './db/schema';
 
-/** One Better Auth instance per app, since each app has its own database. */
-const authByDeps = new WeakMap<ServerDeps, ReturnType<typeof createAuth>>();
-
-function buildTrustedOrigins(): string[] {
-	const origins = new Set<string>(['http://localhost:5173', 'http://127.0.0.1:5173']);
-	for (const raw of [
+function createAuth(deps: ServerDeps) {
+	const envUrls = [
 		process.env.BETTER_AUTH_URL,
 		process.env.PUBLIC_APP_URL,
 		process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : undefined
-	]) {
-		if (!raw) continue;
-		try {
-			origins.add(new URL(raw).origin);
-		} catch {
-			// Ignore malformed env URL
-		}
+	].filter((raw): raw is string => Boolean(raw));
+
+	const origins = new Set(['http://localhost:5173', 'http://127.0.0.1:5173']);
+	for (const raw of envUrls) {
+		const parsed = URL.parse(raw);
+		if (parsed) origins.add(parsed.origin);
 	}
-	return [...origins];
+
+	return betterAuth({
+		baseURL: envUrls[0] ?? 'http://localhost:5173',
+		basePath: '/api/auth',
+		secret: getAuthSecret(),
+		trustedOrigins: [...origins],
+		database: drizzleAdapter(deps.db, {
+			provider: 'sqlite',
+			schema
+		}),
+		emailAndPassword: {
+			enabled: true
+		},
+		user: {
+			deleteUser: {
+				enabled: true
+			}
+		}
+	});
 }
+
+/** One Better Auth instance per app, since each app has its own database. */
+const authByDeps = new WeakMap<ServerDeps, ReturnType<typeof createAuth>>();
 
 const DEV_FALLBACK_SECRET = 'dev-only-secret-change-in-production-32b';
 
@@ -38,27 +54,6 @@ export function getAuthSecret(options?: { allowTokenKeyFallback?: boolean }): st
 		);
 	}
 	return DEV_FALLBACK_SECRET;
-}
-
-function createAuth(deps: ServerDeps) {
-	const baseURL =
-		process.env.BETTER_AUTH_URL ||
-		process.env.PUBLIC_APP_URL ||
-		(process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : 'http://localhost:5173');
-
-	return betterAuth({
-		baseURL,
-		basePath: '/api/auth',
-		secret: getAuthSecret(),
-		trustedOrigins: buildTrustedOrigins(),
-		database: drizzleAdapter(deps.db, {
-			provider: 'sqlite',
-			schema
-		}),
-		emailAndPassword: {
-			enabled: true
-		}
-	});
 }
 
 export function getAuth(deps: ServerDeps) {

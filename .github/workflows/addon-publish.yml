@@ -1,0 +1,69 @@
+name: Publish QCoop Connector
+
+on:
+  push:
+    tags: ['addon-v*']
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: addon-publish
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Build and submit to the Chrome Web Store
+    runs-on: ubuntu-latest
+    environment: chrome-web-store
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Tag names the manifest version and is on development or main
+        run: |
+          version=$(node -p "require('./addon/manifest.json').version")
+          if [ "$GITHUB_REF_NAME" != "addon-v$version" ]; then
+            echo "Tag $GITHUB_REF_NAME does not match addon/manifest.json version $version."
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/development &&
+             ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "Tag $GITHUB_REF_NAME is not on development or main."
+            exit 1
+          fi
+
+      - name: Build the package
+        run: |
+          node addon/build.mjs prod
+          (cd build/addon && zip -r ../qcoop-connector.zip .)
+
+      - name: Keep the package
+        uses: actions/upload-artifact@v4
+        with:
+          name: qcoop-connector-${{ github.ref_name }}
+          path: build/qcoop-connector.zip
+
+      - name: Authenticate to Google Cloud
+        id: gcp
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/chromewebstore
+
+      - name: Upload and submit for review
+        env:
+          CWS_ACCESS_TOKEN: ${{ steps.gcp.outputs.access_token }}
+          CWS_PUBLISHER_ID: ${{ vars.CWS_PUBLISHER_ID }}
+          CWS_ITEM_ID: ${{ vars.CWS_ITEM_ID }}
+        run: node addon/publish.mjs build/qcoop-connector.zip

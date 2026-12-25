@@ -1,99 +1,48 @@
-/* Hallmark · checked: 2026-12-12 · genre: app screen (inferred) · scope: /lobby, /account
- * floor: fixed 2a, 10a, 26a, 27, 48, 63 · reflex: fixed 22, 26b, 29 · structural: none
- * built: the project · redesign: polish · v2.0.0 */
 @import 'tailwindcss';
 
-@custom-variant dark (&:is(.dark *));
-
-/* Default QCoop theme — preserved 1:1 from v1 */
 :root {
-	--background: oklch(21.299% 0.05261 268.781);
-	--foreground: oklch(0.95 0.008 268);
-	--card: oklch(21.724% 0.0546 267.835);
-	--card-foreground: oklch(0.95 0.008 268);
-	--popover: oklch(0.14 0.02 270);
-	--popover-foreground: oklch(0.95 0.008 268);
-	--primary: oklch(48.519% 0.20035 309.862);
-	--primary-foreground: oklch(0.12 0.02 270);
-	--secondary: oklch(71.774% 0.13767 105.1);
-	--secondary-foreground: oklch(0.95 0.008 268);
-	--tertiary: oklch(46.382% 0.16 265.519);
-	--tertiary-foreground: oklch(0.95 0.008 268);
-	--quaternary: oklch(58.832% 0.11838 56.262);
-	--quaternary-foreground: oklch(0.95 0.008 268);
-	--muted: oklch(0.22 0.02 270);
-	--muted-foreground: oklch(0.66 0.02 268);
-	--accent: oklch(0.65 0.2 330);
-	--accent-foreground: oklch(0.95 0.008 268);
-	--destructive: oklch(0.55 0.25 27);
-	--destructive-foreground: oklch(0.95 0.008 268);
-	--border: oklch(0.3 0.05 270);
-	--input: oklch(0.2 0.02 270);
-	--ring: oklch(0.7 0.25 180);
-	--radius: 0.5rem;
-	--glow: oklch(66.997% 0.21951 317.544);
-
-	/* App screens (lobby, account): a mottled canvas, depth by lightness.
-	   The root layout swaps seed='0' for a random seed on every navigation. */
-	--surface-raised: oklch(25% 0.05 268);
+	--app-header-h: 3.5rem;
 	--grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='640' height='640' viewBox='0 0 640 640'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.012' numOctaves='3' seed='0' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 2.2 -0.9'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23g)'/%3E%3C/svg%3E");
-	--grain-opacity: 0.03;
-	--panel-shadow: inset 0 1px 0 oklch(97% 0.01 268 / 0.07), 0 10px 28px oklch(10% 0.03 270 / 0.22);
-	--avatar-shadow:
-		inset 0 2px 0 oklch(97% 0.01 268 / 0.22), inset 0 -14px 28px oklch(10% 0.03 270 / 0.28),
-		0 10px 22px oklch(8% 0.03 270 / 0.32);
-	--danger-ink: oklch(75% 0.15 27);
-	/* Inline emphasis in explanatory text: what reassures and what warns. */
-	--safe-ink: oklch(83% 0.1 165);
-	--caution-ink: oklch(85% 0.12 80);
-	--cta-hover: oklch(64% 0.12 56);
-	--cta-shadow: inset 0 1px 0 oklch(97% 0.01 268 / 0.2), 0 4px 14px oklch(58.8% 0.118 56 / 0.14);
-	--cta-shadow-hover:
-		inset 0 1px 0 oklch(97% 0.01 268 / 0.2), 0 6px 18px oklch(58.8% 0.118 56 / 0.22);
 }
 
-@theme inline {
+@media (width >= 64rem) {
+	:root {
+		--app-header-h: 4.25rem;
+	}
+}
+
+@theme {
 	--font-sans: 'Geist', ui-sans-serif, system-ui, sans-serif;
 	--font-mono: 'Geist Mono', ui-monospace, monospace;
-	--color-surface-raised: var(--surface-raised);
-	--color-danger-ink: var(--danger-ink);
-	--shadow-panel: var(--panel-shadow);
+	--color-background: oklch(21.299% 0.05261 268.781);
+	--color-foreground: oklch(0.95 0.008 268);
+	--color-surface-raised: oklch(25% 0.05 268);
+	--color-card: oklch(21.724% 0.0546 267.835);
+	--color-card-foreground: oklch(0.95 0.008 268);
+	--color-popover: oklch(0.14 0.02 270);
+	--color-popover-foreground: oklch(0.95 0.008 268);
+	--color-primary: oklch(48.519% 0.20035 309.862);
+	--color-primary-foreground: oklch(0.12 0.02 270);
+	--color-secondary: oklch(71.774% 0.13767 105.1);
+	--color-tertiary: oklch(46.382% 0.16 265.519);
+	--color-quaternary: oklch(58.832% 0.11838 56.262);
+	--color-quaternary-foreground: oklch(0.95 0.008 268);
+	--color-muted: oklch(0.22 0.02 270);
+	--color-muted-foreground: oklch(0.66 0.02 268);
+	--color-destructive: oklch(0.55 0.25 27);
+	--color-border: oklch(0.3 0.05 270);
+	--color-input: oklch(0.2 0.02 270);
+	--color-ring: oklch(0.7 0.25 180);
+	--shadow-panel: inset 0 1px 0 oklch(97% 0.01 268 / 0.07), 0 10px 28px oklch(10% 0.03 270 / 0.22);
 	--shadow-inset-highlight: inset 0 1px 0 oklch(97% 0.01 268 / 0.2);
 	--shadow-inset-well: inset 0 1px 2px oklch(10% 0.03 268 / 0.35);
-	--color-background: var(--background);
-	--color-foreground: var(--foreground);
-	--color-card: var(--card);
-	--color-card-foreground: var(--card-foreground);
-	--color-popover: var(--popover);
-	--color-popover-foreground: var(--popover-foreground);
-	--color-primary: var(--primary);
-	--color-primary-foreground: var(--primary-foreground);
-	--color-secondary: var(--secondary);
-	--color-secondary-foreground: var(--secondary-foreground);
-	--color-tertiary: var(--tertiary);
-	--color-tertiary-foreground: var(--tertiary-foreground);
-	--color-quaternary: var(--quaternary);
-	--color-quaternary-foreground: var(--quaternary-foreground);
-	--color-muted: var(--muted);
-	--color-muted-foreground: var(--muted-foreground);
-	--color-accent: var(--accent);
-	--color-accent-foreground: var(--accent-foreground);
-	--color-destructive: var(--destructive);
-	--color-destructive-foreground: var(--destructive-foreground);
-	--color-border: var(--border);
-	--color-input: var(--input);
-	--color-ring: var(--ring);
-	--radius-sm: calc(var(--radius) - 4px);
-	--radius-md: calc(var(--radius) - 2px);
-	--radius-lg: var(--radius);
-	--radius-xl: calc(var(--radius) + 4px);
 }
 
 @layer base {
 	* {
 		@apply border-border outline-ring/50;
 		scrollbar-width: thin;
-		scrollbar-color: var(--primary) transparent;
+		scrollbar-color: var(--color-primary) transparent;
 	}
 
 	*::-webkit-scrollbar {
@@ -110,19 +59,31 @@
 		border-radius: 9999px;
 		background: linear-gradient(
 			180deg,
-			color-mix(in oklch, var(--primary) 85%, white),
-			color-mix(in oklch, var(--accent) 70%, black)
+			color-mix(in oklch, var(--color-primary) 85%, white),
+			color-mix(in oklch, oklch(0.65 0.2 330) 70%, black)
 		);
 		background-clip: padding-box;
-		box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--primary) 25%, transparent);
+		box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--color-primary) 25%, transparent);
+
+		&:hover {
+			background: linear-gradient(
+				180deg,
+				color-mix(in oklch, var(--color-primary) 95%, white),
+				color-mix(in oklch, oklch(0.65 0.2 330) 85%, black)
+			);
+		}
 	}
 
-	*::-webkit-scrollbar-thumb:hover {
-		background: linear-gradient(
-			180deg,
-			color-mix(in oklch, var(--primary) 95%, white),
-			color-mix(in oklch, var(--accent) 85%, black)
-		);
+	@media (width < 64rem) {
+		html,
+		body {
+			scrollbar-width: none;
+		}
+
+		html::-webkit-scrollbar,
+		body::-webkit-scrollbar {
+			display: none;
+		}
 	}
 
 	body {
@@ -130,152 +91,493 @@
 	}
 
 	.app-screen :focus-visible {
-		outline: 2px solid var(--ring);
+		outline: 2px solid var(--color-ring);
 		outline-offset: 2px;
 	}
 }
 
 @layer components {
-	/* Key phrases inside muted explanatory text. Use on <strong>. */
 	.hl {
-		color: var(--foreground);
-		font-weight: 500;
+		@apply font-medium text-foreground;
 	}
 	.hl-safe {
-		color: var(--safe-ink);
-		font-weight: 500;
+		@apply font-medium;
+		color: oklch(83% 0.1 165);
 	}
 	.hl-caution {
-		color: var(--caution-ink);
-		font-weight: 500;
+		@apply font-medium;
+		color: oklch(85% 0.12 80);
 	}
 
-	/* Tonal pill button. Default 40px; is-sm 34px for dense panels; is-icon a 36px round icon. */
+	/* Countdown along the bottom edge of a notice that closes by itself. */
+	.timed-notice-bar {
+		position: absolute;
+		inset-inline: 0;
+		bottom: 0;
+		height: 2px;
+		background: currentColor;
+		opacity: 0.35;
+		transform-origin: left;
+		animation-name: timed-notice-countdown;
+		animation-timing-function: linear;
+		animation-fill-mode: forwards;
+	}
+
 	.pill-btn {
-		display: inline-flex;
-		height: 2.5rem;
-		flex-shrink: 0;
-		cursor: pointer;
-		align-items: center;
-		justify-content: center;
-		border-radius: 9999px;
-		padding: 0 1rem;
-		font-size: 14px;
-		white-space: nowrap;
-		background: color-mix(in oklch, var(--foreground) 10%, transparent);
-		transition:
-			color 0.2s,
-			background 0.2s;
+		@apply inline-flex h-10 shrink-0 cursor-pointer items-center justify-center rounded-full bg-foreground/10 px-4 text-sm whitespace-nowrap transition-colors duration-200;
+
+		&:hover:not(:disabled) {
+			@apply bg-foreground/16;
+		}
+		&:active:not(:disabled) {
+			@apply bg-foreground/22;
+		}
+		&:disabled {
+			@apply cursor-not-allowed opacity-60;
+		}
+		&.is-sm {
+			@apply h-8.5 px-3.5 text-[13px];
+		}
+		&.is-icon {
+			@apply size-9 bg-transparent p-0 text-foreground/70;
+
+			&:hover:not(:disabled) {
+				@apply bg-foreground/10 text-foreground;
+			}
+			&:active:not(:disabled) {
+				@apply bg-foreground/16;
+			}
+		}
+		&.is-ghost {
+			@apply bg-transparent text-foreground/82;
+
+			&:hover:not(:disabled) {
+				@apply bg-foreground/10;
+			}
+		}
+		&.is-danger {
+			color: oklch(75% 0.15 27);
+
+			&:not(.is-ghost) {
+				@apply bg-destructive/18;
+			}
+			&:hover:not(:disabled) {
+				@apply bg-destructive/24;
+			}
+			&:active:not(:disabled) {
+				@apply bg-destructive/32;
+			}
+		}
+		&.is-icon.is-selected {
+			@apply bg-secondary text-background;
+
+			&:hover:not(:disabled) {
+				@apply bg-secondary text-background brightness-110;
+			}
+			&:active:not(:disabled) {
+				@apply bg-secondary brightness-95;
+			}
+		}
+		&.is-icon.is-danger {
+			@apply bg-transparent text-foreground/70;
+
+			&:hover:not(:disabled),
+			&:focus-visible {
+				color: oklch(75% 0.15 27);
+				@apply bg-destructive/18;
+			}
+			&:active:not(:disabled) {
+				@apply bg-destructive/28;
+			}
+		}
+		&.is-outline {
+			@apply h-11 bg-transparent px-5 shadow-[inset_0_0_0_1.5px_var(--color-border)];
+		}
+		&.is-accent {
+			@apply h-11 bg-secondary px-5 text-[15px] font-semibold text-background transition-[filter];
+
+			&:hover:not(:disabled) {
+				filter: brightness(1.1);
+			}
+			&:active:not(:disabled) {
+				filter: brightness(0.95);
+			}
+			&:disabled {
+				@apply opacity-50;
+			}
+		}
 	}
 
-	.pill-btn:hover:not(:disabled) {
-		background: color-mix(in oklch, var(--foreground) 16%, transparent);
-	}
-
-	.pill-btn:active:not(:disabled) {
-		background: color-mix(in oklch, var(--foreground) 22%, transparent);
-	}
-
-	.pill-btn:disabled {
-		cursor: not-allowed;
-		opacity: 0.6;
-	}
-
-	.pill-btn.is-sm {
-		height: 2.125rem;
-		padding: 0 0.875rem;
-		font-size: 13px;
-	}
-
-	.pill-btn.is-icon {
-		height: 2.25rem;
-		width: 2.25rem;
-		padding: 0;
-		background: transparent;
-		color: color-mix(in oklch, var(--foreground) 70%, transparent);
-	}
-
-	.pill-btn.is-icon:hover:not(:disabled) {
-		color: var(--foreground);
-		background: color-mix(in oklch, var(--foreground) 10%, transparent);
-	}
-
-	.pill-btn.is-icon:active:not(:disabled) {
-		background: color-mix(in oklch, var(--foreground) 16%, transparent);
-	}
-
-	.pill-btn.is-ghost {
-		background: transparent;
-		color: color-mix(in oklch, var(--foreground) 82%, transparent);
-	}
-
-	.pill-btn.is-ghost:hover:not(:disabled) {
-		background: color-mix(in oklch, var(--foreground) 10%, transparent);
-	}
-
-	.pill-btn.is-danger {
-		color: var(--danger-ink);
-	}
-
-	.pill-btn.is-danger:not(.is-ghost) {
-		background: color-mix(in oklch, var(--destructive) 18%, transparent);
-	}
-
-	.pill-btn.is-danger:hover:not(:disabled) {
-		background: color-mix(in oklch, var(--destructive) 24%, transparent);
-	}
-
-	.pill-btn.is-danger:active:not(:disabled) {
-		background: color-mix(in oklch, var(--destructive) 32%, transparent);
-	}
-
-	.pill-btn.is-outline {
-		height: 2.75rem;
-		padding: 0 1.25rem;
-		background: transparent;
-		box-shadow: inset 0 0 0 1.5px var(--border);
-	}
-
-	/* Soft tonal clouds over the solid canvas; never animated, never intercepts input. */
 	.grained {
 		position: relative;
 		isolation: isolate;
+
+		&::before {
+			content: '';
+			position: fixed;
+			inset: 0;
+			z-index: -1;
+			pointer-events: none;
+			background-image: var(--grain);
+			/* One stretched tile, never repeated: a repeat edge shows on wide screens. */
+			background-size: cover;
+			background-repeat: no-repeat;
+			background-position: center;
+			opacity: 0.03;
+		}
 	}
 
-	.grained::before {
-		content: '';
-		position: fixed;
-		inset: 0;
-		z-index: -1;
-		pointer-events: none;
-		background-image: var(--grain);
-		/* One stretched tile, never repeated: a repeat edge shows on wide screens. */
-		background-size: cover;
-		background-repeat: no-repeat;
-		background-position: center;
-		opacity: var(--grain-opacity);
+	.app-header {
+		height: var(--app-header-h);
+		box-shadow: 0 8px 24px oklch(10% 0.03 270 / 0.35);
 	}
 
-	/* Text actions in the app header, including the ones a route passes in. */
-	.nav-link {
-		display: inline-flex;
-		min-height: 2.75rem;
-		align-items: center;
-		gap: 0.375rem;
+	.app-header,
+	.brand-band {
+		border-bottom: 3px solid var(--color-secondary);
+		background-color: var(--color-primary);
+		background-image: repeating-linear-gradient(
+			135deg,
+			oklch(100% 0 0 / 0.045) 0 2px,
+			transparent 2px 14px
+		);
+	}
+
+	.brand-mark {
+		position: relative;
+		overflow: hidden;
+		transition:
+			transform 320ms cubic-bezier(0.34, 1.56, 0.64, 1),
+			box-shadow 320ms ease-out;
+
+		/* The glint sits off the left edge and only animates on the way in, so leaving resets it unseen. */
+		&::after {
+			content: '';
+			position: absolute;
+			inset: 0;
+			background: linear-gradient(
+				115deg,
+				transparent 30%,
+				oklch(100% 0 0 / 0.32) 50%,
+				transparent 70%
+			);
+			transform: translateX(-120%);
+		}
+
+		& > svg {
+			transition:
+				transform 320ms cubic-bezier(0.34, 1.56, 0.64, 1),
+				color 320ms ease-out;
+		}
+	}
+
+	.avatar-link {
+		box-shadow: var(--shadow-inset-highlight);
+		transition:
+			transform 260ms cubic-bezier(0.34, 1.56, 0.64, 1),
+			box-shadow 260ms ease-out,
+			filter 150ms;
+
+		&[aria-current='page'] {
+			box-shadow:
+				var(--shadow-inset-highlight),
+				0 0 0 2px var(--color-primary),
+				0 0 0 4px var(--color-secondary);
+		}
+		&:active {
+			filter: brightness(0.95);
+		}
+	}
+
+	@media (hover: hover) {
+		.brand-link:hover .brand-mark {
+			transform: rotate(-6deg) scale(1.06);
+			box-shadow: 0 4px 14px oklch(10% 0.03 270 / 0.4);
+
+			&::after {
+				transform: translateX(120%);
+				transition: transform 650ms ease-out;
+			}
+			& > svg {
+				transform: rotate(6deg) scale(1.1);
+				color: color-mix(in oklch, var(--color-secondary) 75%, white);
+			}
+		}
+
+		.avatar-link:hover {
+			transform: scale(1.08);
+			filter: brightness(1.08);
+			box-shadow:
+				var(--shadow-inset-highlight),
+				0 0 0 2px var(--color-primary),
+				0 0 0 4px color-mix(in oklch, var(--color-secondary) 70%, transparent),
+				0 6px 16px oklch(10% 0.03 270 / 0.4);
+		}
+	}
+
+	.brand-link:active .brand-mark {
+		transform: scale(0.95);
+		transition-duration: 90ms;
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		.brand-mark,
+		.brand-mark > svg,
+		.avatar-link {
+			transform: none !important;
+		}
+		.brand-mark::after {
+			display: none;
+		}
+	}
+
+	/* A faint comb of the `access-emblem` shape behind the content, fading out towards the top. */
+	.honeycomb {
+		position: relative;
+		isolation: isolate;
+
+		&::before {
+			content: '';
+			position: absolute;
+			inset: 0;
+			z-index: -1;
+			background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='56' height='97' fill='none' stroke='white' stroke-width='1.5'%3E%3Cpath d='M28 0v16.2l28 16.1v32.4L28 80.8 0 64.7V32.3l28-16.1M28 80.8V97'/%3E%3C/svg%3E")
+				center bottom;
+			opacity: 0.07;
+			mask-image: linear-gradient(to top, black, transparent 85%);
+		}
+	}
+
+	/* A two-position switch; `is-full` moves the knob to the right. The knob stretches while pressed. */
+	.access-switch {
+		--knob: 2.75rem;
+		--travel: 3rem;
+		position: relative;
+		width: 6.25rem;
+		height: 3.25rem;
 		cursor: pointer;
-		border-radius: 9999px;
-		padding-inline: 0.625rem;
-		font-size: 0.875rem;
-		white-space: nowrap;
-		color: color-mix(in oklch, var(--foreground) 80%, transparent);
-		transition: color 150ms ease;
+		overflow: hidden;
+		border-radius: 999px;
+		background-color: color-mix(in oklch, var(--color-foreground) 14%, transparent);
+		box-shadow: inset 0 2px 5px oklch(10% 0.03 268 / 0.5);
+		transition: background-color 300ms ease-out;
+
+		&:hover {
+			background-color: color-mix(in oklch, var(--color-foreground) 20%, transparent);
+		}
+		&.is-full {
+			background-color: var(--color-secondary);
+			background-image: repeating-linear-gradient(
+				135deg,
+				oklch(100% 0 0 / 0.14) 0 2px,
+				transparent 2px 8px
+			);
+		}
+		&.is-disabled {
+			@apply cursor-default opacity-60;
+		}
+		.group\/levels:has(:focus-visible) & {
+			outline: 2px solid var(--color-foreground);
+			outline-offset: 3px;
+		}
 	}
 
-	.nav-link:hover {
-		color: var(--foreground);
+	.access-switch-knob {
+		position: absolute;
+		top: 0.25rem;
+		left: 0.25rem;
+		display: grid;
+		place-items: center;
+		width: var(--knob);
+		height: var(--knob);
+		border-radius: 999px;
+		background-color: var(--color-primary);
+		background-image: repeating-linear-gradient(
+			135deg,
+			oklch(100% 0 0 / 0.07) 0 2px,
+			transparent 2px 10px
+		);
+		box-shadow:
+			0 3px 8px oklch(10% 0.03 270 / 0.5),
+			inset 0 1px 0 oklch(100% 0 0 / 0.3);
+		transition:
+			transform 420ms cubic-bezier(0.34, 1.4, 0.64, 1),
+			width 200ms cubic-bezier(0.16, 1, 0.3, 1);
+
+		& svg {
+			transform: rotate(-10deg);
+			transition: transform 420ms cubic-bezier(0.34, 1.56, 0.64, 1) 80ms;
+		}
+		.is-full & {
+			transform: translateX(var(--travel));
+
+			& svg {
+				transform: rotate(10deg);
+			}
+		}
+		.access-switch:active:not(.is-disabled) & {
+			width: calc(var(--knob) + 0.6rem);
+		}
+		.access-switch.is-full:active:not(.is-disabled) & {
+			transform: translateX(calc(var(--travel) - 0.6rem));
+		}
 	}
 
-	.nav-link:active {
-		color: color-mix(in oklch, var(--foreground) 65%, transparent);
+	/* A hexagonal emblem, dark until `is-lit`. `--delay` staggers a row of them lighting up. */
+	.access-emblem {
+		display: grid;
+		place-items: center;
+		width: 3.5rem;
+		height: 4rem;
+		clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%);
+		background: color-mix(in oklch, var(--color-foreground) 16%, transparent);
+		transform: scale(0.88);
+		transition:
+			transform 420ms cubic-bezier(0.34, 1.56, 0.64, 1),
+			background-color 260ms ease-out,
+			color 260ms ease-out;
+
+		button:hover > &:not(.is-lit) {
+			background: color-mix(in oklch, var(--color-foreground) 24%, transparent);
+			transform: scale(0.95);
+		}
+		&.is-lit {
+			background-color: var(--color-secondary);
+			background-image: repeating-linear-gradient(
+				135deg,
+				oklch(100% 0 0 / 0.14) 0 2px,
+				transparent 2px 8px
+			);
+			color: var(--color-background);
+			transform: none;
+			transition-delay: var(--delay, 0ms);
+		}
+		button:hover > &.is-lit {
+			filter: brightness(1.12);
+		}
+	}
+
+	/* The cable between the two marks of a connect dialog; thicker with full access. */
+	.access-cable {
+		position: relative;
+		overflow: hidden;
+		height: 4px;
+		background: var(--color-secondary);
+		transition: height 420ms cubic-bezier(0.34, 1.56, 0.64, 1);
+
+		&.is-full {
+			height: 14px;
+			background-image: repeating-linear-gradient(
+				135deg,
+				oklch(100% 0 0 / 0.18) 0 2px,
+				transparent 2px 8px
+			);
+		}
+		&.is-full::after {
+			content: '';
+			position: absolute;
+			inset: 0;
+			background: linear-gradient(
+				100deg,
+				transparent 30%,
+				oklch(100% 0 0 / 0.55) 50%,
+				transparent 70%
+			);
+			transform: translateX(-120%);
+			animation: access-track-glint 700ms ease-out 250ms both;
+		}
+	}
+
+	.access-track-fill {
+		position: relative;
+		overflow: hidden;
+		background:
+			repeating-linear-gradient(135deg, oklch(100% 0 0 / 0.18) 0 2px, transparent 2px 8px),
+			var(--color-secondary);
+		box-shadow: 0 0 12px color-mix(in oklch, var(--color-secondary) 45%, transparent);
+		transition: width 900ms cubic-bezier(0.16, 1, 0.3, 1);
+
+		/* One sweep after the fill lands. */
+		&::after {
+			content: '';
+			position: absolute;
+			inset: 0;
+			background: linear-gradient(
+				100deg,
+				transparent 30%,
+				oklch(100% 0 0 / 0.55) 50%,
+				transparent 70%
+			);
+			transform: translateX(-120%);
+			animation: access-track-glint 900ms ease-out 700ms both;
+		}
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		.access-switch,
+		.access-switch-knob,
+		.access-switch-knob svg,
+		.access-emblem,
+		.access-cable {
+			transition: none;
+		}
+		.access-cable.is-full::after {
+			display: none;
+		}
+		.access-track-fill {
+			transition: none;
+			&::after {
+				display: none;
+			}
+		}
+	}
+
+	.nav-link {
+		@apply inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-full px-2.5 text-sm whitespace-nowrap text-foreground/80 transition-colors duration-150;
+
+		&:hover {
+			@apply text-foreground;
+		}
+		&:active {
+			@apply text-foreground/65;
+		}
+	}
+
+	.text-link {
+		@apply cursor-pointer text-foreground underline underline-offset-2 transition-colors duration-150;
+
+		&:hover {
+			@apply text-secondary;
+		}
+	}
+}
+
+@keyframes access-track-glint {
+	to {
+		transform: translateX(120%);
+	}
+}
+
+@keyframes timed-notice-countdown {
+	from {
+		transform: scaleX(1);
+	}
+	to {
+		transform: scaleX(0);
+	}
+}
+
+@keyframes timed-notice-fade {
+	from {
+		opacity: 0.35;
+	}
+	to {
+		opacity: 0.05;
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.timed-notice-bar {
+		animation-name: timed-notice-fade;
 	}
 }

@@ -2,12 +2,18 @@ import { isAccountStore, type AccountStore } from '../platforms';
 import type { FriendLibrarySnapshot, FriendProfile, IdentityRef } from '../types';
 import {
 	canMergeProfiles,
+	friendSecondLibraries,
 	identityKey,
+	isFriendExcluded,
+	isIdentityReadable,
 	isLocalIdentity,
+	mergeLibrarySnapshots,
 	mergeProfileIdentities,
 	profileOwner,
-	type FriendStatus
+	type FriendStatus,
+	type SecondLibraries
 } from './matching';
+import type { MatchPlayer, SteamFamily } from './steam-family';
 
 export function getProfileDisplayName(profile: Pick<FriendProfile, 'identities'>): string {
 	return profile.identities[0]?.displayName || 'Unknown player';
@@ -21,13 +27,19 @@ export function getInitials(name: string): string {
 }
 
 export function getProfileAvatar(profile: Pick<FriendProfile, 'identities'>): string | null {
-	for (const id of profile.identities) {
-		if (id.avatar) return id.avatar;
-	}
-	return null;
+	return profile.identities.find((id) => id.avatar)?.avatar ?? null;
 }
 
-/** A friend made of one store account, as the friend lists of Steam and Epic return them. */
+/** Distinct account stores linked to this friend, in first-seen order. */
+export function getProfilePlatforms(profile: Pick<FriendProfile, 'identities'>): AccountStore[] {
+	const seen = new Set<AccountStore>();
+	for (const id of profile.identities) {
+		if (isAccountStore(id.platform)) seen.add(id.platform);
+	}
+	return [...seen];
+}
+
+/** A friend made of one store account. */
 export function singleAccountProfile(identity: IdentityRef): FriendProfile {
 	return {
 		profileId: `${identity.platform}:${identity.accountId}`,
@@ -36,29 +48,9 @@ export function singleAccountProfile(identity: IdentityRef): FriendProfile {
 	};
 }
 
-/**
- * Keeps the party picked so far when the friend list is rebuilt: a friend stays selected
- * if it was, or if one of its accounts belonged to a selected friend.
- */
-export function keepSelection(previous: FriendProfile[], next: FriendProfile[]): FriendProfile[] {
-	const profiles = new Set<string>();
-	const accounts = new Set<string>();
-	for (const friend of previous) {
-		if (!friend.selected) continue;
-		profiles.add(friend.profileId);
-		for (const id of friend.identities) accounts.add(identityKey(id));
-	}
-	return next.map((profile) => ({
-		...profile,
-		selected:
-			profiles.has(profile.profileId) ||
-			profile.identities.some((id) => accounts.has(identityKey(id)))
-	}));
-}
-
-export type LinkResult =
+type LinkResult =
 	| { ok: true; friends: FriendProfile[]; merged: FriendProfile; linked: number }
-	| { ok: false; reason: string | null };
+	| { ok: false; code?: string };
 
 /** Links the accounts of the source friends to the target friend, so they count as one player. */
 export function linkFriendProfiles(
@@ -67,14 +59,14 @@ export function linkFriendProfiles(
 	sourceProfileIds: string[]
 ): LinkResult {
 	let target = friends.find((f) => f.profileId === targetProfileId);
-	if (!target) return { ok: false, reason: null };
+	if (!target) return { ok: false };
 
 	const linkedIds = new Set<string>();
 	for (const sourceId of sourceProfileIds) {
 		const source = friends.find((f) => f.profileId === sourceId);
 		if (!source) continue;
 		const check = canMergeProfiles(source, target);
-		if (!check.ok) return { ok: false, reason: check.reason };
+		if (!check.ok) return { ok: false, code: check.code };
 		target = {
 			// A QuickCoop friend keeps its id so its accounts stay recognizable.
 			profileId:
@@ -84,7 +76,7 @@ export function linkFriendProfiles(
 		};
 		linkedIds.add(sourceId);
 	}
-	if (linkedIds.size === 0) return { ok: false, reason: null };
+	if (linkedIds.size === 0) return { ok: false };
 
 	const merged = target;
 	const next: FriendProfile[] = [];
@@ -126,7 +118,12 @@ export function unlinkFriendAccount(
 	};
 }
 
-export type FriendNotice = { profileId: string; name: string; message: string };
+export type FriendNotice = {
+	profileId: string;
+	name: string;
+	kind?: 'private' | 'unlinked';
+	message?: string;
+};
 
 /** One line per party member whose games can't be compared, plus any load error per account. */
 export function buildFriendNotices(
@@ -138,38 +135,58 @@ export function buildFriendNotices(
 	for (const profile of selected) {
 		const name = getProfileDisplayName(profile);
 		const status = statuses.get(profile.profileId);
-		if (status === 'private') {
-			notices.push({
-				profileId: profile.profileId,
-				name,
-				message: 'Private Steam profile — game library is hidden.'
-			});
-		} else if (status === 'unlinked') {
-			notices.push({
-				profileId: profile.profileId,
-				name,
-				message: 'Not on QuickCoop yet — ask them to sign in to share their Epic library.'
-			});
+		if (status === 'private' || status === 'unlinked') {
+			notices.push({ profileId: profile.profileId, name, kind: status });
 		}
+		const seenErrors = new Set<string>();
 		for (const id of profile.identities) {
 			const error = errors[identityKey(id)];
-			if (error) notices.push({ profileId: profile.profileId, name, message: error });
+			if (error && !seenErrors.has(error)) {
+				seenErrors.add(error);
+				notices.push({ profileId: profile.profileId, name, message: error });
+			}
 		}
 	}
 	return notices;
 }
 
-/** The loaded libraries of a friend's store accounts, for counting how they own the shared games. */
+/**
+ * The loaded libraries of a friend's store accounts and second accounts, for counting how they
+ * own the shared games. `inFamily` marks Steam accounts whose copies belong to `family`.
+ */
 export function friendLibraries(
 	profile: FriendProfile,
-	libraries: Record<string, FriendLibrarySnapshot>
-): Array<{ source: AccountStore; library: FriendLibrarySnapshot }> {
-	const sources: Array<{ source: AccountStore; library: FriendLibrarySnapshot }> = [];
+	libraries: Record<string, FriendLibrarySnapshot>,
+	secondLibraries: SecondLibraries = {},
+	family?: SteamFamily
+): Array<{ source: AccountStore; library: FriendLibrarySnapshot; inFamily: boolean }> {
+	const sources: ReturnType<typeof friendLibraries> = [];
 	for (const identity of profile.identities) {
 		const library = libraries[identityKey(identity)];
-		if (library && isAccountStore(identity.platform)) {
-			sources.push({ source: identity.platform, library });
+		if (library && isAccountStore(identity.platform) && isIdentityReadable(identity, libraries)) {
+			const inFamily =
+				identity.platform === 'steam' &&
+				Boolean(family?.memberSteamIds.includes(identity.accountId));
+			sources.push({ source: identity.platform, library, inFamily });
 		}
 	}
-	return sources;
+	return [...sources, ...friendSecondLibraries(profile, secondLibraries)];
+}
+
+/** A selected friend as a party member for matching, or null when no library of theirs can be read. */
+export function friendMatchPlayer(
+	profile: FriendProfile,
+	libraries: Record<string, FriendLibrarySnapshot>,
+	secondLibraries: SecondLibraries = {},
+	family?: SteamFamily
+): MatchPlayer | null {
+	if (isFriendExcluded(profile, libraries, secondLibraries)) return null;
+	const entries = friendLibraries(profile, libraries, secondLibraries, family);
+	return {
+		library: mergeLibrarySnapshots(entries.map((entry) => entry.library)),
+		outsideFamily: mergeLibrarySnapshots(
+			entries.filter((entry) => !entry.inFamily).map((entry) => entry.library)
+		),
+		family
+	};
 }

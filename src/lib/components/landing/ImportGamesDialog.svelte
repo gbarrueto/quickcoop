@@ -1,67 +1,58 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
-	import { Gamepad2, Loader2, Plus, Search, Trash2, Upload, X } from '@lucide/svelte';
+	import { createQuery } from '@tanstack/svelte-query';
+	import { Plus, Trash2, Upload, X } from '@lucide/svelte';
+	import GameCover from '$lib/components/GameCover.svelte';
 	import Modal from '$lib/components/Modal.svelte';
-	import { apiClient } from '$lib/api-client';
+	import SearchField from '$lib/components/SearchField.svelte';
+	import { api, unwrap } from '$lib/api-client';
+	import * as m from '$lib/paraglide/messages.js';
 	import { sessionStore } from '$lib/stores/session.svelte';
 	import type { ImportedGame } from '$lib/types';
 
 	let { open = $bindable(false) }: { open: boolean } = $props();
 
 	let query = $state('');
-	let results = $state<Array<{ appId: number; name: string; imageUrl: string; tags: string[] }>>([]);
-	let searching = $state(false);
-	let searchError = $state<string | null>(null);
+	let debouncedTerm = $state('');
 	let selected = $state<ImportedGame[]>([]);
 
-	let debounceTimer: ReturnType<typeof setTimeout> | null = null;
-	let searchSeq = 0;
-	let wasOpen = false;
-
 	$effect(() => {
-		const isOpen = open;
-		if (isOpen && !wasOpen) {
-			selected = untrack(() => sessionStore.importedGames.map((g) => ({ ...g })));
-			query = '';
-			results = [];
-			searchError = null;
-		}
-		wasOpen = isOpen;
+		if (!open) return;
+		selected = untrack(() => sessionStore.importedGames.map((g) => ({ ...g })));
+		query = '';
+		debouncedTerm = '';
 	});
 
 	$effect(() => {
 		const term = query.trim();
-		if (debounceTimer) clearTimeout(debounceTimer);
-
 		if (term.length < 2) {
-			results = [];
-			searching = false;
-			searchError = null;
+			debouncedTerm = '';
 			return;
 		}
-
-		searching = true;
-		searchError = null;
-		const reqId = ++searchSeq;
-
-		debounceTimer = setTimeout(async () => {
-			try {
-				const res = await apiClient.steamSearch(term, 8);
-				if (reqId !== searchSeq) return;
-				results = res.results;
-			} catch (err) {
-				if (reqId !== searchSeq) return;
-				results = [];
-				searchError = err instanceof Error ? err.message : 'Search failed.';
-			} finally {
-				if (reqId === searchSeq) searching = false;
-			}
+		const timer = setTimeout(() => {
+			debouncedTerm = term;
 		}, 300);
-
-		return () => {
-			if (debounceTimer) clearTimeout(debounceTimer);
-		};
+		return () => clearTimeout(timer);
 	});
+
+	const searchQuery = createQuery(() => ({
+		queryKey: ['steam', 'search', debouncedTerm],
+		queryFn: () => unwrap(api.steam.search.$get({ query: { term: debouncedTerm, limit: '8' } })),
+		enabled: open && debouncedTerm.length >= 2
+	}));
+
+	let results = $derived(debouncedTerm.length >= 2 ? (searchQuery.data?.results ?? []) : []);
+	let searching = $derived(
+		(query.trim().length >= 2 && debouncedTerm !== query.trim()) ||
+			(debouncedTerm.length >= 2 && searchQuery.isFetching)
+	);
+	let searchError = $derived(
+		searchQuery.error instanceof Error
+			? searchQuery.error.message
+			: searchQuery.isError
+				? m.import_search_failed()
+				: null
+	);
 
 	function isSelected(title: string, appId?: number | null): boolean {
 		const key = title.trim().toLowerCase();
@@ -80,7 +71,7 @@
 		if (!title) return;
 		addGame({ title, appId: null, imageUrl: null, tags: [] });
 		query = '';
-		results = [];
+		debouncedTerm = '';
 	}
 
 	function removeGame(index: number) {
@@ -93,51 +84,35 @@
 	}
 </script>
 
-<Modal bind:open maxWidthClass="max-w-2xl">
-	<div class="bg-primary/20 px-6 py-5 text-center">
+<Modal
+	bind:open
+	maxWidthClass="max-w-2xl"
+	headerStyle="banner"
+	title={m.import_title()}
+	subtitle={m.import_subtitle()}
+>
+	{#snippet icon()}
 		<div
-			class="mx-auto mb-2 flex h-12 w-12 items-center justify-center rounded-xl bg-tertiary/60 text-secondary"
+			class="flex h-12 w-12 items-center justify-center rounded-xl bg-tertiary/60 text-secondary"
 		>
 			<Upload class="h-6 w-6" />
 		</div>
-		<h2 class="text-lg font-semibold">Import Games</h2>
-		<p class="mt-1 text-xs text-muted-foreground">
-			Search the Steam catalog or add any custom game title to include in matching.
-		</p>
-	</div>
+	{/snippet}
 
 	<div class="space-y-5 p-6">
-		<div class="relative">
-			<Search
-				class="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-muted-foreground"
-			/>
-			<input
-				type="text"
-				bind:value={query}
-				placeholder="Search games (e.g. Terraria, Deep Rock Galactic, Peak)..."
-				onkeydown={(e) => {
-					if (e.key === 'Enter' && query.trim() && results.length === 0 && !searching) {
-						e.preventDefault();
-						addCustomGame();
-					}
-				}}
-				class="w-full rounded-xl border border-border bg-input py-2.5 pr-9 pl-9 text-sm text-foreground outline-none focus:border-primary focus:ring-2 focus:ring-primary/30"
-			/>
-			{#if searching}
-				<Loader2
-					class="absolute top-1/2 right-3 h-4 w-4 -translate-y-1/2 animate-spin text-primary"
-				/>
-			{:else if query}
-				<button
-					type="button"
-					onclick={() => (query = '')}
-					aria-label="Clear search"
-					class="absolute top-1/2 right-2.5 -translate-y-1/2 cursor-pointer rounded p-0.5 text-muted-foreground hover:text-foreground"
-				>
-					<X class="h-4 w-4" />
-				</button>
-			{/if}
-		</div>
+		<SearchField
+			bind:value={query}
+			label={m.import_search_placeholder()}
+			placeholder={m.import_search_placeholder()}
+			loading={searching}
+			clearable
+			onkeydown={(e) => {
+				if (e.key === 'Enter' && query.trim() && results.length === 0 && !searching) {
+					e.preventDefault();
+					addCustomGame();
+				}
+			}}
+		/>
 
 		{#if query.trim().length >= 2}
 			<div class="space-y-2">
@@ -183,7 +158,7 @@
 											? 'bg-emerald-500/20 text-emerald-300'
 											: 'bg-primary/20 text-primary'}"
 									>
-										{alreadyAdded ? 'Added' : '+ Add'}
+										{alreadyAdded ? m.import_added() : m.import_add()}
 									</span>
 								</button>
 							</li>
@@ -191,7 +166,7 @@
 					</ul>
 				{:else if !searching}
 					<p class="text-xs text-muted-foreground">
-						No Steam matches found for "{query.trim()}".
+						{m.import_no_matches({ query: query.trim() })}
 					</p>
 				{/if}
 
@@ -202,7 +177,7 @@
 						class="flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-dashed border-border px-3 py-2 text-xs font-medium text-muted-foreground transition-colors hover:border-primary hover:text-foreground"
 					>
 						<Plus class="h-3.5 w-3.5" />
-						Add "{query.trim()}" as a custom game
+						{m.import_add_custom({ query: query.trim() })}
 					</button>
 				{/if}
 			</div>
@@ -211,7 +186,7 @@
 		<div class="space-y-2">
 			<div class="flex items-center justify-between">
 				<h3 class="text-xs font-semibold tracking-wider text-muted-foreground uppercase">
-					Selected Games ({selected.length})
+					{m.import_selected_heading({ count: selected.length })}
 				</h3>
 				{#if selected.length > 0}
 					<button
@@ -220,7 +195,7 @@
 						class="inline-flex cursor-pointer items-center gap-1 text-xs text-muted-foreground transition-colors hover:text-red-400"
 					>
 						<Trash2 class="h-3.5 w-3.5" />
-						Clear all
+						{m.import_clear_all()}
 					</button>
 				{/if}
 			</div>
@@ -229,7 +204,7 @@
 				<div
 					class="rounded-xl border border-dashed border-border bg-background/30 py-6 text-center text-xs text-muted-foreground"
 				>
-					No imported games yet. Search above to add titles.
+					{m.import_empty()}
 				</div>
 			{:else}
 				<div class="grid max-h-56 grid-cols-1 gap-2 overflow-y-auto pr-1 sm:grid-cols-2">
@@ -238,19 +213,9 @@
 							class="flex items-center justify-between gap-2 rounded-xl border border-border bg-background/50 p-2"
 						>
 							<div class="flex min-w-0 items-center gap-2.5">
-								{#if game.imageUrl}
-									<img
-										src={game.imageUrl}
-										alt={game.title}
-										class="h-10 w-16 shrink-0 rounded-md object-cover"
-									/>
-								{:else}
-									<div
-										class="flex h-10 w-16 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground"
-									>
-										<Gamepad2 class="h-4 w-4" />
-									</div>
-								{/if}
+								<div class="h-10 w-16 shrink-0 overflow-hidden rounded-md">
+									<GameCover url={game.imageUrl} alt={game.title} width={64} iconClass="h-4 w-4" />
+								</div>
 								<div class="min-w-0">
 									<p class="truncate text-xs font-medium">{game.title}</p>
 									{#if game.tags && game.tags.length > 0}
@@ -262,14 +227,14 @@
 											{/each}
 										</div>
 									{:else if !game.appId}
-										<span class="text-[10px] text-muted-foreground">Custom title</span>
+										<span class="text-[10px] text-muted-foreground">{m.import_custom_title()}</span>
 									{/if}
 								</div>
 							</div>
 							<button
 								type="button"
 								onclick={() => removeGame(index)}
-								aria-label={`Remove ${game.title}`}
+								aria-label={m.import_remove_aria({ title: game.title })}
 								class="shrink-0 cursor-pointer rounded-full p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-red-400"
 							>
 								<X class="h-3.5 w-3.5" />
@@ -286,14 +251,14 @@
 				onclick={() => (open = false)}
 				class="cursor-pointer rounded-lg border border-border px-4 py-2 text-sm font-medium transition-colors hover:bg-muted"
 			>
-				Cancel
+				{m.common_cancel()}
 			</button>
 			<button
 				type="button"
 				onclick={saveAndClose}
 				class="cursor-pointer rounded-lg bg-primary px-5 py-2 text-sm font-semibold text-primary-foreground transition-opacity hover:opacity-90"
 			>
-				Save ({selected.length})
+				{m.common_save_count({ count: selected.length })}
 			</button>
 		</div>
 	</div>

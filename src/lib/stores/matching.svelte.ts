@@ -1,11 +1,9 @@
-import { friendLibraries } from '$lib/domain/friends';
+import { friendLibraries, friendMatchPlayer } from '$lib/domain/friends';
 import {
 	countGamesBySource,
 	dedupeGameCards,
 	filterGamesByCategories,
-	filterSharedGames,
-	getAvailableCategories,
-	mergeLibrarySnapshots,
+	rankGameLabels,
 	toLibrarySnapshot,
 	type LibrarySource,
 	type SourceLibrary
@@ -14,12 +12,14 @@ import { buildUserRecommendations } from '$lib/domain/recommendations';
 import {
 	familyOf,
 	filterPlayableTogether,
+	gamesOutsideFamily,
 	type MatchPlayer,
 	type SteamFamily
 } from '$lib/domain/steam-family';
 import { familyStore } from '$lib/stores/family.svelte';
 import { friendsStore } from '$lib/stores/friends.svelte';
 import { libraryStore } from '$lib/stores/library.svelte';
+import { secondAccountsStore } from '$lib/stores/second-accounts.svelte';
 import { sessionStore } from '$lib/stores/session.svelte';
 import type { CategoryFilterMode, FriendLibrarySnapshot, FriendProfile } from '$lib/types';
 
@@ -30,13 +30,11 @@ class MatchingStore {
 	coopOnly = $state(false);
 
 	constructor() {
-		sessionStore.registerLogoutCleanup(() => this.reset());
-	}
-
-	reset(): void {
-		this.selectedCategories = [];
-		this.categoryFilterMode = 'or';
-		this.coopOnly = false;
+		sessionStore.registerLogoutCleanup(() => {
+			this.selectedCategories = [];
+			this.categoryFilterMode = 'or';
+			this.coopOnly = false;
+		});
 	}
 
 	/** Every Steam family in play: the player's own first, then those of friends in the party. */
@@ -50,36 +48,54 @@ class MatchingStore {
 	/** Steam app ids of games the player plays through their family, not their own license. */
 	borrowedAppIds = $derived(new Set(familyStore.lendableGames.map((game) => game.appId)));
 
-	private ownOffSteam = $derived(
-		toLibrarySnapshot([
-			...libraryStore.games.epic,
-			...libraryStore.games.xbox,
-			...libraryStore.importedGameCards
-		])
+	/**
+	 * The second account each game comes from, keyed by platform and app id, for games the
+	 * player's main accounts don't have.
+	 */
+	secondAccountOf = $derived.by<Map<string, string>>(() => {
+		const main = new Set(
+			[...libraryStore.games.steam, ...libraryStore.games.epic].map(
+				(game) => `${game.platform}:${game.appId}`
+			)
+		);
+		return new Map([...secondAccountsStore.sourceNames].filter(([key]) => !main.has(key)));
+	});
+
+	private ownOutsideFamily = $derived(
+		gamesOutsideFamily(
+			[
+				...libraryStore.ownedGames.epic,
+				...libraryStore.ownedGames.xbox,
+				...libraryStore.importedGameCards
+			],
+			secondAccountsStore.of('steam').map((account) => ({
+				steamId: account.accountId,
+				games: secondAccountsStore.libraries[account.id] ?? []
+			})),
+			familyStore.ownFamily
+		)
 	);
 
 	/** The party for the family copy rules; friends whose library can't be read don't count. */
 	private players = $derived.by<MatchPlayer[]>(() => {
-		const players: MatchPlayer[] = [
-			{
-				library: toLibrarySnapshot(libraryStore.allUserGames),
-				offSteam: this.ownOffSteam,
-				family: familyStore.ownFamily ?? undefined
-			}
-		];
-		friendsStore.selectedProfiles.forEach((profile, index) => {
-			const library = friendsStore.selectedLibrarySets[index];
-			if (!library || library.isPrivate) return;
-			players.push({
-				library,
-				offSteam: mergeLibrarySnapshots(
-					friendLibraries(profile, friendsStore.identityLibraries)
-						.filter((entry) => entry.source !== 'steam')
-						.map((entry) => entry.library)
-				),
-				family: this.familyOfFriend(profile)
-			});
-		});
+		const players: MatchPlayer[] = familyStore.ownFamily
+			? [
+					{
+						library: libraryStore.ownLibrarySnapshot,
+						outsideFamily: this.ownOutsideFamily,
+						family: familyStore.ownFamily
+					}
+				]
+			: [];
+		for (const profile of friendsStore.selectedProfiles) {
+			const player = friendMatchPlayer(
+				profile,
+				friendsStore.identityLibraries,
+				friendsStore.secondLibraries,
+				this.familyOfFriend(profile)
+			);
+			if (player) players.push(player);
+		}
 		return players;
 	});
 
@@ -99,18 +115,14 @@ class MatchingStore {
 	 * Games the whole party can play at once. With a Steam family in play, borrowed games count
 	 * and each family can only play as many copies as it holds.
 	 */
-	sharedGames = $derived(
-		this.families.length === 0
-			? filterSharedGames(libraryStore.allUserGames, friendsStore.selectedLibrarySets)
-			: filterPlayableTogether(this.playableGames, this.players)
-	);
+	sharedGames = $derived(filterPlayableTogether(this.playableGames, this.players));
 
 	/** How each party member owns the shared games, keyed by profileId ('self' for the user). */
 	partySourceCounts = $derived.by<Record<string, Partial<Record<LibrarySource, number>>>>(() => {
 		const own: SourceLibrary[] = [
-			{ source: 'steam', library: toLibrarySnapshot(libraryStore.games.steam) },
+			{ source: 'steam', library: toLibrarySnapshot(libraryStore.ownedGames.steam) },
 			{ source: 'family', library: toLibrarySnapshot(familyStore.lendableGames) },
-			{ source: 'epic', library: toLibrarySnapshot(libraryStore.games.epic) },
+			{ source: 'epic', library: toLibrarySnapshot(libraryStore.ownedGames.epic) },
 			{ source: 'import', library: toLibrarySnapshot(libraryStore.importedGameCards) },
 			{ source: 'gamepass', library: this.gamePassSnapshot }
 		];
@@ -120,14 +132,14 @@ class MatchingStore {
 		for (const profile of friendsStore.selectedProfiles) {
 			const family = this.familyOfFriend(profile);
 			counts[profile.profileId] = countGamesBySource(this.sharedGames, [
-				...friendLibraries(profile, friendsStore.identityLibraries),
+				...friendLibraries(profile, friendsStore.identityLibraries, friendsStore.secondLibraries),
 				...(family ? [{ source: 'family' as const, library: familyLibrary(family) }] : [])
 			]);
 		}
 		return counts;
 	});
 
-	availableCategories = $derived(getAvailableCategories(this.sharedGames));
+	availableCategories = $derived(rankGameLabels(this.sharedGames));
 
 	visibleGames = $derived(
 		filterGamesByCategories(
@@ -152,14 +164,6 @@ class MatchingStore {
 		} else {
 			this.selectedCategories = [...this.selectedCategories, category];
 		}
-	}
-
-	setCategoryFilterMode(mode: CategoryFilterMode): void {
-		this.categoryFilterMode = mode;
-	}
-
-	toggleCoopOnly(): void {
-		this.coopOnly = !this.coopOnly;
 	}
 
 	clearCategoryFilters(): void {

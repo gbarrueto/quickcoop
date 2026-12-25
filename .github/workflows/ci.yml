@@ -17,9 +17,11 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Setup pnpm
-        uses: pnpm/action-setup@v4
+        uses: pnpm/action-setup@v6
 
       - name: Setup Node.js 24
         uses: actions/setup-node@v4
@@ -41,6 +43,19 @@ jobs:
 
       - name: Unit tests
         run: pnpm test
+
+      - name: Migrations match the schema
+        run: |
+          pnpm db:generate
+          if [ -n "$(git status --porcelain -- drizzle)" ]; then
+            echo "schema.ts changed without a migration. Run pnpm db:generate and commit drizzle/."
+            git status --porcelain -- drizzle
+            exit 1
+          fi
+
+      - name: QCoop Connector version goes up when it changes
+        if: github.event_name == 'pull_request'
+        run: node addon/check-version.mjs origin/${{ github.base_ref }}
 
       - name: Build
         run: pnpm build

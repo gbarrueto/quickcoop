@@ -18,6 +18,7 @@
 	import { untrack } from 'svelte';
 	import { ChevronLeft, ChevronRight, List, Loader2, Lock, UserPlus } from '@lucide/svelte';
 	import Avatar from '$lib/components/Avatar.svelte';
+	import * as m from '$lib/paraglide/messages.js';
 	import { SOURCE_META, STORES } from '$lib/platforms';
 
 	let {
@@ -63,8 +64,7 @@
 		return offset;
 	}
 
-	function memberStyle(index: number): string {
-		const offset = offsetOf(index);
+	function memberStyle(offset: number): string {
 		const distance = Math.min(Math.abs(offset), 2);
 		const side = Math.sign(offset);
 		const visible = Math.abs(offset) <= 2;
@@ -78,8 +78,8 @@
 	}
 
 	function avatarFill(member: PartyMember): string | undefined {
-		if (member.status === 'private') return 'var(--muted)';
-		if (member.id === 'self') return 'var(--primary)';
+		if (member.status === 'private') return 'var(--color-muted)';
+		if (member.id === 'self') return 'var(--color-primary)';
 		return undefined;
 	}
 
@@ -109,21 +109,24 @@
 	onwheel={handleWheel}
 	role="group"
 	aria-roledescription="carousel"
-	aria-label="Players in your party"
+	aria-label={m.party_carousel_aria()}
 >
 	{#each members as member, index (member.id)}
-		{@const isFocus = offsetOf(index) === 0}
+		{@const offset = offsetOf(index)}
+		{@const isFocus = offset === 0}
 		<div
-			class="member absolute top-0 left-1/2 -ml-27.5 flex w-55 flex-col items-center gap-2.5"
-			style={memberStyle(index)}
-			inert={Math.abs(offsetOf(index)) > 2}
+			class="absolute top-0 left-1/2 -ml-27.5 flex w-55 origin-[50%_60px] flex-col items-center gap-2.5 [transition:transform_0.6s_cubic-bezier(0.2,0.8,0.2,1),opacity_0.5s,filter_0.5s] motion-reduce:transition-none"
+			style={memberStyle(offset)}
+			inert={Math.abs(offset) > 2}
 		>
 			<button
 				type="button"
 				onclick={() => (focus = index)}
-				aria-label={`Show ${member.name}`}
+				aria-label={m.party_show_member_aria({ name: member.name })}
 				aria-current={isFocus}
-				class="avatar h-30 w-30 cursor-pointer rounded-full {isFocus ? 'is-focus' : ''}"
+				class="h-30 w-30 cursor-pointer rounded-full active:brightness-92 [&>span]:shadow-[inset_0_2px_0_oklch(97%_0.01_268/0.22),inset_0_-14px_28px_oklch(10%_0.03_270/0.28),0_10px_22px_oklch(8%_0.03_270/0.32)] {isFocus
+					? 'ring-2 ring-secondary/70 ring-offset-4 ring-offset-background'
+					: ''}"
 			>
 				<Avatar
 					seed={member.id}
@@ -141,7 +144,7 @@
 			<span class="flex min-h-4 items-center justify-center gap-2">
 				{#each member.platforms as platform (platform)}
 					{#if platform === 'import'}
-						<List class="h-4 w-4 text-foreground/80" aria-label="Imported list" />
+						<List class="h-4 w-4 text-foreground/80" aria-label={m.source_import()} />
 					{:else}
 						<img
 							src={STORES[platform].icon}
@@ -154,14 +157,15 @@
 			</span>
 
 			{#if member.status === 'loading'}
-				<Loader2 class="h-4 w-4 animate-spin text-foreground/60 motion-reduce:animate-none" aria-label="Loading library" />
-			{:else if member.status === 'private'}
+				<Loader2
+					class="h-4 w-4 animate-spin text-foreground/60 motion-reduce:animate-none"
+					aria-label={m.party_loading_library_aria()}
+				/>
+			{:else if member.status === 'private' || member.status === 'unlinked'}
+				{@const StatusIcon = member.status === 'private' ? Lock : UserPlus}
 				<span class="inline-flex items-center gap-1.5 text-[13px] text-amber-200">
-					<Lock class="h-3 w-3" />Private profile
-				</span>
-			{:else if member.status === 'unlinked'}
-				<span class="inline-flex items-center gap-1.5 text-[13px] text-amber-200">
-					<UserPlus class="h-3 w-3" />Not on QuickCoop
+					<StatusIcon class="h-3 w-3" />
+					{member.status === 'private' ? m.friends_status_private() : m.friends_status_unlinked()}
 				</span>
 			{:else}
 				<span aria-hidden="true" class="flex h-2 w-37.5 gap-0.5 overflow-hidden rounded bg-foreground/10">
@@ -178,74 +182,24 @@
 				<button
 					type="button"
 					onclick={() => onRemove(member.id)}
-					class="h-8.5 cursor-pointer rounded-full px-3.5 text-[13px] whitespace-nowrap text-foreground/75 transition-colors hover:bg-foreground/10 hover:text-foreground active:bg-foreground/15"
+					class="pill-btn is-sm is-ghost text-foreground/75 hover:text-foreground"
 				>
-					Remove
+					{m.common_remove()}
 				</button>
 			{/if}
 		</div>
 	{/each}
 
 	{#if count > 1}
-		<button
-			type="button"
-			onclick={() => spin(-1)}
-			aria-label="Previous player"
-			class="spin-btn absolute top-9.5 left-0 z-20 flex h-11 w-11 cursor-pointer items-center justify-center rounded-full"
-		>
-			<ChevronLeft class="h-4.5 w-4.5" />
-		</button>
-		<button
-			type="button"
-			onclick={() => spin(1)}
-			aria-label="Next player"
-			class="spin-btn absolute top-9.5 right-0 z-20 flex h-11 w-11 cursor-pointer items-center justify-center rounded-full"
-		>
-			<ChevronRight class="h-4.5 w-4.5" />
-		</button>
+		{#each [{ step: -1, label: m.party_prev_aria(), side: 'left-0', Icon: ChevronLeft }, { step: 1, label: m.party_next_aria(), side: 'right-0', Icon: ChevronRight }] as btn (btn.step)}
+			<button
+				type="button"
+				onclick={() => spin(btn.step)}
+				aria-label={btn.label}
+				class="absolute top-9.5 {btn.side} z-20 flex h-11 w-11 cursor-pointer items-center justify-center rounded-full bg-surface-raised text-foreground/88 transition-colors duration-200 hover:bg-border/85 active:bg-border"
+			>
+				<btn.Icon class="h-4.5 w-4.5" />
+			</button>
+		{/each}
 	{/if}
 </div>
-
-<style>
-	.member {
-		transform-origin: 50% 60px;
-		transition:
-			transform 0.6s cubic-bezier(0.2, 0.8, 0.2, 1),
-			opacity 0.5s,
-			filter 0.5s;
-	}
-
-	.avatar > :global(span) {
-		box-shadow: var(--avatar-shadow);
-	}
-
-	.avatar:active {
-		filter: brightness(0.92);
-	}
-
-	.avatar.is-focus {
-		box-shadow:
-			0 0 0 4px var(--background),
-			0 0 0 6px color-mix(in oklch, var(--secondary) 70%, transparent);
-	}
-
-	.spin-btn {
-		background: var(--surface-raised);
-		color: color-mix(in oklch, var(--foreground) 88%, transparent);
-		transition: background 0.2s;
-	}
-
-	.spin-btn:hover {
-		background: color-mix(in oklch, var(--border) 85%, transparent);
-	}
-
-	.spin-btn:active {
-		background: var(--border);
-	}
-
-	@media (prefers-reduced-motion: reduce) {
-		.member {
-			transition: none;
-		}
-	}
-</style>

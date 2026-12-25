@@ -1,5 +1,6 @@
+import { z } from 'zod/mini';
 import { STORE_IDS } from '../platforms';
-import type { IdentityRef, ImportedGame, Platform, PlayerSystemSpecs } from '../types';
+import type { IdentityRef, ImportedGame, PlayerSystemSpecs } from '../types';
 import { sanitizePlayerSpecs } from './specs';
 
 const LOCAL_STATE_STORAGE_KEY = 'qcoop:local-state:v2';
@@ -9,16 +10,58 @@ export type MergedFriendGroup = {
 	identities: IdentityRef[];
 };
 
-export type LocalAppState = {
+type LocalAppState = {
 	steamId: string | null;
 	epicAccountId: string | null;
 	hasGamePass: boolean;
 	importedGames: ImportedGame[];
 	playerSpecs: PlayerSystemSpecs | null;
 	mergedFriendGroups: MergedFriendGroup[];
+	/** Whether the Steam access dialog shows the how-to steps next to each way to read. */
+	showSteamSteps: boolean;
 };
 
-const VALID_PLATFORMS = new Set<Platform>([...STORE_IDS, 'import']);
+const nonEmptyStr = z.string().check(z.trim(), z.minLength(1));
+const optNonEmptyStr = z.catch(z.nullable(nonEmptyStr), null);
+const nullableStr = z.catch(z.nullable(z.string()), null);
+const platformSchema = z.enum(['import', ...STORE_IDS]);
+
+function validItems<T>(item: z.ZodMiniType<T>) {
+	return z.catch(
+		z.pipe(
+			z.array(z.unknown()),
+			z.transform((arr) =>
+				arr.flatMap((v) => {
+					const parsed = item.safeParse(v);
+					return parsed.success ? [parsed.data] : [];
+				})
+			)
+		),
+		[]
+	);
+}
+
+const importedGameSchema: z.ZodMiniType<ImportedGame> = z.object({
+	title: nonEmptyStr,
+	appId: z.catch(z.optional(z.number()), undefined),
+	imageUrl: z.catch(z.optional(z.string()), undefined),
+	tags: z.optional(validItems(z.string().check(z.refine((tag) => tag.trim().length > 0))))
+});
+
+const identitySchema: z.ZodMiniType<IdentityRef> = z.object({
+	platform: platformSchema,
+	accountId: nonEmptyStr,
+	displayName: z.string(),
+	avatar: nullableStr,
+	qcoopUserId: nullableStr,
+	qcoopUsername: nullableStr,
+	isPrivate: z.catch(z.optional(z.boolean()), undefined)
+});
+
+const mergedGroupSchema: z.ZodMiniType<MergedFriendGroup> = z.object({
+	profileId: nonEmptyStr,
+	identities: validItems(identitySchema).check(z.minLength(1))
+});
 
 function defaultState(): LocalAppState {
 	return {
@@ -27,116 +70,36 @@ function defaultState(): LocalAppState {
 		hasGamePass: false,
 		importedGames: [],
 		playerSpecs: null,
-		mergedFriendGroups: []
+		mergedFriendGroups: [],
+		showSteamSteps: true
 	};
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-	return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-function sanitizeImportedGame(value: unknown): ImportedGame | null {
-	if (!isRecord(value) || typeof value.title !== 'string') return null;
-	const title = value.title.trim();
-	if (!title) return null;
-
-	const appId =
-		typeof value.appId === 'number' && Number.isFinite(value.appId) ? value.appId : null;
-	const imageUrl = typeof value.imageUrl === 'string' ? value.imageUrl : null;
-	const tags = Array.isArray(value.tags)
-		? value.tags.filter((tag): tag is string => typeof tag === 'string' && tag.trim().length > 0)
-		: undefined;
-
-	return {
-		title,
-		...(appId !== null ? { appId } : {}),
-		...(imageUrl !== null ? { imageUrl } : {}),
-		...(tags ? { tags } : {})
-	};
-}
-
-function sanitizeIdentity(value: unknown): IdentityRef | null {
-	if (!isRecord(value)) return null;
-	if (
-		typeof value.platform !== 'string' ||
-		!VALID_PLATFORMS.has(value.platform as Platform) ||
-		typeof value.accountId !== 'string' ||
-		typeof value.displayName !== 'string'
-	) {
-		return null;
-	}
-	const accountId = value.accountId.trim();
-	if (!accountId) return null;
-
-	return {
-		platform: value.platform as Platform,
-		accountId,
-		displayName: value.displayName,
-		avatar: typeof value.avatar === 'string' ? value.avatar : null,
-		qcoopUserId: typeof value.qcoopUserId === 'string' ? value.qcoopUserId : null,
-		qcoopUsername: typeof value.qcoopUsername === 'string' ? value.qcoopUsername : null,
-		...(typeof value.isPrivate === 'boolean' ? { isPrivate: value.isPrivate } : {})
-	};
-}
-
-function sanitizeMergedGroups(value: unknown): MergedFriendGroup[] {
-	if (!Array.isArray(value)) return [];
-	const groups: MergedFriendGroup[] = [];
-
-	for (const entry of value) {
-		if (
-			!isRecord(entry) ||
-			typeof entry.profileId !== 'string' ||
-			!Array.isArray(entry.identities)
-		) {
-			continue;
-		}
-		const profileId = entry.profileId.trim();
-		if (!profileId) continue;
-
-		const identities = entry.identities
-			.map(sanitizeIdentity)
-			.filter((id): id is IdentityRef => id !== null);
-		if (identities.length === 0) continue;
-
-		groups.push({ profileId, identities });
-	}
-
-	return groups;
-}
-
-function sanitizeLocalState(raw: unknown): LocalAppState {
-	if (!isRecord(raw)) return defaultState();
-	return {
-		steamId: typeof raw.steamId === 'string' && raw.steamId.trim() ? raw.steamId.trim() : null,
-		epicAccountId:
-			typeof raw.epicAccountId === 'string' && raw.epicAccountId.trim()
-				? raw.epicAccountId.trim()
-				: null,
-		hasGamePass: raw.hasGamePass === true,
-		importedGames: Array.isArray(raw.importedGames)
-			? raw.importedGames
-					.map(sanitizeImportedGame)
-					.filter((item): item is ImportedGame => item !== null)
-			: [],
-		playerSpecs: sanitizePlayerSpecs(raw.playerSpecs),
-		mergedFriendGroups: sanitizeMergedGroups(raw.mergedFriendGroups)
-	};
-}
+const localStateSchema: z.ZodMiniType<LocalAppState> = z.catch(
+	z.object({
+		steamId: optNonEmptyStr,
+		epicAccountId: optNonEmptyStr,
+		hasGamePass: z.catch(z.boolean(), false),
+		importedGames: validItems(importedGameSchema),
+		playerSpecs: z.transform(sanitizePlayerSpecs),
+		mergedFriendGroups: validItems(mergedGroupSchema),
+		showSteamSteps: z.catch(z.boolean(), true)
+	}),
+	defaultState
+);
 
 export function loadLocalState(): LocalAppState {
 	if (typeof window === 'undefined') return defaultState();
 	try {
 		const raw = window.localStorage.getItem(LOCAL_STATE_STORAGE_KEY);
-		if (!raw) return defaultState();
-		return sanitizeLocalState(JSON.parse(raw));
+		return raw ? localStateSchema.parse(JSON.parse(raw)) : defaultState();
 	} catch {
 		return defaultState();
 	}
 }
 
 export function saveLocalState(patch: Partial<LocalAppState>): LocalAppState {
-	const next = sanitizeLocalState({
+	const next = localStateSchema.parse({
 		...loadLocalState(),
 		...patch
 	});

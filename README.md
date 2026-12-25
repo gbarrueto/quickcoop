@@ -7,7 +7,7 @@ QuickCoop helps friend groups find co-op and multiplayer games they already own 
 - **Framework:** SvelteKit 5 (Svelte 5 runes, TypeScript)
 - **API Layer:** Hono mounted at `/api/[...paths]`
 - **Database:** Turso (libSQL / SQLite) + Drizzle ORM
-- **Authentication:** Better Auth (anonymous-first sessions + email/password upgrade)
+- **Authentication:** Better Auth with email and password; guests connect stores without an account
 - **Styling:** Tailwind CSS v4 + `@lucide/svelte`
 - **Testing:** Vitest (with isolated in-memory libSQL)
 - **Deployment:** Vercel (`@sveltejs/adapter-vercel`, Node.js 24.x) + Turso
@@ -42,39 +42,38 @@ See [.env.example](.env.example) for the template:
 
 ## Scripts
 
-| Command               | Description                                                         |
-| --------------------- | ------------------------------------------------------------------- |
-| `pnpm dev`            | Start Vite/SvelteKit development server                             |
-| `pnpm build`          | Build production bundle for Vercel                                  |
-| `pnpm preview`        | Preview the production build locally                                |
-| `pnpm check`          | Run `svelte-kit sync` and `svelte-check` typechecking               |
-| `pnpm test`           | Run Vitest unit & integration test suite                            |
-| `pnpm db:generate`    | Generate Drizzle SQL migrations from `schema.ts`                    |
-| `pnpm db:migrate`     | Apply pending migrations to `TURSO_DATABASE_URL`                    |
-| `pnpm db:renormalize` | Recompute `games.normalized_name` after the name normalizer changes |
-| `pnpm db:studio`      | Launch Drizzle Studio to inspect tables                             |
-| `pnpm lint`           | Lint codebase with Oxlint (`pnpm lint:fix` to autofix)              |
-| `pnpm format`         | Format codebase with Oxfmt (`pnpm format:check` in CI)              |
+| Command            | Description                                                    |
+| ------------------ | -------------------------------------------------------------- |
+| `pnpm dev`         | Start Vite/SvelteKit development server                        |
+| `pnpm dev:test`    | Start the app with simulated Steam accounts (no real services) |
+| `pnpm build`       | Build production bundle for Vercel                             |
+| `pnpm preview`     | Preview the production build locally                           |
+| `pnpm check`       | Run `svelte-kit sync` and `svelte-check` typechecking          |
+| `pnpm test`        | Run Vitest unit & integration test suite                       |
+| `pnpm db:generate` | Generate Drizzle SQL migrations from `schema.ts`               |
+| `pnpm db:migrate`  | Apply pending migrations to `TURSO_DATABASE_URL`               |
+| `pnpm db:studio`   | Launch Drizzle Studio to inspect tables                        |
+| `pnpm lint`        | Lint codebase with Oxlint (`pnpm lint:fix` to autofix)         |
+| `pnpm format`      | Format codebase with Oxfmt (`pnpm format:check` in CI)         |
 
 ## Deployment (Vercel + Turso)
 
 1. Create a Turso database (`turso db create quickcoop`) and generate an auth token (`turso db tokens create quickcoop`).
-2. Apply the migrations with `pnpm db:migrate`, with `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN` pointing at Turso. Run it again before each deploy that adds a migration; production never migrates itself. A database created before migrations existed is recorded at the baseline the first time.
+2. Each Vercel deployment runs `pnpm db:migrate && pnpm build` (`vercel.json`), so it applies pending migrations to its own database before building. Use one database per environment: `qcoop` for Production (`main`) and `qcoop-dev` for Preview (`development`). A database created before migrations existed is recorded at the baseline the first time.
 3. Deploy the repository on Vercel (uses `@sveltejs/adapter-vercel` with `nodejs24.x` runtime) and configure `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN`, `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`, `PUBLIC_APP_URL`, and `STEAM_API_KEY` in Vercel Environment Variables.
 
 ## Folder Structure
 
 ```text
 quickcoop/
-├── addon/                        # Chrome MV3 extension for automated Epic Games OAuth relay
+├── addon/                        # QCoop Connector: Chrome MV3 extension for Epic codes and the Steam family
 ├── docs/
-│   ├── architecture.md           # v2 architecture, Drizzle/Turso schema & Hono route map
-│   └── epic-integration.md       # Epic OAuth, MV3 extension, metadata pipeline & enrichment
+│   ├── architecture.md           # Architecture, data, access rules and decisions (Spanish, kept up to date per PR)
+│   └── testing-strategy.md       # What the tests cover and why
 ├── src/
-│   ├── hooks.server.ts           # Resolves Better Auth session into event.locals
 │   ├── lib/
 │   │   ├── api-client.ts         # Typed Hono RPC / fetch client
-│   │   ├── auth-client.ts        # Better Auth browser client (anonymous + email/password)
+│   │   ├── auth-client.ts        # Better Auth browser client (email/password)
 │   │   ├── types.ts              # Shared domain & API TypeScript types
 │   │   ├── components/           # Reusable Svelte 5 UI components
 │   │   ├── domain/               # Pure client/server domain logic (matching, specs, recommendations)
@@ -98,10 +97,9 @@ quickcoop/
 
 ## Browser Extension (`addon/`)
 
-Because Epic Games does not offer a public third-party OAuth callback flow, QuickCoop includes an optional Chrome Manifest V3 extension in [`addon/`](addon/) (**QuickCoop Epic Connector**). When installed, it automatically captures the `authorizationCode` JSON returned by `https://www.epicgames.com/id/api/redirect` and relays it to the open QuickCoop tab so users do not have to copy and paste codes manually. Load `addon/` as an unpacked extension via `chrome://extensions` (Developer Mode) for local testing.
+Because Epic Games does not offer a public third-party OAuth callback flow, QuickCoop includes an optional Chrome Manifest V3 extension in [`addon/`](addon/) (**QCoop Connector**). When installed, it captures the `authorizationCode` JSON returned by `https://www.epicgames.com/id/api/redirect` and relays it to the open QuickCoop tab, and it reads the player's Steam family from Steam's family page. See [docs/architecture.md](docs/architecture.md#12-qcoop-connector-addon). Load `addon/` as an unpacked extension via `chrome://extensions` (Developer Mode) for local testing.
 
 ## Documentation
 
-- [Architecture & Schema Reference](docs/architecture.md)
-- [Epic Games Integration & Enrichment Pipeline](docs/epic-integration.md)
+- [Arquitectura, datos y decisiones](docs/architecture.md)
 - [Testing & Verification Strategy](docs/testing-strategy.md)

@@ -1,17 +1,24 @@
 // Service worker de QCoop Connector.
-//  - Epic: reenvía el authorizationCode que captura content-epic.js a la pestaña de QuickCoop.
-//  - Steam Family: abre la página de familia de Steam en una pestaña en segundo plano, lee la
-//    familia con la sesión del navegador (sin tocar cookies ni tokens) y devuelve solo los datos
-//    de la familia: miembros y juegos compartidos.
 
-const APP_ORIGIN_PATTERNS = ['https://quickcoop.me/*'];
+// Del manifest, para que cada build (publicada o de desarrollo) use su propio origen de la app.
+const APP_ORIGIN_PATTERNS = chrome.runtime
+	.getManifest()
+	.content_scripts.find((script) => script.js.includes('content-app.js')).matches;
 const FAMILY_PAGE = 'https://store.steampowered.com/account/familymanagement';
+const STEAM_STORE = 'https://store.steampowered.com';
 const PAGE_LOAD_TIMEOUT_MS = 30000;
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 	if (message?.type === 'epic-auth-code' && message.code) {
 		relayEpicCode(message.code);
 		return false;
+	}
+	if (message?.type === 'steam-session-read' && sender.tab) {
+		readSteamSession(message.steamId).then(sendResponse, () =>
+			sendResponse({ ok: false, reason: 'failed' })
+		);
+		// La respuesta llega más tarde.
+		return true;
 	}
 	if (message?.type === 'steam-family-read' && sender.tab) {
 		readSteamFamily(message.steamId).then(sendResponse, () =>
@@ -30,6 +37,27 @@ function relayEpicCode(code) {
 			if (tab.id != null) chrome.tabs.sendMessage(tab.id, { type: 'epic-auth-code', code });
 		}
 	});
+}
+
+/**
+ * La cookie steamLoginSecure de la tienda de Steam, solo si es de `expectedSteamId`, o de la cuenta
+ * que tenga sesión cuando es `null`.
+ */
+async function readSteamSession(expectedSteamId) {
+	if (
+		expectedSteamId !== null &&
+		(typeof expectedSteamId !== 'string' || !/^\d{17}$/.test(expectedSteamId))
+	) {
+		return { ok: false, reason: 'failed' };
+	}
+	const cookie = await chrome.cookies.get({ url: STEAM_STORE, name: 'steamLoginSecure' });
+	if (!cookie?.value) return { ok: false, reason: 'signed-out' };
+	// El valor es `<steamid>||<token>`, codificado para URL.
+	const steamId = decodeURIComponent(cookie.value).split('||')[0];
+	if (expectedSteamId !== null && steamId !== expectedSteamId) {
+		return { ok: false, reason: 'other-account' };
+	}
+	return { ok: true, sessionKey: cookie.value };
 }
 
 /** Abre la página de familia, espera a que cargue y corre el lector dentro de ella. */

@@ -2,8 +2,10 @@
 	import { Gamepad2, Loader2, Sparkles } from '@lucide/svelte';
 	import GameCover from '$lib/components/GameCover.svelte';
 	import Modal from '$lib/components/Modal.svelte';
+	import * as m from '$lib/paraglide/messages.js';
 	import { libraryStore } from '$lib/stores/library.svelte';
 	import { matchingStore } from '$lib/stores/matching.svelte';
+	import { storePricesStore } from '$lib/stores/store-prices.svelte';
 
 	let {
 		open = $bindable(false)
@@ -12,29 +14,28 @@
 	} = $props();
 </script>
 
-<Modal bind:open maxWidthClass="max-w-3xl">
-	<div class="space-y-4 p-5 sm:p-6">
-		<header class="space-y-1 pr-6">
-			<div class="flex items-center gap-2">
-				<Sparkles class="h-5 w-5 text-quaternary" />
-				<h2 class="text-lg font-semibold text-foreground">Recommended for your squad</h2>
-			</div>
-			<p class="text-xs text-muted-foreground">
-				Based on your most-played genres and tags across your connected libraries.
-			</p>
-		</header>
+<Modal
+	bind:open
+	maxWidthClass="max-w-3xl"
+	title={m.recs_title()}
+	subtitle={m.recs_subtitle()}
+>
+	{#snippet icon()}
+		<Sparkles class="h-5 w-5 text-quaternary" />
+	{/snippet}
 
+	<div class="p-5 pt-4 sm:p-6 sm:pt-4">
 		{#if libraryStore.loadingRecommendations && matchingStore.recommendedGames.length === 0}
 			<div class="flex flex-col items-center justify-center gap-2 py-14 text-muted-foreground">
 				<Loader2 class="h-6 w-6 animate-spin text-quaternary" />
-				<span class="text-xs">Building personalized recommendations...</span>
+				<span class="text-xs">{m.recs_loading()}</span>
 			</div>
 		{:else if matchingStore.recommendedGames.length === 0}
 			<div class="flex flex-col items-center justify-center gap-2 py-14 text-center">
 				<Gamepad2 class="h-7 w-7 text-muted-foreground/70" />
-				<p class="text-sm font-medium text-foreground">No recommendations available yet</p>
+				<p class="text-sm font-medium text-foreground">{m.recs_empty_title()}</p>
 				<p class="max-w-sm text-xs text-muted-foreground">
-					Load games from a connected library so we can tailor co-op and multiplayer picks for you.
+					{m.recs_empty_desc()}
 				</p>
 			</div>
 		{:else}
@@ -51,7 +52,7 @@
 								sizes="(min-width: 640px) 360px, 100vw"
 								iconClass="h-7 w-7"
 								rating={game.rating}
-								price={game.price && game.price !== '—' ? game.price : null}
+								price={storePricesStore.formattedPrice(game.steamAppId, game.price)}
 								priceHighlight={game.price === 'Owned'}
 							/>
 						</div>

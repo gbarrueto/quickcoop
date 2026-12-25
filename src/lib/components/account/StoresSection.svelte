@@ -1,160 +1,208 @@
 <script lang="ts">
-	import { List } from '@lucide/svelte';
+	import type { Snippet } from 'svelte';
+	import { Import, List, Plug, RefreshCw, Settings2 } from '@lucide/svelte';
+	import IconButton from '$lib/components/IconButton.svelte';
 	import Switch from '$lib/components/Switch.svelte';
-	import EpicConnectDialog from '$lib/components/landing/EpicConnectDialog.svelte';
-	import ImportGamesDialog from '$lib/components/landing/ImportGamesDialog.svelte';
-	import SteamConnectDialog from '$lib/components/landing/SteamConnectDialog.svelte';
-	import SteamFamilyDialog from '$lib/components/family/SteamFamilyDialog.svelte';
+	import SteamFamilyControl from '$lib/components/family/SteamFamilyControl.svelte';
+	import { formatGamesUpdated } from '$lib/format';
 	import { PLANNED_STORES, STORES } from '$lib/platforms';
+	import * as m from '$lib/paraglide/messages.js';
 	import { familyStore } from '$lib/stores/family.svelte';
+	import { libraryStore } from '$lib/stores/library.svelte';
 	import { sessionStore } from '$lib/stores/session.svelte';
+	import { steamAccess, steamAccessLevelLabel } from '$lib/stores/steam-access.svelte';
 	import AccountSection from './AccountSection.svelte';
 	import DisconnectControl from './DisconnectControl.svelte';
+	import SecondAccountRows from './SecondAccountRows.svelte';
 
-	let steamOpen = $state(false);
-	let epicOpen = $state(false);
-	let importOpen = $state(false);
-	let familyOpen = $state(false);
+	let confirmingSteam = $state(false);
+	let confirmingEpic = $state(false);
 
-	/** The other members of the Steam family, by name. */
+	let steamLevel = $derived(steamAccessLevelLabel(steamAccess.level));
 	let familyNames = $derived(
 		(familyStore.own?.members ?? [])
-			.filter((m) => m.steamId !== sessionStore.steamId)
-			.map((m) => m.name)
+			.filter((member) => member.steamId !== sessionStore.steamId)
+			.map((member) => member.name)
 	);
-	/** While Epic's disconnect waits for confirmation, its Update button is hidden. */
-	let confirmingEpic = $state(false);
+	let importSubtitle = $derived(
+		sessionStore.importedGames.length === 1
+			? m.account_imported_count_one()
+			: sessionStore.importedGames.length > 1
+				? m.account_imported_count_many({ count: sessionStore.importedGames.length })
+				: m.account_imported_none()
+	);
 </script>
 
-<AccountSection title="Stores" description="Where your games come from." bodyClass="flex flex-col gap-7">
+{#snippet storeRow(
+	icon: string | null,
+	name: string,
+	subtitle: string | Snippet,
+	actions: Snippet,
+	extra?: Snippet
+)}
 	<div class="flex flex-col gap-3">
 		<div class="flex flex-wrap items-center gap-3.5">
-			<img src={STORES.steam.icon} alt="" class="h-7 w-7 invert" />
+			{#if icon}
+				<img src={icon} alt="" class="h-7 w-7 invert" />
+			{:else}
+				<span class="flex h-7 w-7 items-center justify-center text-muted-foreground">
+					<List class="h-5 w-5" />
+				</span>
+			{/if}
 			<span class="flex flex-1 flex-col gap-0.5">
-				<span class="text-[15px] font-semibold">{STORES.steam.name}</span>
-				<span class="text-[13px] text-muted-foreground">
-					{sessionStore.steamId ? 'Connected' : 'Not connected'}
-				</span>
-			</span>
-			{#if sessionStore.steamId}
-				<DisconnectControl storeName="Steam" onDisconnect={() => sessionStore.disconnectSteam()} />
-			{:else}
-				<button type="button" onclick={() => (steamOpen = true)} class="pill-btn">
-					Connect
-				</button>
-			{/if}
-		</div>
-		{#if sessionStore.steamId}
-			<div class="flex items-center justify-between gap-4 pl-10.5">
-				<span class="flex min-w-0 flex-col gap-0.5">
-					<span class="text-sm">Steam family</span>
-					<span class="truncate text-[13px] text-muted-foreground">
-						{#if familyStore.own}
-							With {familyNames.join(', ')}
-						{:else}
-							Not set up
-						{/if}
-					</span>
-				</span>
-				{#if familyStore.own}
-					<span class="flex shrink-0 items-center gap-2">
-						<button type="button" onclick={() => (familyOpen = true)} class="pill-btn">Edit</button>
-						<Switch
-							checked={familyStore.own.enabled}
-							disabled={familyStore.saving}
-							label="Include the Steam family library"
-							onchange={() =>
-								familyStore.own && void familyStore.setEnabled(!familyStore.own.enabled)}
-						/>
-					</span>
+				<span class="text-[15px] font-semibold">{name}</span>
+				{#if typeof subtitle === 'string'}
+					<span class="text-[13px] text-muted-foreground">{subtitle}</span>
 				{:else}
-					<button
-						type="button"
-						onclick={() => (familyOpen = true)}
-						disabled={familyStore.loadingOwn}
-						class="pill-btn"
-					>
-						Set up
-					</button>
+					{@render subtitle()}
 				{/if}
-			</div>
-			<div class="flex items-center justify-between gap-4 pl-10.5">
-				<span class="flex flex-col gap-0.5">
-					<span class="text-sm">Second account</span>
-					<span class="text-[13px] text-muted-foreground">Soon</span>
-				</span>
-				<button type="button" disabled class="pill-btn">Add</button>
-			</div>
-		{/if}
-	</div>
-
-	<div class="flex flex-wrap items-center gap-3.5">
-		<img src={STORES.epic.icon} alt="" class="h-7 w-7 invert" />
-		<span class="flex flex-1 flex-col gap-0.5">
-			<span class="text-[15px] font-semibold">{STORES.epic.name}</span>
-			{#if !sessionStore.epicAccountId}
-				<span class="text-[13px] text-muted-foreground">Not connected</span>
-			{:else if sessionStore.epicNeedsResync}
-				<span class="text-[13px] text-amber-200">Needs update</span>
-			{:else}
-				{#if sessionStore.epicDisplayName}
-					<span class="text-[13px] text-muted-foreground">{sessionStore.epicDisplayName}</span>
-				{/if}
-				{#if sessionStore.epicLastSyncedLabel}
-					<span class="text-[13px] text-muted-foreground">Updated {sessionStore.epicLastSyncedLabel}</span>
-				{/if}
-			{/if}
-		</span>
-		{#if !confirmingEpic}
-			<button type="button" onclick={() => (epicOpen = true)} class="pill-btn">
-				{sessionStore.epicAccountId ? 'Update' : 'Connect'}
-			</button>
-		{/if}
-		{#if sessionStore.epicAccountId}
-			<DisconnectControl
-				storeName="Epic"
-				bind:confirming={confirmingEpic}
-				onDisconnect={() => sessionStore.disconnectEpic()}
-			/>
-		{/if}
-	</div>
-
-	<div class="flex items-center gap-3.5">
-		<img src={STORES.xbox.icon} alt="" class="h-7 w-7 invert" />
-		<span class="flex flex-1 flex-col gap-0.5">
-			<span class="text-[15px] font-semibold">{STORES.xbox.name}</span>
-			<span class="text-[13px] text-muted-foreground">Counts the PC catalog as games you own</span>
-		</span>
-		<Switch
-			checked={sessionStore.hasGamePass}
-			label="I have Game Pass"
-			onchange={() => sessionStore.toggleGamePass()}
-		/>
-	</div>
-
-	<div class="flex items-center gap-3.5">
-		<span class="flex h-7 w-7 items-center justify-center text-muted-foreground">
-			<List class="h-5 w-5" />
-		</span>
-		<span class="flex flex-1 flex-col gap-0.5">
-			<span class="text-[15px] font-semibold">Imported list</span>
-			<span class="text-[13px] text-muted-foreground">
-				{sessionStore.importedGames.length > 0
-					? `${sessionStore.importedGames.length} games`
-					: 'No games imported'}
 			</span>
-		</span>
-		<button type="button" onclick={() => (importOpen = true)} class="pill-btn">
-			{sessionStore.importedGames.length > 0 ? 'Edit' : 'Import'}
-		</button>
+			<span class="flex shrink-0 items-center gap-1">{@render actions()}</span>
+		</div>
+		{@render extra?.()}
 	</div>
+{/snippet}
+
+{#snippet subRow(title: string, subtitle: string, action: Snippet)}
+	<div class="flex items-center justify-between gap-4 pl-10.5">
+		<span class="flex min-w-0 flex-col gap-0.5">
+			<span class="text-sm">{title}</span>
+			<span class="truncate text-[13px] text-muted-foreground">{subtitle}</span>
+		</span>
+		<span class="flex shrink-0 items-center gap-1">{@render action()}</span>
+	</div>
+{/snippet}
+
+{#snippet steamSub()}
+	{#if !sessionStore.steamId}
+		<span class="text-[13px] text-muted-foreground">{m.account_not_connected()}</span>
+	{:else}
+		{@const own = libraryStore.ownSteamRead}
+		<span class="text-[13px] text-muted-foreground">
+			{steamAccess.profile
+				? m.account_name_level({ name: steamAccess.profile.name, level: steamLevel })
+				: steamLevel}
+		</span>
+		{#if steamAccess.access}
+			<span class="text-[13px] text-muted-foreground">
+				{formatGamesUpdated(steamAccess.access.gameCount, steamAccess.access.syncedAt)}
+			</span>
+		{:else if own?.hidden}
+			<span class="text-[13px] text-amber-200">{m.account_steam_hidden()}</span>
+		{:else if own}
+			<span class="text-[13px] text-muted-foreground">
+				{formatGamesUpdated(own.gameCount, own.readAt)}
+			</span>
+		{/if}
+	{/if}
+{/snippet}
+
+{#snippet steamActions()}
+	{#if !confirmingSteam}
+		<IconButton
+			label={sessionStore.steamId
+				? m.account_update_target({ name: STORES.steam.name })
+				: m.account_connect_target({ name: STORES.steam.name })}
+			icon={sessionStore.steamId ? RefreshCw : Plug}
+			attention={steamAccess.level === 'public' ? m.account_access_incomplete() : undefined}
+			onclick={() => (sessionStore.activeDialog = 'steam-access')}
+		/>
+	{/if}
+	{#if sessionStore.steamId}
+		<DisconnectControl
+			storeName="Steam"
+			bind:confirming={confirmingSteam}
+			onDisconnect={() => sessionStore.disconnectSteam()}
+		/>
+	{/if}
+{/snippet}
+
+{#snippet familyAction()}
+	<SteamFamilyControl />
+{/snippet}
+
+{#snippet steamExtra()}
+	{#if sessionStore.steamId}
+		{@render subRow(
+			m.family_title(),
+			familyStore.own
+				? m.account_family_with({ names: familyNames.join(', ') })
+				: m.account_not_set_up(),
+			familyAction
+		)}
+		<SecondAccountRows store="steam" />
+	{/if}
+{/snippet}
+
+{#snippet epicSub()}
+	{#if !sessionStore.epicAccountId}
+		<span class="text-[13px] text-muted-foreground">{m.account_not_connected()}</span>
+	{:else if sessionStore.epicNeedsResync}
+		<span class="text-[13px] text-amber-200">{m.lobby_needs_update()}</span>
+	{:else}
+		{#if sessionStore.epicDisplayName}
+			<span class="text-[13px] text-muted-foreground">{sessionStore.epicDisplayName}</span>
+		{/if}
+		{#if sessionStore.epicLastSyncedAt !== null && libraryStore.epicGameCount !== null}
+			<span class="text-[13px] text-muted-foreground">
+				{formatGamesUpdated(libraryStore.epicGameCount, sessionStore.epicLastSyncedAt)}
+			</span>
+		{/if}
+	{/if}
+{/snippet}
+
+{#snippet epicActions()}
+	{#if !confirmingEpic}
+		<IconButton
+			label={sessionStore.epicAccountId
+				? m.account_update_target({ name: STORES.epic.name })
+				: m.account_connect_target({ name: STORES.epic.name })}
+			icon={sessionStore.epicAccountId ? RefreshCw : Plug}
+			onclick={() => (sessionStore.activeDialog = 'epic')}
+		/>
+	{/if}
+	{#if sessionStore.epicAccountId}
+		<DisconnectControl
+			storeName="Epic"
+			bind:confirming={confirmingEpic}
+			onDisconnect={() => sessionStore.disconnectEpic()}
+		/>
+	{/if}
+{/snippet}
+
+{#snippet epicExtra()}
+	{#if sessionStore.epicAccountId}
+		<SecondAccountRows store="epic" />
+	{/if}
+{/snippet}
+
+{#snippet xboxActions()}
+	<Switch
+		checked={sessionStore.hasGamePass}
+		label={m.lobby_have_gamepass_aria()}
+		onchange={() => sessionStore.toggleGamePass()}
+	/>
+{/snippet}
+
+{#snippet importActions()}
+	<IconButton
+		label={sessionStore.importedGames.length > 0 ? m.import_edit() : m.import_open()}
+		icon={sessionStore.importedGames.length > 0 ? Settings2 : Import}
+		onclick={() => (sessionStore.activeDialog = 'import')}
+	/>
+{/snippet}
+
+<AccountSection
+	title={m.account_stores_title()}
+	description={m.account_stores_desc()}
+	bodyClass="flex flex-col gap-7"
+>
+	{@render storeRow(STORES.steam.icon, STORES.steam.name, steamSub, steamActions, steamExtra)}
+	{@render storeRow(STORES.epic.icon, STORES.epic.name, epicSub, epicActions, epicExtra)}
+	{@render storeRow(STORES.xbox.icon, STORES.xbox.name, m.account_gamepass_desc(), xboxActions)}
+	{@render storeRow(null, m.source_import(), importSubtitle, importActions)}
 
 	{#each PLANNED_STORES as store (store)}
-		<span class="pl-10.5 text-sm text-muted-foreground">{store} (planned)</span>
+		<span class="pl-10.5 text-sm text-muted-foreground">{m.account_store_planned({ store })}</span>
 	{/each}
 </AccountSection>
-
-<SteamConnectDialog bind:open={steamOpen} />
-<SteamFamilyDialog bind:open={familyOpen} />
-<EpicConnectDialog bind:open={epicOpen} />
-<ImportGamesDialog bind:open={importOpen} />

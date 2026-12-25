@@ -36,6 +36,8 @@
 		"static/**",
 		"scripts/**",
 		"supabase/**",
-		"node_modules/**"
+		"node_modules/**",
+		"src/lib/paraglide/**",
+		"project.inlang/**"
 	]
 }

@@ -1,30 +1,39 @@
 <script lang="ts">
-	import { untrack } from 'svelte';
+	import { browser } from '$app/environment';
+	import { createQuery } from '@tanstack/svelte-query';
 	import {
 		AlertTriangle,
 		CheckCircle2,
 		Cpu,
+		EyeOff,
 		Layers,
 		Loader2,
 		SlidersHorizontal,
 		Star,
 		XCircle
 	} from '@lucide/svelte';
+	import { api, unwrap } from '$lib/api-client';
+	import { errorMessage } from '$lib/api-errors';
 	import GameCover from '$lib/components/GameCover.svelte';
 	import Modal from '$lib/components/Modal.svelte';
 	import { coverImageUrl } from '$lib/domain/covers';
 	import PlatformBadge from '$lib/components/PlatformBadge.svelte';
 	import SpecsFields from '$lib/components/matching/SpecsFields.svelte';
-	import { formatGamePrice } from '$lib/domain/matching';
+	import { gameMatchKey } from '$lib/domain/matching';
+	import { storePricesStore } from '$lib/stores/store-prices.svelte';
 	import {
 		evaluateParticipantCompatibility,
+		hasRequirementDetails,
 		inferCpuTier,
 		inferGpuTier
 	} from '$lib/domain/specs';
 	import { getProfileDisplayName } from '$lib/domain/friends';
+	import * as m from '$lib/paraglide/messages.js';
 	import { friendsStore } from '$lib/stores/friends.svelte';
-	import { requirementsStore } from '$lib/stores/requirements.svelte';
-	import type { GameCard, PlayerSystemSpecs, RequirementsParticipant } from '$lib/types';
+	import { gameVisibilityStore } from '$lib/stores/game-visibility.svelte';
+	import { matchingStore } from '$lib/stores/matching.svelte';
+	import { sessionStore } from '$lib/stores/session.svelte';
+	import type { GameCard } from '$lib/types';
 
 	let {
 		game = null,
@@ -37,57 +46,106 @@
 	let editingParticipantId = $state<string | null>(null);
 	let bannerBroken = $state(false);
 
-	let isOpen = $derived(Boolean(game));
-	let activeGameId = $derived(game?.storeGameId ?? null);
+	let embeddedRequirements = $derived(
+		game && hasRequirementDetails(game.requirements) ? game.requirements : null
+	);
+	let needsFetch = $derived(Boolean(game && !embeddedRequirements));
+	const requirementsQuery = createQuery(() => {
+		const current = game;
+		const steamAppId = current?.platform === 'steam' ? current.appId : 0;
+		return {
+			queryKey: ['requirements', current?.storeGameId ?? ''],
+			queryFn: () =>
+				unwrap(
+					api.steam.requirements.$get({
+						query: {
+							appId: String(steamAppId),
+							...(current?.name ? { searchName: current.name } : {})
+						}
+					})
+				),
+			enabled: browser && Boolean(current && !hasRequirementDetails(current.requirements)),
+			staleTime: 30 * 60_000
+		};
+	});
 
 	$effect(() => {
-		if (isOpen && activeGameId) {
-			bannerBroken = false;
-			editingParticipantId = null;
-			untrack(() => {
-				if (game) {
-					void requirementsStore.loadRequirements(game);
-				}
-			});
-		}
+		if (!game) return;
+		bannerBroken = false;
+		editingParticipantId = null;
 	});
+
+	let canHide = $derived(
+		game && sessionStore.user
+			? matchingStore.playableGames.some((owned) => gameMatchKey(owned) === gameMatchKey(game))
+			: false
+	);
+
+	function hide() {
+		if (!game) return;
+		gameVisibilityStore.hide(game);
+		onClose();
+	}
 
 	let displayTags = $derived(
 		game ? [...new Set([...game.tags, ...(game.coopModes ?? [])])].slice(0, 6) : []
 	);
 
-	let requirements = $derived(game ? requirementsStore.getCachedRequirements(game) : null);
-	let isLoadingRequirements = $derived(
-		Boolean(game && requirementsStore.loadingRequirementsFor === game.storeGameId)
+	let requirements = $derived(
+		embeddedRequirements ?? (needsFetch ? (requirementsQuery.data?.requirements ?? null) : null)
 	);
-	let formattedPrice = $derived(game ? formatGamePrice(game.price) : null);
+	let isLoadingRequirements = $derived(needsFetch && requirementsQuery.isPending);
+	let requirementsError = $derived(
+		needsFetch && requirementsQuery.error
+			? errorMessage(requirementsQuery.error, m.store_err_requirements())
+			: null
+	);
+	let formattedPrice = $derived(
+		game
+			? storePricesStore.formattedPrice(game.platform === 'steam' ? game.appId : null, game.price)
+			: null
+	);
 	let dlcCount = $derived(game?.dlcs?.length ?? 0);
 
-	let participants = $derived.by<RequirementsParticipant[]>(() => [
-		{ id: 'self', name: 'You' },
+	let participants = $derived<{ id: string; name: string }[]>([
+		{ id: 'self', name: m.common_you() },
 		...friendsStore.selectedProfiles.map((profile) => ({
 			id: profile.profileId,
 			name: getProfileDisplayName(profile)
 		}))
 	]);
 
-	let hasStructuredSpecs = $derived(
-		Boolean(
-			requirements &&
-				(requirements.os ||
-					requirements.processor ||
-					requirements.graphics ||
-					requirements.memoryGb ||
-					requirements.vramGb ||
-					requirements.storageGb)
-		)
-	);
+	let specRows = $derived.by(() => {
+		if (!requirements) return [];
+		const cpuTierReq = inferCpuTier(requirements.processor);
+		const gpuTierReq = inferGpuTier(requirements.graphics);
+		return [
+			requirements.os && { label: m.reqs_os(), value: requirements.os },
+			requirements.processor && {
+				label: cpuTierReq
+					? `${m.reqs_processor()} ${m.reqs_est_tier({ tier: cpuTierReq })}`
+					: m.reqs_processor(),
+				value: requirements.processor
+			},
+			requirements.graphics && {
+				label: gpuTierReq
+					? `${m.reqs_graphics()} ${m.reqs_est_tier({ tier: gpuTierReq })}`
+					: m.reqs_graphics(),
+				value: requirements.graphics
+			},
+			requirements.memoryGb && { label: m.reqs_memory(), value: `${requirements.memoryGb} GB RAM` },
+			requirements.vramGb && { label: m.reqs_vram(), value: `${requirements.vramGb} GB VRAM` },
+			requirements.storageGb && {
+				label: m.reqs_storage(),
+				value: m.reqs_storage_space({ gb: requirements.storageGb })
+			}
+		].filter((row): row is { label: string; value: string } => Boolean(row));
+	});
 </script>
 
 <Modal open={Boolean(game)} {onClose} maxWidthClass="max-w-2xl">
 	{#if game}
 		<div class="flex flex-col">
-			<!-- Blurred game banner header -->
 			<div class="relative overflow-hidden rounded-t-2xl border-b border-border/60">
 				{#if game.imageUrl && !bannerBroken}
 					<img
@@ -106,7 +164,13 @@
 					<div
 						class="h-20 w-36 shrink-0 overflow-hidden rounded-xl border border-border/70 bg-muted/40 shadow-lg"
 					>
-						<GameCover url={game.imageUrl} alt={game.name} width={144} lazy={false} iconClass="h-7 w-7" />
+						<GameCover
+							url={game.imageUrl}
+							alt={game.name}
+							width={144}
+							lazy={false}
+							iconClass="h-7 w-7"
+						/>
 					</div>
 
 					<div class="min-w-0 flex-1 space-y-2">
@@ -132,7 +196,7 @@
 									class="inline-flex items-center gap-1 rounded-full border border-primary/40 bg-primary/15 px-2 py-0.5 text-[11px] font-medium text-foreground"
 								>
 									<Layers class="h-3 w-3" />
-									{dlcCount} {dlcCount === 1 ? 'DLC' : 'DLCs'}
+									{dlcCount === 1 ? m.reqs_dlc_one() : m.reqs_dlc_many({ count: dlcCount })}
 								</span>
 							{/if}
 						</div>
@@ -161,11 +225,10 @@
 					</p>
 				{/if}
 
-				<!-- PC Minimum Requirements -->
 				<section class="space-y-2.5">
 					<div class="flex items-center gap-2">
 						<Cpu class="h-4 w-4 text-secondary" />
-						<h3 class="text-sm font-semibold text-foreground">Minimum PC Requirements</h3>
+						<h3 class="text-sm font-semibold text-foreground">{m.reqs_min_heading()}</h3>
 					</div>
 
 					{#if isLoadingRequirements}
@@ -173,95 +236,49 @@
 							class="flex items-center gap-2 rounded-xl border border-border/70 bg-background/40 px-4 py-5 text-xs text-muted-foreground"
 						>
 							<Loader2 class="h-4 w-4 animate-spin text-primary" />
-							<span>Loading PC requirements...</span>
+							<span>{m.reqs_loading()}</span>
 						</div>
-					{:else if requirementsStore.requirementsError}
+					{:else if requirementsError}
 						<div
 							class="flex items-center gap-2 rounded-xl border border-amber-400/35 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-200"
 						>
 							<AlertTriangle class="h-4 w-4 shrink-0" />
-							<span>{requirementsStore.requirementsError}</span>
+							<span>{requirementsError}</span>
 						</div>
-					{:else if requirements && hasStructuredSpecs}
-						{@const cpuTierReq = inferCpuTier(requirements.processor)}
-						{@const gpuTierReq = inferGpuTier(requirements.graphics)}
+					{:else if specRows.length > 0}
 						<dl
 							class="grid grid-cols-1 gap-2 rounded-xl border border-border/70 bg-background/45 p-3.5 text-xs sm:grid-cols-2"
 						>
-							{#if requirements.os}
+							{#each specRows as row (row.label)}
 								<div>
 									<dt class="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-										OS
+										{row.label}
 									</dt>
-									<dd class="mt-0.5 text-foreground">{requirements.os}</dd>
+									<dd class="mt-0.5 text-foreground">{row.value}</dd>
 								</div>
-							{/if}
-							{#if requirements.processor}
-								<div>
-									<dt class="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-										Processor {cpuTierReq ? `(Est. Tier ${cpuTierReq})` : ''}
-									</dt>
-									<dd class="mt-0.5 text-foreground">{requirements.processor}</dd>
-								</div>
-							{/if}
-							{#if requirements.graphics}
-								<div>
-									<dt class="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-										Graphics {gpuTierReq ? `(Est. Tier ${gpuTierReq})` : ''}
-									</dt>
-									<dd class="mt-0.5 text-foreground">{requirements.graphics}</dd>
-								</div>
-							{/if}
-							{#if requirements.memoryGb}
-								<div>
-									<dt class="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-										Memory
-									</dt>
-									<dd class="mt-0.5 text-foreground">{requirements.memoryGb} GB RAM</dd>
-								</div>
-							{/if}
-							{#if requirements.vramGb}
-								<div>
-									<dt class="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-										Video Memory
-									</dt>
-									<dd class="mt-0.5 text-foreground">{requirements.vramGb} GB VRAM</dd>
-								</div>
-							{/if}
-							{#if requirements.storageGb}
-								<div>
-									<dt class="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-										Storage
-									</dt>
-									<dd class="mt-0.5 text-foreground">{requirements.storageGb} GB available space</dd>
-								</div>
-							{/if}
+							{/each}
 						</dl>
-					{:else if requirements?.rawText}
-						<p
-							class="rounded-xl border border-border/70 bg-background/45 p-3.5 text-xs whitespace-pre-line text-muted-foreground"
-						>
-							{requirements.rawText}
-						</p>
 					{:else}
 						<p
-							class="rounded-xl border border-border/70 bg-background/45 px-4 py-3 text-xs text-muted-foreground"
+							class="rounded-xl border border-border/70 bg-background/45 text-xs text-muted-foreground {requirements?.rawText
+								? 'p-3.5 whitespace-pre-line'
+								: 'px-4 py-3'}"
 						>
-							No published PC minimum requirements were found for this title.
+							{requirements?.rawText ?? m.reqs_none_found()}
 						</p>
 					{/if}
 				</section>
 
-				<!-- Participant Compatibility Breakdown -->
 				<section class="space-y-2.5">
 					<h3 class="text-sm font-semibold text-foreground">
-						Compatibility check ({participants.length}
-						{participants.length === 1 ? 'player' : 'players'})
+						{participants.length === 1
+							? m.reqs_compat_one()
+							: m.reqs_compat_many({ count: participants.length })}
 					</h3>
 
 					<div class="space-y-2.5">
 						{#each participants as participant (participant.id)}
-							{@const specs = requirementsStore.getSpecs(participant.id)}
+							{@const specs = sessionStore.getSpecs(participant.id)}
 							{@const evaluation = requirements
 								? evaluateParticipantCompatibility(specs, requirements)
 								: null}
@@ -271,11 +288,12 @@
 								<div class="flex flex-wrap items-center justify-between gap-2">
 									<div class="flex items-center gap-2">
 										{#if evaluation && evaluation.checks.length > 0}
-											{#if evaluation.allChecksPass}
-												<CheckCircle2 class="h-4 w-4 text-emerald-400" />
-											{:else}
-												<XCircle class="h-4 w-4 text-red-400" />
-											{/if}
+											{@const StatusIcon = evaluation.allChecksPass ? CheckCircle2 : XCircle}
+											<StatusIcon
+												class="h-4 w-4 {evaluation.allChecksPass
+													? 'text-emerald-400'
+													: 'text-red-400'}"
+											/>
 										{/if}
 										<span class="text-xs font-semibold text-foreground sm:text-sm">
 											{participant.name}
@@ -287,11 +305,13 @@
 													: 'bg-red-500/15 text-red-300'}"
 											>
 												{evaluation.allChecksPass
-													? 'Ready to play'
-													: `Below min: ${evaluation.failedLabels.join(', ')}`}
+													? m.reqs_ready()
+													: m.reqs_below_min({ labels: evaluation.failedLabels.join(', ') })}
 											</span>
 										{:else if !isLoadingRequirements}
-											<span class="text-[11px] text-muted-foreground">No checkable specs</span>
+											<span class="text-[11px] text-muted-foreground">
+												{m.reqs_no_checkable()}
+											</span>
 										{/if}
 									</div>
 
@@ -302,23 +322,22 @@
 										class="inline-flex items-center gap-1 rounded-md border border-border/80 bg-card/60 px-2 py-1 text-[11px] font-medium text-muted-foreground transition-colors hover:border-primary/50 hover:text-foreground"
 									>
 										<SlidersHorizontal class="h-3 w-3" />
-										{isEditing ? 'Hide specs' : 'Edit specs'}
+										{isEditing ? m.reqs_hide_specs() : m.reqs_edit_specs()}
 									</button>
 								</div>
 
 								{#if evaluation && evaluation.checks.length > 0}
 									<div class="mt-2.5 flex flex-wrap gap-1.5">
 										{#each evaluation.checks as check (check.key)}
+											{@const CheckIcon = check.pass ? CheckCircle2 : XCircle}
 											<span
 												class="inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-medium {check.pass
 													? 'border-emerald-400/30 bg-emerald-500/10 text-emerald-200'
 													: 'border-red-400/35 bg-red-500/15 text-red-200'}"
 											>
-												{#if check.pass}
-													<CheckCircle2 class="h-3 w-3 text-emerald-400" />
-												{:else}
-													<XCircle class="h-3 w-3 text-red-400" />
-												{/if}
+												<CheckIcon
+													class="h-3 w-3 {check.pass ? 'text-emerald-400' : 'text-red-400'}"
+												/>
 												{check.label}
 											</span>
 										{/each}
@@ -330,7 +349,7 @@
 										<SpecsFields
 											compact
 											{specs}
-											onChange={(next) => requirementsStore.updateParticipantSpecs(participant.id, next)}
+											onChange={(next) => sessionStore.setSpecs(participant.id, next)}
 										/>
 									</div>
 								{/if}
@@ -338,6 +357,20 @@
 						{/each}
 					</div>
 				</section>
+
+				{#if canHide}
+					<div
+						class="flex flex-wrap items-center justify-between gap-3 border-t border-border/60 pt-5"
+					>
+						<p class="text-sm text-muted-foreground">
+							{m.reqs_hide_game_note()}
+						</p>
+						<button type="button" onclick={hide} class="pill-btn is-sm is-ghost gap-1.5">
+							<EyeOff class="h-3.5 w-3.5" />
+							{m.reqs_hide_game()}
+						</button>
+					</div>
+				{/if}
 			</div>
 		</div>
 	{/if}

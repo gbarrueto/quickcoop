@@ -3,20 +3,11 @@ import { drizzle, type LibSQLDatabase } from 'drizzle-orm/libsql';
 import { runMigrations } from './db/migrate';
 import * as schema from './db/schema';
 
-export type Db = LibSQLDatabase<typeof schema>;
-
-/**
- * Everything the server reaches outside its own code: the database and the network.
- *
- * One `ServerDeps` is created per app (`createApi(deps)`) and passed as the first argument to every
- * server function that reads or writes the database, the cache or a store API. Nothing in the
- * server keeps a database or HTTP client of its own, so a test builds an app on an in-memory
- * database and a fake `fetch` without replacing globals.
- */
+/** Everything the server reaches outside its own code: the database and the network. */
 export type ServerDeps = {
 	/** Raw libSQL client, for batches and SQL that Drizzle doesn't cover. */
 	client: Client;
-	db: Db;
+	db: LibSQLDatabase<typeof schema>;
 	/** HTTP client for store APIs and metadata sources. */
 	fetch: typeof fetch;
 	/** Resolves once the schema is ready: applies pending migrations to a local database. */
@@ -26,10 +17,7 @@ export type ServerDeps = {
 	inFlightFetches: Map<string, Promise<unknown>>;
 };
 
-/**
- * Builds the dependencies of one app. `migrate` applies pending migrations on first use; Turso
- * is migrated by hand with `pnpm db:migrate`, so production passes `false` for it.
- */
+/** Builds the dependencies of one app. `migrate` applies pending migrations on first use. */
 export function createServerDeps(options: {
 	client: Client;
 	fetch?: typeof fetch;

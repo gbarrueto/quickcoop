@@ -7,9 +7,6 @@ import {
 	index
 } from 'drizzle-orm/sqlite-core';
 
-// ---------------------------------------------------------------------------
-// Better Auth core tables
-// ---------------------------------------------------------------------------
 export const user = sqliteTable('user', {
 	id: text('id').primaryKey(),
 	name: text('name').notNull(),
@@ -17,9 +14,17 @@ export const user = sqliteTable('user', {
 	emailVerified: integer('email_verified', { mode: 'boolean' }).notNull().default(false),
 	image: text('image'),
 	playerSpecsJson: text('player_specs_json'),
+	showAdultGames: integer('show_adult_games', { mode: 'boolean' }).notNull().default(false),
+	/** Currency code (`SteamCurrency`) this player sees Steam prices in, or null when not chosen. */
+	preferredCurrency: text('preferred_currency'),
 	createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
 	updatedAt: integer('updated_at', { mode: 'timestamp_ms' }).notNull()
 });
+
+const userFk = (col = 'user_id') =>
+	text(col)
+		.notNull()
+		.references(() => user.id, { onDelete: 'cascade' });
 
 export const session = sqliteTable('session', {
 	id: text('id').primaryKey(),
@@ -29,18 +34,14 @@ export const session = sqliteTable('session', {
 	updatedAt: integer('updated_at', { mode: 'timestamp_ms' }).notNull(),
 	ipAddress: text('ip_address'),
 	userAgent: text('user_agent'),
-	userId: text('user_id')
-		.notNull()
-		.references(() => user.id, { onDelete: 'cascade' })
+	userId: userFk()
 });
 
 export const account = sqliteTable('account', {
 	id: text('id').primaryKey(),
 	accountId: text('account_id').notNull(),
 	providerId: text('provider_id').notNull(),
-	userId: text('user_id')
-		.notNull()
-		.references(() => user.id, { onDelete: 'cascade' }),
+	userId: userFk(),
 	accessToken: text('access_token'),
 	refreshToken: text('refresh_token'),
 	idToken: text('id_token'),
@@ -61,16 +62,11 @@ export const verification = sqliteTable('verification', {
 	updatedAt: integer('updated_at', { mode: 'timestamp_ms' })
 });
 
-// ---------------------------------------------------------------------------
-// QuickCoop domain tables
-// ---------------------------------------------------------------------------
 export const externalAccounts = sqliteTable(
 	'external_accounts',
 	{
 		id: text('id').primaryKey(),
-		userId: text('user_id')
-			.notNull()
-			.references(() => user.id, { onDelete: 'cascade' }),
+		userId: userFk(),
 		provider: text('provider').notNull(), // 'steam' | 'epic'
 		providerAccountId: text('provider_account_id').notNull(),
 		displayName: text('display_name'),
@@ -132,9 +128,7 @@ export const gameListings = sqliteTable(
 export const userGames = sqliteTable(
 	'user_games',
 	{
-		userId: text('user_id')
-			.notNull()
-			.references(() => user.id, { onDelete: 'cascade' }),
+		userId: userFk(),
 		listingId: text('listing_id')
 			.notNull()
 			.references(() => gameListings.id, { onDelete: 'cascade' }),
@@ -145,16 +139,12 @@ export const userGames = sqliteTable(
 );
 
 /**
- * A user's Steam family (Steam Families): who is in it, so their shared library counts in matching.
- * One group per QuickCoop user. `source` is how it was set up: `manual` (members picked in
+ * A user's Steam family (Steam Families). One group per QuickCoop user. `source` is how it was set up: `manual` (members picked in
  * QuickCoop) or `steam_sync` (read from Steam).
  */
 export const steamFamilyGroups = sqliteTable('steam_family_groups', {
 	id: text('id').primaryKey(),
-	ownerUserId: text('owner_user_id')
-		.notNull()
-		.unique()
-		.references(() => user.id, { onDelete: 'cascade' }),
+	ownerUserId: userFk('owner_user_id').unique(),
 	source: text('source').notNull(), // 'manual' | 'steam_sync'
 	/** Off keeps the members but leaves the family library out of matching. */
 	enabled: integer('enabled', { mode: 'boolean' }).notNull().default(true),
@@ -166,7 +156,7 @@ export const steamFamilyGroups = sqliteTable('steam_family_groups', {
 	updatedAt: integer('updated_at').notNull()
 });
 
-/** Members of a Steam family by SteamID64; names and libraries are read from Steam when needed. */
+/** Members of a Steam family by SteamID64. */
 export const steamFamilyMembers = sqliteTable(
 	'steam_family_members',
 	{
@@ -200,10 +190,107 @@ export const steamFamilyApps = sqliteTable(
 	(t) => [primaryKey({ columns: [t.groupId, t.appId] })]
 );
 
+/** Extra store accounts of a user that only add games to their library. */
+export const secondaryAccounts = sqliteTable(
+	'secondary_accounts',
+	{
+		id: text('id').primaryKey(),
+		userId: userFk(),
+		provider: text('provider').notNull(), // 'steam' | 'epic'
+		providerAccountId: text('provider_account_id').notNull(),
+		displayName: text('display_name'),
+		/** When its games were last read. */
+		lastSyncedAt: integer('last_synced_at').notNull(),
+		/** When a Steam account's games were saved with its own session; null when they never were. */
+		steamReadAt: integer('steam_read_at'),
+		createdAt: integer('created_at').notNull()
+	},
+	(t) => [
+		uniqueIndex('secondary_accounts_provider_id_uidx').on(t.provider, t.providerAccountId),
+		index('secondary_accounts_user_idx').on(t.userId)
+	]
+);
+
+/** Games of a second Epic account, as read at its last sync. */
+export const secondaryAccountGames = sqliteTable(
+	'secondary_account_games',
+	{
+		accountId: text('account_id')
+			.notNull()
+			.references(() => secondaryAccounts.id, { onDelete: 'cascade' }),
+		listingId: text('listing_id')
+			.notNull()
+			.references(() => gameListings.id, { onDelete: 'cascade' })
+	},
+	(t) => [primaryKey({ columns: [t.accountId, t.listingId] })]
+);
+
+/** Games of a second Steam account, as read with its own session. */
+export const secondarySteamGames = sqliteTable(
+	'secondary_steam_games',
+	{
+		accountId: text('account_id')
+			.notNull()
+			.references(() => secondaryAccounts.id, { onDelete: 'cascade' }),
+		appId: integer('app_id').notNull(),
+		name: text('name'),
+		playtimeMinutes: integer('playtime_minutes').notNull().default(0)
+	},
+	(t) => [primaryKey({ columns: [t.accountId, t.appId] })]
+);
+
 /**
- * Generic TTL cache backed by Turso/SQLite — replaces Upstash Redis,
- * epic_namespace_slug, sync_state, and fragile serverless in-memory Maps.
+ * A user's own Steam library and friend list, read with access to Steam they gave and kept until
+ * their next read. `steamId` is their linked main account at the time of the read.
  */
+export const steamAccess = sqliteTable('steam_access', {
+	userId: userFk().primaryKey(),
+	steamId: text('steam_id').notNull().unique(),
+	/** When the friend list was read; null when that read did not include it. */
+	friendsReadAt: integer('friends_read_at'),
+	syncedAt: integer('synced_at').notNull()
+});
+
+/** Games in a `steam_access` read. */
+export const steamAccessGames = sqliteTable(
+	'steam_access_games',
+	{
+		userId: text('user_id')
+			.notNull()
+			.references(() => steamAccess.userId, { onDelete: 'cascade' }),
+		appId: integer('app_id').notNull(),
+		name: text('name'),
+		playtimeMinutes: integer('playtime_minutes').notNull().default(0)
+	},
+	(t) => [primaryKey({ columns: [t.userId, t.appId] })]
+);
+
+/** Steam friends in a `steam_access` read, by SteamID64. */
+export const steamAccessFriends = sqliteTable(
+	'steam_access_friends',
+	{
+		userId: text('user_id')
+			.notNull()
+			.references(() => steamAccess.userId, { onDelete: 'cascade' }),
+		friendSteamId: text('friend_steam_id').notNull()
+	},
+	(t) => [primaryKey({ columns: [t.userId, t.friendSteamId] })]
+);
+
+/** Games a player left out of every library counted as theirs, by `gameMatchKey`. */
+export const hiddenGames = sqliteTable(
+	'hidden_games',
+	{
+		userId: userFk(),
+		matchKey: text('match_key').notNull(),
+		/** The name shown in the list of hidden games. */
+		name: text('name').notNull(),
+		createdAt: integer('created_at').notNull()
+	},
+	(t) => [primaryKey({ columns: [t.userId, t.matchKey] })]
+);
+
+/** Key-value cache with an expiry time. */
 export const kvCache = sqliteTable('kv_cache', {
 	key: text('key').primaryKey(),
 	valueJson: text('value_json').notNull(),

@@ -1,8 +1,3 @@
-/**
- * Store covers come from CDNs that can resize on request. Epic and Microsoft send 1080p to 4K
- * artwork by default, far larger than a library card, so the card asks for its own width.
- * Steam headers are already 460 px wide and have no resize option, so they pass through.
- */
 const EPIC_HOSTS = new Set(['cdn1.epicgames.com', 'cdn2.unrealengine.com']);
 const MICROSOFT_HOSTS = new Set(['store-images.s-microsoft.com']);
 

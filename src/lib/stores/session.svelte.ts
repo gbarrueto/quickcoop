@@ -1,11 +1,20 @@
+import { clearSteamReads, steamReader } from '$lib/steam-read-cache';
 import { goto } from '$app/navigation';
-import { sanitizePlayerSpecs } from '$lib/domain/specs';
+import { tick } from 'svelte';
+import { DEFAULT_PLAYER_SPECS, sanitizePlayerSpecs } from '$lib/domain/specs';
+import type { SteamCurrency } from '$lib/domain/currency';
 import { browser } from '$app/environment';
-import { apiClient, type PendingGuestConnections } from '$lib/api-client';
+import type { InferResponseType } from 'hono/client';
+import { api, unwrap, type PendingGuestConnections } from '$lib/api-client';
+import { errorMessage, translateApiError } from '$lib/api-errors';
 import { getAuthClient } from '$lib/auth-client';
 import { clearLocalState, loadLocalState, saveLocalState } from '$lib/domain/local-state';
-import { queryClient } from '$lib/query-client';
+import { formatDateTime } from '$lib/format';
+import * as m from '$lib/paraglide/messages.js';
+import { queryClient } from '$lib/query-client.svelte';
 import type { AuthUser, ImportedGame, PlayerSystemSpecs } from '$lib/types';
+
+export type GlobalDialog = 'auth' | 'epic' | 'import' | 'family' | 'steam-access' | 'specs';
 
 class SessionStore {
 	user = $state<AuthUser | null>(null);
@@ -15,23 +24,21 @@ class SessionStore {
 	epicLastSyncedAt = $state<number | null>(null);
 	/** When the Epic library was last read, as the player's locale writes a date and time. */
 	epicLastSyncedLabel = $derived(
-		this.epicLastSyncedAt === null
-			? null
-			: new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(
-					new Date(this.epicLastSyncedAt)
-				)
+		this.epicLastSyncedAt === null ? null : formatDateTime(this.epicLastSyncedAt)
 	);
 	epicNeedsResync = $state(false);
 	hasGamePass = $state(false);
 	importedGames = $state<ImportedGame[]>([]);
 	playerSpecs = $state<PlayerSystemSpecs | null>(null);
+	friendSpecs = $state<Record<string, PlayerSystemSpecs>>({});
+	/** The currency the signed-in player sees Steam prices in, or null when not chosen. */
+	preferredCurrency = $state<SteamCurrency | null>(null);
 	localReady = $state(false);
 	hydrated = $state(false);
-	/**
-	 * Set by a page that needs an account (such as /account) once its redirect has landed; the app
-	 * header of the page it landed on opens the sign-in dialog and clears it.
-	 */
-	signInRequested = $state(false);
+	/** Whether the server answered who is signed in; false while it could not be reached. */
+	serverAnswered = $state(false);
+	/** The dialog currently shown from the root layout, or null when none is open. */
+	activeDialog = $state<GlobalDialog | null>(null);
 
 	private hydratePromise: Promise<void> | null = null;
 	private saveSpecsTimer: ReturnType<typeof setTimeout> | null = null;
@@ -44,7 +51,7 @@ class SessionStore {
 		}
 	}
 
-	initLocal(): void {
+	private initLocal(): void {
 		if (this.localReady) return;
 		const local = loadLocalState();
 		this.steamId = local.steamId;
@@ -61,11 +68,8 @@ class SessionStore {
 		);
 	}
 
-	registerLogoutCleanup(fn: () => void): () => void {
+	registerLogoutCleanup(fn: () => void): void {
 		this.logoutCleanups.push(fn);
-		return () => {
-			this.logoutCleanups = this.logoutCleanups.filter((entry) => entry !== fn);
-		};
 	}
 
 	hydrate(): Promise<void> {
@@ -78,26 +82,31 @@ class SessionStore {
 		return this.hydratePromise;
 	}
 
+	private applyMe(me: InferResponseType<typeof api.me.$get, 200>): void {
+		this.user = me.user;
+		this.serverAnswered = true;
+		// Server is the source of truth for Epic synced snapshots.
+		this.epicAccountId = me.accounts.epicAccountId;
+		this.epicDisplayName = me.accounts.epicDisplayName ?? null;
+		this.epicLastSyncedAt = me.accounts.epicLastSyncedAt ?? null;
+		this.epicNeedsResync = Boolean(me.accounts.epicNeedsResync);
+		if (me.user) this.steamId = me.accounts.steamId;
+		this.preferredCurrency = me.user ? me.preferredCurrency : null;
+		const specs = sanitizePlayerSpecs(me.playerSpecs);
+		if (specs) this.playerSpecs = specs;
+
+		saveLocalState({
+			steamId: this.steamId,
+			epicAccountId: this.epicAccountId,
+			playerSpecs: this.playerSpecs
+		});
+	}
+
 	private async runHydrate(): Promise<void> {
 		this.initLocal();
 
 		try {
-			const me = await apiClient.getMe();
-			this.user = me.user;
-			// Server is the source of truth for Epic synced snapshots.
-			this.epicAccountId = me.accounts.epicAccountId;
-			this.epicDisplayName = me.accounts.epicDisplayName ?? null;
-			this.epicLastSyncedAt = me.accounts.epicLastSyncedAt ?? null;
-			this.epicNeedsResync = Boolean(me.accounts.epicNeedsResync);
-			if (me.user) this.steamId = me.accounts.steamId;
-			const specs = sanitizePlayerSpecs(me.playerSpecs);
-			if (specs) this.playerSpecs = specs;
-
-			saveLocalState({
-				steamId: this.steamId,
-				epicAccountId: this.epicAccountId,
-				playerSpecs: this.playerSpecs
-			});
+			this.applyMe(await unwrap(api.me.$get()));
 		} catch {
 			// Offline or initial cold load — local state still works
 		} finally {
@@ -108,7 +117,8 @@ class SessionStore {
 	setSteamId(id: string | null): void {
 		this.steamId = id;
 		saveLocalState({ steamId: id });
-		void queryClient.invalidateQueries({ queryKey: ['steam'] });
+		// After the flush, queries keyed by the old account are disabled and are not fetched again.
+		void tick().then(() => queryClient.invalidateQueries({ queryKey: ['steam'] }));
 	}
 
 	private clearEpicState(): void {
@@ -150,6 +160,18 @@ class SessionStore {
 		saveLocalState({ importedGames: games });
 	}
 
+	getSpecs(participantId: string): PlayerSystemSpecs {
+		if (participantId === 'self') return this.playerSpecs ?? DEFAULT_PLAYER_SPECS;
+		return this.friendSpecs[participantId] ?? DEFAULT_PLAYER_SPECS;
+	}
+
+	setSpecs(participantId: string, specs: PlayerSystemSpecs): void {
+		const cleanSpecs = sanitizePlayerSpecs(specs);
+		if (!cleanSpecs) return;
+		if (participantId === 'self') this.setPlayerSpecs(cleanSpecs);
+		else this.friendSpecs[participantId] = cleanSpecs;
+	}
+
 	setPlayerSpecs(specs: PlayerSystemSpecs): void {
 		this.playerSpecs = specs;
 		saveLocalState({ playerSpecs: specs });
@@ -164,21 +186,51 @@ class SessionStore {
 		this.saveSpecsTimer = setTimeout(() => {
 			this.saveSpecsTimer = null;
 			if (this.user?.id !== userId) return;
-			void apiClient.saveSpecs(snapshot).catch(() => {});
+			void unwrap(
+				api.me.specs.$patch(
+					{},
+					{
+						init: {
+							headers: { 'Content-Type': 'application/json' },
+							body: JSON.stringify(snapshot)
+						}
+					}
+				)
+			).catch(() => {});
 		}, 400);
 	}
 
-	async disconnectSteam(): Promise<void> {
+	/** Saves the preferred currency; on failure it keeps the previous one and rejects. */
+	async setPreferredCurrency(currency: SteamCurrency | null): Promise<void> {
+		const previous = this.preferredCurrency;
+		this.preferredCurrency = currency;
 		try {
-			await apiClient.steamDisconnect();
+			const saved = await unwrap(
+				api.me['preferred-currency'].$put({ json: { preferredCurrency: currency } })
+			);
+			this.preferredCurrency = saved.preferredCurrency;
+		} catch (err) {
+			this.preferredCurrency = previous;
+			throw err;
+		}
+	}
+
+	async disconnectSteam(): Promise<void> {
+		const reader = steamReader(this.user?.id ?? null, this.steamId);
+		try {
+			await unwrap(api.steam.disconnect.$post());
 		} finally {
+			if (reader) await clearSteamReads(reader);
 			this.setSteamId(null);
+			// Removing a query still on screen would fetch it again, so its view lets go of it first.
+			await tick();
+			queryClient.removeQueries({ queryKey: ['me', 'steam-access'] });
 		}
 	}
 
 	async disconnectEpic(): Promise<void> {
 		try {
-			await apiClient.epicDisconnect();
+			await unwrap(api.epic.auth.disconnect.$post());
 		} finally {
 			this.clearEpicState();
 			saveLocalState({ epicAccountId: null });
@@ -186,29 +238,46 @@ class SessionStore {
 		}
 	}
 
-	async logout(): Promise<void> {
+	private clearClientSession(): void {
 		if (this.saveSpecsTimer) {
 			clearTimeout(this.saveSpecsTimer);
 			this.saveSpecsTimer = null;
 		}
-		await getAuthClient().signOut();
 		this.user = null;
 		this.steamId = null;
 		this.clearEpicState();
 		this.hasGamePass = false;
 		this.importedGames = [];
 		this.playerSpecs = null;
+		this.friendSpecs = {};
+		this.preferredCurrency = null;
 		this.pendingGuest = null;
 		clearLocalState();
+		void clearSteamReads();
 		for (const cleanup of this.logoutCleanups) {
 			cleanup();
 		}
 		queryClient.clear();
-		void goto('/');
+	}
+
+	async logout(): Promise<void> {
+		await getAuthClient().signOut();
+		await goto('/');
+		this.clearClientSession();
+	}
+
+	async deleteAccount(password: string): Promise<void> {
+		const { error } = await getAuthClient().deleteUser({ password });
+		if (error) {
+			throw new Error(translateApiError(error.code, error.message || m.account_delete_error()));
+		}
+		await unwrap(api.auth['discard-guest'].$post()).catch(() => {});
+		await goto('/');
+		this.clearClientSession();
 	}
 
 	async onAuthSuccess(): Promise<PendingGuestConnections | null> {
-		const me = await apiClient.getMe();
+		const me = await unwrap(api.me.$get());
 		const rawPending = me.pendingGuest;
 		const pendingSteam =
 			rawPending?.steamId && rawPending.steamId !== me.accounts.steamId ? rawPending.steamId : null;
@@ -224,7 +293,9 @@ class SessionStore {
 		}
 
 		this.pendingGuest = null;
-		await this.hydrate();
+		this.initLocal();
+		this.applyMe(me);
+		this.hydrated = true;
 		return null;
 	}
 
@@ -234,29 +305,24 @@ class SessionStore {
 	}): Promise<{ errors: string[] }> {
 		const pending = this.pendingGuest;
 		const errors: string[] = [];
+		const link = (run: Promise<unknown>, fallback: string) =>
+			run
+				.then(() => {})
+				.catch((err: unknown) => {
+					errors.push(errorMessage(err, fallback));
+				});
 
 		const tasks: Array<Promise<void>> = [];
 		if (choices.linkSteam && pending?.steamId) {
-			const steamId = pending.steamId;
 			tasks.push(
-				apiClient
-					.steamLink(steamId)
-					.then(() => {})
-					.catch((err: unknown) => {
-						errors.push(err instanceof Error ? err.message : 'Failed to link Steam account.');
-					})
+				link(
+					unwrap(api.steam.link.$post({ json: { steamId: pending.steamId } })),
+					m.store_err_link_steam()
+				)
 			);
 		}
-
 		if (choices.linkEpic && pending?.epic) {
-			tasks.push(
-				apiClient
-					.epicMigrateSession()
-					.then(() => {})
-					.catch((err: unknown) => {
-						errors.push(err instanceof Error ? err.message : 'Failed to link Epic account.');
-					})
-			);
+			tasks.push(link(unwrap(api.epic.auth.migrate.$post()), m.store_err_link_epic()));
 		}
 
 		await Promise.all(tasks);
@@ -266,7 +332,7 @@ class SessionStore {
 				Boolean(pending?.steamId && !choices.linkSteam) ||
 				Boolean(pending?.epic && !choices.linkEpic);
 			if (hasUnselected) {
-				await apiClient.discardGuestConnections().catch(() => {});
+				await unwrap(api.auth['discard-guest'].$post()).catch(() => {});
 			}
 			this.pendingGuest = null;
 		}
@@ -276,11 +342,9 @@ class SessionStore {
 	}
 
 	async skipGuestLink(): Promise<void> {
-		this.pendingGuest = null;
-		await apiClient.discardGuestConnections().catch(() => {});
 		this.steamId = null;
 		this.clearEpicState();
-		await this.resetGuestAndHydrate();
+		await this.confirmGuestLink({ linkSteam: false, linkEpic: false });
 	}
 }
 

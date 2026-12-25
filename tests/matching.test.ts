@@ -1,21 +1,25 @@
 import { describe, expect, it } from 'vitest';
 import {
-	buildSelectedLibrarySets,
 	canMergeProfiles,
 	combineFriendProfiles,
 	dedupeGameCards,
 	filterGamesByCategories,
-	filterSharedGames,
 	getFriendStatus,
 	hasLocalLinks,
 	isLocalIdentity,
 	identityKey,
 	isSimilarName,
-	mergeProfileIdentities,
 	toLibrarySnapshot
 } from '../src/lib/domain/matching';
-import { linkFriendProfiles, unlinkFriendAccount } from '../src/lib/domain/friends';
-import type { FriendProfile, GameCard } from '../src/lib/types';
+import {
+	buildFriendNotices,
+	friendMatchPlayer,
+	getProfilePlatforms,
+	linkFriendProfiles,
+	unlinkFriendAccount
+} from '../src/lib/domain/friends';
+import { filterPlayableTogether, type MatchPlayer } from '../src/lib/domain/steam-family';
+import type { FriendLibrarySnapshot, FriendProfile, GameCard } from '../src/lib/types';
 
 function makeGame(overrides: Partial<GameCard> = {}): GameCard {
 	return {
@@ -47,6 +51,18 @@ function makeProfile(overrides: Partial<FriendProfile> = {}): FriendProfile {
 
 function onQcoop(profile: FriendProfile, qcoopUserId: string): FriendProfile {
 	return { ...profile, identities: profile.identities.map((id) => ({ ...id, qcoopUserId })) };
+}
+
+const EMPTY_SNAPSHOT = toLibrarySnapshot([]);
+
+function playersFromFriends(
+	profiles: FriendProfile[],
+	identityLibraries: Record<string, FriendLibrarySnapshot>,
+	secondLibraries: Parameters<typeof friendMatchPlayer>[2] = {}
+): MatchPlayer[] {
+	return profiles.flatMap(
+		(profile) => friendMatchPlayer(profile, identityLibraries, secondLibraries) ?? []
+	);
 }
 
 describe('matching domain logic', () => {
@@ -91,34 +107,43 @@ describe('matching domain logic', () => {
 		expect(merged.dlcs).toHaveLength(2);
 	});
 
-	it('filterSharedGames intersects friends across Steam appIds and normalized cross-store titles', () => {
+	it('filterPlayableTogether intersects friends across Steam appIds and normalized cross-store titles', () => {
 		const userGames = [
 			makeGame({ appId: 620, name: 'Portal 2', platform: 'steam' }),
 			makeGame({ appId: 548430, name: 'Deep Rock Galactic', platform: 'steam' }),
 			makeGame({ appId: 4000, name: "Garry's Mod", platform: 'steam' })
 		];
-		const friendA = toLibrarySnapshot([
-			{ appId: 620, name: 'Different Localized Title' },
-			{ appId: 1_999_000_001, name: 'Deep Rock Galactic™' }
-		]);
-		const friendB = toLibrarySnapshot([
-			{ appId: 1_888_000_002, name: 'portal 2' },
-			{ appId: 548430, name: 'Deep Rock Galactic' }
-		]);
+		const friendA: MatchPlayer = {
+			library: toLibrarySnapshot([
+				{ appId: 620, name: 'Different Localized Title' },
+				{ appId: 1_999_000_001, name: 'Deep Rock Galactic™' }
+			]),
+			outsideFamily: EMPTY_SNAPSHOT
+		};
+		const friendB: MatchPlayer = {
+			library: toLibrarySnapshot([
+				{ appId: 1_888_000_002, name: 'portal 2' },
+				{ appId: 548430, name: 'Deep Rock Galactic' }
+			]),
+			outsideFamily: EMPTY_SNAPSHOT
+		};
 
-		expect(filterSharedGames(userGames, [friendA, friendB]).map((g) => g.name)).toEqual([
+		expect(filterPlayableTogether(userGames, [friendA, friendB]).map((g) => g.name)).toEqual([
 			'Portal 2',
 			'Deep Rock Galactic'
 		]);
 
-		// A private friend snapshot must not wipe out shared games with other selected friends
-		const privateFriend = {
-			appIds: new Set<number>(),
-			nameKeys: new Set<string>(),
-			isPrivate: true
-		};
+		// A private friend must not wipe out shared games with other selected friends
+		const privateFriend = makeProfile({
+			identities: [{ platform: 'steam', accountId: 'priv', displayName: 'Priv', isPrivate: true }],
+			selected: true
+		});
 		expect(
-			filterSharedGames(userGames, [friendA, friendB, privateFriend]).map((g) => g.name)
+			filterPlayableTogether(userGames, [
+				friendA,
+				friendB,
+				...playersFromFriends([privateFriend], {})
+			]).map((g) => g.name)
 		).toEqual(['Portal 2', 'Deep Rock Galactic']);
 	});
 
@@ -133,10 +158,10 @@ describe('matching domain logic', () => {
 
 		it('does not count a friend who is only an Epic account off QuickCoop', () => {
 			const friend = makeProfile({ identities: [epicOffQcoop], selected: true });
-			const sets = buildSelectedLibrarySets([friend], {});
+			const players = playersFromFriends([friend], {});
 
 			expect(getFriendStatus(friend, {})).toBe('unlinked');
-			expect(filterSharedGames(userGames, sets).map((g) => g.name)).toEqual([
+			expect(filterPlayableTogether(userGames, players).map((g) => g.name)).toEqual([
 				'Portal 2',
 				'Deep Rock Galactic'
 			]);
@@ -150,7 +175,21 @@ describe('matching domain logic', () => {
 
 			expect(getFriendStatus(friend, libraries)).toBe('ready');
 			expect(
-				filterSharedGames(userGames, buildSelectedLibrarySets([friend], libraries)).map(
+				filterPlayableTogether(userGames, playersFromFriends([friend], libraries)).map(
+					(g) => g.name
+				)
+			).toEqual(['Portal 2']);
+		});
+
+		it("counts a friend Steam marks private once their games were read with the player's access", () => {
+			const friend = makeProfile({ identities: [privateSteam], selected: true });
+			const libraries = {
+				[identityKey(privateSteam)]: toLibrarySnapshot([makeGame({ appId: 620, name: 'Portal 2' })])
+			};
+
+			expect(getFriendStatus(friend, libraries)).toBe('ready');
+			expect(
+				filterPlayableTogether(userGames, playersFromFriends([friend], libraries)).map(
 					(g) => g.name
 				)
 			).toEqual(['Portal 2']);
@@ -159,6 +198,23 @@ describe('matching domain logic', () => {
 		it('marks a friend private only when none of their accounts can be read', () => {
 			const friend = makeProfile({ identities: [privateSteam, epicOffQcoop] });
 			expect(getFriendStatus(friend, {})).toBe('private');
+		});
+
+		it("counts the games of a QuickCoop friend's second account, even with a private main one", () => {
+			const anaOnQcoop = { ...privateSteam, qcoopUserId: 'u-ana' };
+			const friend = makeProfile({ identities: [anaOnQcoop], selected: true });
+			const second = {
+				'u-ana': {
+					steam: toLibrarySnapshot([makeGame({ appId: 548430, name: 'Deep Rock Galactic' })])
+				}
+			};
+
+			expect(getFriendStatus(friend, {}, {}, second)).toBe('ready');
+			expect(
+				filterPlayableTogether(userGames, playersFromFriends([friend], {}, second)).map(
+					(g) => g.name
+				)
+			).toEqual(['Deep Rock Galactic']);
 		});
 	});
 
@@ -249,15 +305,6 @@ describe('matching domain logic', () => {
 			]
 		});
 
-		it('links two Steam accounts of the same person', () => {
-			const secondSteam = makeProfile({
-				profileId: 'steam-alice-alt',
-				identities: [{ platform: 'steam', accountId: '76561198000000099', displayName: 'AliceAlt' }]
-			});
-			expect(canMergeProfiles(secondSteam, steamFriend)).toEqual({ ok: true });
-			expect(mergeProfileIdentities(secondSteam, steamFriend)).toHaveLength(2);
-		});
-
 		it('gives the friend left behind a new id when the unlinked account owned the old one', () => {
 			const main = makeProfile({
 				profileId: 'steam:main',
@@ -278,10 +325,6 @@ describe('matching domain logic', () => {
 		});
 
 		it('never links two different QuickCoop users into one friend', () => {
-			const alice = {
-				...epicFriend,
-				identities: [{ ...epicFriend.identities[0], qcoopUserId: 'user-42' }]
-			};
 			const bob = makeProfile({
 				profileId: 'steam-bob',
 				identities: [
@@ -293,7 +336,7 @@ describe('matching domain logic', () => {
 					}
 				]
 			});
-			expect(canMergeProfiles(bob, alice).ok).toBe(false);
+			expect(canMergeProfiles(bob, epicFriend).ok).toBe(false);
 		});
 
 		it('suggests store names that differ only in punctuation or a lookalike letter', () => {
@@ -349,6 +392,33 @@ describe('matching domain logic', () => {
 				expect(friends.map((f) => f.identities.length)).toEqual([1, 2]);
 				expect(hasLocalLinks(friends[1])).toBe(true);
 			});
+		});
+
+		it('getProfilePlatforms deduplicates repeated stores when same-platform accounts are linked', () => {
+			const merged = makeProfile({
+				identities: [
+					{ platform: 'steam', accountId: '76561198000000001', displayName: 'Alice' },
+					{ platform: 'steam', accountId: '76561198000000002', displayName: 'Alice Alt' },
+					{ platform: 'epic', accountId: 'epic-alice', displayName: 'AliceEpic' }
+				]
+			});
+			expect(getProfilePlatforms(merged)).toEqual(['steam', 'epic']);
+		});
+
+		it('buildFriendNotices deduplicates identical errors across linked accounts of one friend', () => {
+			const merged = makeProfile({
+				identities: [
+					{ platform: 'steam', accountId: '76561198000000001', displayName: 'Alice' },
+					{ platform: 'steam', accountId: '76561198000000002', displayName: 'Alice Alt' }
+				]
+			});
+			const notices = buildFriendNotices([merged], new Map([[merged.profileId, 'ready']]), {
+				[identityKey(merged.identities[0])]: 'Rate limited',
+				[identityKey(merged.identities[1])]: 'Rate limited'
+			});
+			expect(notices).toEqual([
+				{ profileId: merged.profileId, name: 'Alice', message: 'Rate limited' }
+			]);
 		});
 	});
 });

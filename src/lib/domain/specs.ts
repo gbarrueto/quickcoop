@@ -7,38 +7,15 @@ export const OS_OPTIONS: readonly string[] = [
 	'Linux (Ubuntu / SteamOS)'
 ];
 
-export const DEFAULT_PLAYER_SPECS: PlayerSystemSpecs = {
-	os: 'Windows 11 64-bit',
-	cpuTier: 3,
-	gpuTier: 3,
-	ramGb: 16,
-	vramGb: 8,
-	storageGb: 512
-};
-
 export const HARDWARE_TIER_PRESETS: Record<'low' | 'mid' | 'high', PlayerSystemSpecs> = {
-	low: {
-		os: 'Windows 10 64-bit',
-		cpuTier: 2,
-		gpuTier: 2,
-		ramGb: 8,
-		vramGb: 4,
-		storageGb: 256
-	},
-	mid: {
-		...DEFAULT_PLAYER_SPECS
-	},
-	high: {
-		os: 'Windows 11 64-bit',
-		cpuTier: 5,
-		gpuTier: 5,
-		ramGb: 32,
-		vramGb: 16,
-		storageGb: 1000
-	}
+	low: { os: 'Windows 10 64-bit', cpuTier: 2, gpuTier: 2, ramGb: 8, vramGb: 4, storageGb: 256 },
+	mid: { os: 'Windows 11 64-bit', cpuTier: 3, gpuTier: 3, ramGb: 16, vramGb: 8, storageGb: 512 },
+	high: { os: 'Windows 11 64-bit', cpuTier: 5, gpuTier: 5, ramGb: 32, vramGb: 16, storageGb: 1000 }
 };
 
-/** Allowed range of each hardware field, shared by the forms, the browser copy and the server. */
+export const DEFAULT_PLAYER_SPECS: PlayerSystemSpecs = HARDWARE_TIER_PRESETS.mid;
+
+/** Allowed range of each hardware field. */
 export const SPEC_LIMITS = {
 	tier: { min: 1, max: 5 },
 	ramGb: { min: 2, max: 256 },
@@ -78,24 +55,38 @@ function splitAlternatives(text: string): string[] {
 		.filter((part) => part.length > 0);
 }
 
+const CORE_WORD_TIERS: Record<string, number> = { octa: 4, hexa: 3, quad: 2, dual: 1 };
+
+function tierByThreshold(
+	value: number,
+	thresholds: ReadonlyArray<readonly [number, number]>,
+	fallback: number
+): number {
+	return thresholds.find(([min]) => value >= min)?.[1] ?? fallback;
+}
+
+function inferMinTier(
+	text: string | undefined,
+	inferSingle: (segment: string) => number | null
+): number | null {
+	if (!text?.trim()) return null;
+	const tiers = splitAlternatives(text)
+		.map(inferSingle)
+		.filter((tier): tier is number => tier !== null);
+	return tiers.length > 0 ? Math.min(...tiers) : inferSingle(text);
+}
+
 function inferSingleCpuTier(segment: string): number | null {
 	const s = segment.toLowerCase();
 
-	// Intel Core Ultra
 	const ultra = s.match(/core\s*ultra\s*([579])/);
-	if (ultra) {
-		const level = Number(ultra[1]);
-		return level >= 9 ? 5 : level >= 7 ? 4 : 3;
-	}
+	if (ultra) return (Number(ultra[1]) + 1) / 2;
 
-	// Intel Core i3/i5/i7/i9 with optional model/generation number
 	const intelCore = s.match(/\bi([3579])(?:[\s-]+(\d{4,5}))?/);
 	if (intelCore) {
 		const family = Number(intelCore[1]);
-		const model = intelCore[2] ? Number(intelCore[2]) : null;
-		const gen = model !== null ? Math.floor(model / 1000) : null;
-
-		let base = family === 3 ? 2 : family === 5 ? 3 : family === 7 ? 4 : 5;
+		const gen = intelCore[2] ? Math.floor(Number(intelCore[2]) / 1000) : null;
+		let base = (family + 1) / 2;
 		if (gen !== null) {
 			if (gen <= 3) base -= 2;
 			else if (gen <= 7) base -= 1;
@@ -104,14 +95,11 @@ function inferSingleCpuTier(segment: string): number | null {
 		return clampTier(base);
 	}
 
-	// AMD Ryzen 3/5/7/9 with optional series number
 	const ryzen = s.match(/ryzen\s*([3579])(?:\s+(\d{4}))?/);
 	if (ryzen) {
 		const family = Number(ryzen[1]);
-		const model = ryzen[2] ? Number(ryzen[2]) : null;
-		const series = model ? Math.floor(model / 1000) : null;
-
-		let base = family === 3 ? 2 : family === 5 ? 3 : family === 7 ? 4 : 5;
+		const series = ryzen[2] ? Math.floor(Number(ryzen[2]) / 1000) : null;
+		let base = (family + 1) / 2;
 		if (series !== null) {
 			if (series <= 2) base -= 1;
 			else if (series >= 7 && family >= 5) base += 1;
@@ -120,13 +108,10 @@ function inferSingleCpuTier(segment: string): number | null {
 		return clampTier(base);
 	}
 
-	// Apple Silicon
 	const apple = s.match(/\bm([1-4])\b(?:\s*(pro|max|ultra))?/);
 	if (apple) {
-		const gen = Number(apple[1]);
-		const suffix = apple[2];
-		let tier = gen >= 3 ? 4 : 3;
-		if (suffix === 'max' || suffix === 'ultra') tier += 1;
+		let tier = Number(apple[1]) >= 3 ? 4 : 3;
+		if (apple[2] === 'max' || apple[2] === 'ultra') tier += 1;
 		return clampTier(tier);
 	}
 
@@ -136,47 +121,42 @@ function inferSingleCpuTier(segment: string): number | null {
 	}
 	if (/\bxeon\b/.test(s)) return 3;
 
-	// Core count fallback
 	const coreCount = s.match(/(\d+)\s*[-\s]?core/);
 	if (coreCount) {
-		const cores = Number(coreCount[1]);
-		if (cores >= 12) return 5;
-		if (cores >= 8) return 4;
-		if (cores >= 6) return 3;
-		if (cores >= 4) return 2;
-		return 1;
+		return tierByThreshold(
+			Number(coreCount[1]),
+			[
+				[12, 5],
+				[8, 4],
+				[6, 3],
+				[4, 2]
+			],
+			1
+		);
 	}
-	if (/\bocta[-\s]?core\b/.test(s)) return 4;
-	if (/\bhexa[-\s]?core\b/.test(s)) return 3;
-	if (/\bquad[-\s]?core\b/.test(s)) return 2;
-	if (/\bdual[-\s]?core\b/.test(s)) return 1;
+	const namedCores = s.match(/\b(octa|hexa|quad|dual)[-\s]?core\b/);
+	if (namedCores) return CORE_WORD_TIERS[namedCores[1]];
 
-	// Clock speed fallback
 	const ghz = s.match(/(\d+(?:\.\d+)?)\s*ghz/);
 	if (ghz) {
-		const speed = Number(ghz[1]);
-		if (speed >= 3.6) return 3;
-		if (speed >= 2.6) return 2;
-		return 1;
+		return tierByThreshold(
+			Number(ghz[1]),
+			[
+				[3.6, 3],
+				[2.6, 2]
+			],
+			1
+		);
 	}
 
 	return null;
 }
 
-export function inferCpuTier(text?: string): number | null {
-	if (!text || !text.trim()) return null;
-	const tiers = splitAlternatives(text)
-		.map(inferSingleCpuTier)
-		.filter((tier): tier is number => tier !== null);
-
-	if (tiers.length > 0) return Math.min(...tiers);
-	return inferSingleCpuTier(text);
-}
+export const inferCpuTier = (text?: string) => inferMinTier(text, inferSingleCpuTier);
 
 function inferSingleGpuTier(segment: string): number | null {
 	const s = segment.toLowerCase();
 
-	// NVIDIA RTX
 	const rtx = s.match(/\brtx\s*(\d{4})\b/);
 	if (rtx) {
 		const model = Number(rtx[1]);
@@ -188,59 +168,69 @@ function inferSingleGpuTier(segment: string): number | null {
 		return perf >= 80 ? 4 : 3;
 	}
 
-	// NVIDIA GTX
 	const gtx = s.match(/\bgtx\s*(\d{3,4})\b/);
 	if (gtx) {
-		const model = Number(gtx[1]);
-		if (model >= 1660) return 3;
-		if (model >= 1650) return 2;
-		if (model >= 1070) return 3;
-		if (model >= 1050) return 2;
-		if (model >= 970) return 2;
-		return 1;
+		return tierByThreshold(
+			Number(gtx[1]),
+			[
+				[1660, 3],
+				[1650, 2],
+				[1070, 3],
+				[1050, 2],
+				[970, 2]
+			],
+			1
+		);
 	}
 
 	if (/\b(gt\s*\d{3,4}|geforce\s*[4-9]\d{2,3}|quadro|mx\d{3})\b/.test(s)) {
 		return 1;
 	}
 
-	// AMD Radeon RX
 	const rx = s.match(/\brx\s*(\d{3,4})\b/);
 	if (rx) {
-		const model = Number(rx[1]);
-		if (model >= 9000) return 4;
-		if (model >= 7900) return 5;
-		if (model >= 7700) return 4;
-		if (model >= 7600) return 3;
-		if (model >= 6800) return 4;
-		if (model >= 6600) return 3;
-		if (model >= 6400) return 2;
-		if (model >= 5600) return 3;
-		if (model >= 5500) return 2;
-		if ((model >= 570 && model < 1000) || (model >= 470 && model < 500)) return 2;
-		return 1;
+		return tierByThreshold(
+			Number(rx[1]),
+			[
+				[9000, 4],
+				[7900, 5],
+				[7700, 4],
+				[7600, 3],
+				[6800, 4],
+				[6600, 3],
+				[6400, 2],
+				[5600, 3],
+				[5500, 2],
+				[1000, 1],
+				[570, 2],
+				[500, 1],
+				[470, 2]
+			],
+			1
+		);
 	}
 
 	if (/\bvega\s*(56|64)\b/.test(s)) return 2;
 	if (/\b(r9\s*[23][89]0|r9\s*fury)\b/.test(s)) return 2;
 	if (/\b(r[579]\s*\d{3}|hd\s*\d{4}|radeon\s*vega)\b/.test(s)) return 1;
 
-	// Intel Arc / Integrated
 	const arc = s.match(/\barc\s*([ab])(\d{3})\b/);
 	if (arc) {
-		const model = Number(arc[2]);
-		return model >= 750 || arc[1] === 'b' ? 3 : 2;
+		return Number(arc[2]) >= 750 || arc[1] === 'b' ? 3 : 2;
 	}
 	if (/\b(iris\s*xe|uhd\s*graphics|intel\s*hd|integrated)\b/.test(s)) return 1;
 
-	// VRAM fallback
 	const vram = s.match(/(\d+)\s*gb/);
 	if (vram) {
-		const gb = Number(vram[1]);
-		if (gb >= 12) return 4;
-		if (gb >= 8) return 3;
-		if (gb >= 4) return 2;
-		return 1;
+		return tierByThreshold(
+			Number(vram[1]),
+			[
+				[12, 4],
+				[8, 3],
+				[4, 2]
+			],
+			1
+		);
 	}
 
 	if (/\b(directx|dx1[012]|opengl|vulkan|shader\s*model)\b/.test(s)) {
@@ -250,15 +240,7 @@ function inferSingleGpuTier(segment: string): number | null {
 	return null;
 }
 
-export function inferGpuTier(text?: string): number | null {
-	if (!text || !text.trim()) return null;
-	const tiers = splitAlternatives(text)
-		.map(inferSingleGpuTier)
-		.filter((tier): tier is number => tier !== null);
-
-	if (tiers.length > 0) return Math.min(...tiers);
-	return inferSingleGpuTier(text);
-}
+export const inferGpuTier = (text?: string) => inferMinTier(text, inferSingleGpuTier);
 
 type OsFamily = 'windows' | 'macos' | 'linux';
 
@@ -285,6 +267,16 @@ function parseMacVersion(text: string): number | null {
 	return match ? Number(match[1]) : null;
 }
 
+function meetsMinVersion(
+	requiredOs: string,
+	playerOs: string,
+	parse: (text: string) => number | null
+): boolean {
+	const reqVer = parse(requiredOs);
+	const playerVer = parse(playerOs);
+	return reqVer === null || playerVer === null || playerVer >= reqVer;
+}
+
 export function osMatchesPlayer(requiredOs: string | undefined, playerOs: string): boolean {
 	if (!requiredOs || !requiredOs.trim()) return true;
 
@@ -302,23 +294,18 @@ export function osMatchesPlayer(requiredOs: string | undefined, playerOs: string
 		const playerIs32Only =
 			/\b(32[-\s]?bit|x86)\b/i.test(playerOs) && !/\b(64[-\s]?bit|x64)\b/i.test(playerOs);
 		if (reqRequires64 && playerIs32Only) return false;
-
-		const reqVer = parseWindowsVersion(requiredOs);
-		const playerVer = parseWindowsVersion(playerOs);
-		if (reqVer !== null && playerVer !== null && playerVer < reqVer) {
-			return false;
-		}
+		return meetsMinVersion(requiredOs, playerOs, parseWindowsVersion);
 	}
 
 	if (matchingFamily === 'macos') {
-		const reqVer = parseMacVersion(requiredOs);
-		const playerVer = parseMacVersion(playerOs);
-		if (reqVer !== null && playerVer !== null && playerVer < reqVer) {
-			return false;
-		}
+		return meetsMinVersion(requiredOs, playerOs, parseMacVersion);
 	}
 
 	return true;
+}
+
+function minNum(actual: number, required?: number): boolean | null {
+	return typeof required === 'number' && required > 0 ? actual >= required : null;
 }
 
 export function evaluateParticipantCompatibility(
@@ -329,58 +316,21 @@ export function evaluateParticipantCompatibility(
 	failedLabels: string[];
 	checks: Array<{ key: string; label: string; pass: boolean }>;
 } {
-	const checks: Array<{ key: string; label: string; pass: boolean }> = [];
+	const reqCpu = inferCpuTier(requirements.processor);
+	const reqGpu = inferGpuTier(requirements.graphics);
 
-	if (requirements.os && requirements.os.trim().length > 0) {
-		checks.push({
-			key: 'os',
-			label: 'OS',
-			pass: osMatchesPlayer(requirements.os, specs.os)
-		});
-	}
+	const entries: Array<readonly [string, string, boolean | null]> = [
+		['os', 'OS', requirements.os?.trim() ? osMatchesPlayer(requirements.os, specs.os) : null],
+		['cpu', 'CPU', reqCpu !== null ? specs.cpuTier >= reqCpu : null],
+		['gpu', 'GPU', reqGpu !== null ? specs.gpuTier >= reqGpu : null],
+		['ram', 'RAM', minNum(specs.ramGb, requirements.memoryGb)],
+		['vram', 'VRAM', minNum(specs.vramGb, requirements.vramGb)],
+		['storage', 'Storage', minNum(specs.storageGb, requirements.storageGb)]
+	];
 
-	const requiredCpuTier = inferCpuTier(requirements.processor);
-	if (requiredCpuTier !== null) {
-		checks.push({
-			key: 'cpu',
-			label: 'CPU',
-			pass: specs.cpuTier >= requiredCpuTier
-		});
-	}
-
-	const requiredGpuTier = inferGpuTier(requirements.graphics);
-	if (requiredGpuTier !== null) {
-		checks.push({
-			key: 'gpu',
-			label: 'GPU',
-			pass: specs.gpuTier >= requiredGpuTier
-		});
-	}
-
-	if (typeof requirements.memoryGb === 'number' && requirements.memoryGb > 0) {
-		checks.push({
-			key: 'ram',
-			label: 'RAM',
-			pass: specs.ramGb >= requirements.memoryGb
-		});
-	}
-
-	if (typeof requirements.vramGb === 'number' && requirements.vramGb > 0) {
-		checks.push({
-			key: 'vram',
-			label: 'VRAM',
-			pass: specs.vramGb >= requirements.vramGb
-		});
-	}
-
-	if (typeof requirements.storageGb === 'number' && requirements.storageGb > 0) {
-		checks.push({
-			key: 'storage',
-			label: 'Storage',
-			pass: specs.storageGb >= requirements.storageGb
-		});
-	}
-
+	const checks = entries.flatMap(([key, label, pass]) =>
+		pass === null ? [] : [{ key, label, pass }]
+	);
 	const failedLabels = checks.filter((check) => !check.pass).map((check) => check.label);
 	return {
 		allChecksPass: failedLabels.length === 0,
@@ -393,14 +343,5 @@ export function evaluateParticipantCompatibility(
 export function hasRequirementDetails(
 	req: ParsedRequirements | null | undefined
 ): req is ParsedRequirements {
-	if (!req) return false;
-	return Boolean(
-		req.os ||
-		req.processor ||
-		req.graphics ||
-		req.memoryGb ||
-		req.storageGb ||
-		req.vramGb ||
-		req.rawText
-	);
+	return Boolean(req && Object.values(req).some(Boolean));
 }

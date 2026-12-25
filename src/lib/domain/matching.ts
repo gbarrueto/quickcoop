@@ -8,6 +8,7 @@ import type {
 	ImportedGame,
 	Platform
 } from '../types';
+import type { AccountStore } from '../platforms';
 
 const PLATFORM_PRIORITY: Record<Platform, number> = {
 	steam: 4,
@@ -47,7 +48,7 @@ export function hashIdFromString(value: string): number {
 	return 1_000_000_000 + ((hash >>> 0) % 1_000_000_000);
 }
 
-function mergeUniqueStrings(primary: string[] = [], secondary: string[] = []): string[] {
+export function mergeUniqueStrings(primary: string[] = [], secondary: string[] = []): string[] {
 	const seen = new Set<string>();
 	const result: string[] = [];
 	for (const raw of [...primary, ...secondary]) {
@@ -137,6 +138,10 @@ export function dedupeGameCards(games: GameCard[]): GameCard[] {
 	return result;
 }
 
+export function isFreePrice(price: GamePrice | null | undefined): boolean {
+	return price != null && price.initial === 0 && price.final === 0;
+}
+
 export function formatGamePrice(price: GamePrice | null | undefined): string | null {
 	if (!price) return null;
 	if (price.formatted && price.formatted.trim().length > 0) {
@@ -194,7 +199,7 @@ export function isLocalIdentity(
 	return !owner || identity.qcoopUserId !== owner;
 }
 
-/** True when the friend has accounts linked by hand, which are kept in the browser. */
+/** True when the friend has accounts linked by hand. */
 export function hasLocalLinks(profile: Pick<FriendProfile, 'identities'>): boolean {
 	return (
 		profile.identities.length > 1 && profile.identities.some((id) => isLocalIdentity(profile, id))
@@ -314,20 +319,22 @@ export function isSimilarName(a: string, b: string): boolean {
 export function canMergeProfiles(
 	source: FriendProfile,
 	target: FriendProfile
-): { ok: true } | { ok: false; reason: string } {
+):
+	| { ok: true }
+	| { ok: false; code: 'merge_self' | 'merge_different_users' | 'merge_already_linked' } {
 	if (source.profileId === target.profileId) {
-		return { ok: false, reason: 'Cannot link a friend with themselves.' };
+		return { ok: false, code: 'merge_self' };
 	}
 
 	const sourceOwner = profileOwner(source);
 	const targetOwner = profileOwner(target);
 	if (sourceOwner && targetOwner && sourceOwner !== targetOwner) {
-		return { ok: false, reason: 'These accounts belong to two different QuickCoop users.' };
+		return { ok: false, code: 'merge_different_users' };
 	}
 
 	const targetKeys = new Set(target.identities.map(identityKey));
 	if (source.identities.every((id) => targetKeys.has(identityKey(id)))) {
-		return { ok: false, reason: 'These accounts are already linked.' };
+		return { ok: false, code: 'merge_already_linked' };
 	}
 
 	return { ok: true };
@@ -368,45 +375,55 @@ export function toLibrarySnapshot(
 	return { appIds, nameKeys };
 }
 
-export function buildSelectedLibrarySets(
-	selectedProfiles: FriendProfile[],
-	identityLibraries: Record<string, FriendLibrarySnapshot>
-): FriendLibrarySnapshot[] {
-	return selectedProfiles.map((profile) => {
-		const appIds = new Set<number>();
-		const nameKeys = new Set<string>();
+/**
+ * Games of a QuickCoop friend's second accounts, by store and keyed by their QuickCoop user id.
+ * They add to the friend's library like their main accounts do. `steamFamily` holds the Steam
+ * accounts that are in the same Steam family as the friend's main one.
+ */
+export type SecondLibraries = Record<
+	string,
+	Partial<Record<AccountStore | 'steamFamily', FriendLibrarySnapshot>>
+>;
 
-		for (const identity of profile.identities) {
-			const snapshot = identityLibraries[identityKey(identity)];
-			if (!snapshot || !isIdentityReadable(identity, identityLibraries)) continue;
-			for (const id of snapshot.appIds) appIds.add(id);
-			for (const key of snapshot.nameKeys) nameKeys.add(key);
-		}
-
-		return isFriendExcluded(profile, identityLibraries)
-			? { appIds, nameKeys, isPrivate: true }
-			: { appIds, nameKeys };
+/** The second-account libraries of a friend, with the store each one comes from. */
+export function friendSecondLibraries(
+	profile: Pick<FriendProfile, 'identities'>,
+	secondLibraries: SecondLibraries
+): Array<{ source: AccountStore; library: FriendLibrarySnapshot; inFamily: boolean }> {
+	const owner = profileOwner(profile);
+	const byStore = owner ? secondLibraries[owner] : undefined;
+	if (!byStore) return [];
+	return (['steam', 'steamFamily', 'epic'] as const).flatMap((key) => {
+		const library = byStore[key];
+		const inFamily = key === 'steamFamily';
+		return library ? [{ source: inFamily ? 'steam' : key, library, inFamily }] : [];
 	});
 }
 
 export type FriendStatus = 'loading' | 'private' | 'unlinked' | 'ready';
 
-/** An account counts unless its library is hidden or it is an Epic account of someone not on QuickCoop. */
-function isIdentityReadable(
+/** Whether this account's library can be read; a loaded library overrides `identity.isPrivate`. */
+export function isIdentityReadable(
 	identity: IdentityRef,
 	identityLibraries: Record<string, FriendLibrarySnapshot>
 ): boolean {
-	if (identity.isPrivate || identityLibraries[identityKey(identity)]?.isPrivate) return false;
+	const library = identityLibraries[identityKey(identity)];
+	if (library ? library.isPrivate : identity.isPrivate) return false;
 	return !(identity.platform === 'epic' && !identity.qcoopUserId);
 }
 
-function isFriendExcluded(
+export function isFriendExcluded(
 	profile: FriendProfile,
-	identityLibraries: Record<string, FriendLibrarySnapshot>
+	identityLibraries: Record<string, FriendLibrarySnapshot>,
+	secondLibraries: SecondLibraries = {}
 ): boolean {
 	return (
 		profile.identities.length > 0 &&
-		!profile.identities.some((identity) => isIdentityReadable(identity, identityLibraries))
+		!profile.identities.some((identity) => isIdentityReadable(identity, identityLibraries)) &&
+		// A second account with games is enough for the friend to count.
+		!friendSecondLibraries(profile, secondLibraries).some(
+			({ library }) => library.appIds.size > 0 || library.nameKeys.size > 0
+		)
 	);
 }
 
@@ -417,12 +434,13 @@ function isFriendExcluded(
 export function getFriendStatus(
 	profile: FriendProfile,
 	identityLibraries: Record<string, FriendLibrarySnapshot>,
-	loadingIdentityKeys: Record<string, boolean> = {}
+	loadingIdentityKeys: Record<string, boolean> = {},
+	secondLibraries: SecondLibraries = {}
 ): FriendStatus {
 	if (profile.identities.some((identity) => loadingIdentityKeys[identityKey(identity)])) {
 		return 'loading';
 	}
-	if (!isFriendExcluded(profile, identityLibraries)) return 'ready';
+	if (!isFriendExcluded(profile, identityLibraries, secondLibraries)) return 'ready';
 	return profile.identities.every(
 		(identity) => identity.platform === 'epic' && !identity.qcoopUserId
 	)
@@ -432,28 +450,13 @@ export function getFriendStatus(
 
 export function libraryHasGame(
 	library: FriendLibrarySnapshot,
-	game: GameCard,
+	game: Pick<GameCard, 'appId' | 'name'>,
 	nameKey = gameMatchKey(game)
 ): boolean {
 	return (
 		(game.appId > 0 && library.appIds.has(game.appId)) ||
 		(nameKey.length > 0 && library.nameKeys.has(nameKey))
 	);
-}
-
-export function filterSharedGames(
-	allUserGames: GameCard[],
-	selectedLibrarySets: FriendLibrarySnapshot[]
-): GameCard[] {
-	const visibleSets = selectedLibrarySets.filter((library) => !library.isPrivate);
-	if (visibleSets.length === 0) {
-		return allUserGames;
-	}
-
-	return allUserGames.filter((game) => {
-		const nameKey = gameMatchKey(game);
-		return visibleSets.every((library) => libraryHasGame(library, game, nameKey));
-	});
 }
 
 export type LibrarySource = 'steam' | 'family' | 'epic' | 'gamepass' | 'import';
@@ -493,30 +496,28 @@ function isCoopOrMultiplayerGame(game: Pick<GameCard, 'tags' | 'coopModes'>): bo
 	return labels.some(isCoopOrMultiplayerLabel);
 }
 
-export function getAvailableCategories(games: GameCard[]): string[] {
-	const counts = new Map<string, { label: string; count: number }>();
+export function rankGameLabels(
+	games: GameCard[],
+	weightOf: (game: GameCard) => number = () => 1,
+	limit?: number
+): string[] {
+	if ((limit !== undefined && limit <= 0) || games.length === 0) return [];
+	const scores = new Map<string, { label: string; score: number }>();
 
 	for (const game of games) {
-		const seenInGame = new Set<string>();
-		for (const raw of [...game.tags, ...(game.coopModes ?? [])]) {
-			const label = raw.trim();
-			if (!label) continue;
+		const weight = weightOf(game);
+		for (const label of mergeUniqueStrings(game.tags, game.coopModes)) {
 			const key = label.toLowerCase();
-			if (seenInGame.has(key)) continue;
-			seenInGame.add(key);
-
-			const entry = counts.get(key);
-			if (entry) {
-				entry.count += 1;
-			} else {
-				counts.set(key, { label, count: 1 });
-			}
+			const entry = scores.get(key);
+			if (entry) entry.score += weight;
+			else scores.set(key, { label, score: weight });
 		}
 	}
 
-	return Array.from(counts.values())
-		.toSorted((a, b) => b.count - a.count || a.label.localeCompare(b.label))
+	const sorted = Array.from(scores.values())
+		.toSorted((a, b) => b.score - a.score || a.label.localeCompare(b.label))
 		.map((entry) => entry.label);
+	return limit === undefined ? sorted : sorted.slice(0, limit);
 }
 
 export function filterGamesByCategories(
@@ -525,9 +526,7 @@ export function filterGamesByCategories(
 	mode: CategoryFilterMode,
 	coopOnly = false
 ): GameCard[] {
-	const normalizedSelected = selectedCategories
-		.map((category) => category.trim().toLowerCase())
-		.filter((category) => category.length > 0);
+	const normalizedSelected = mergeUniqueStrings(selectedCategories).map((c) => c.toLowerCase());
 
 	return games.filter((game) => {
 		if (coopOnly && !isCoopOrMultiplayerGame(game)) {
@@ -538,9 +537,7 @@ export function filterGamesByCategories(
 		}
 
 		const gameCategories = new Set(
-			[...game.tags, ...(game.coopModes ?? [])]
-				.map((label) => label.trim().toLowerCase())
-				.filter((label) => label.length > 0)
+			mergeUniqueStrings(game.tags, game.coopModes).map((label) => label.toLowerCase())
 		);
 
 		return mode === 'and'
