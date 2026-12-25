@@ -2,6 +2,7 @@ import { browser } from '$app/environment';
 import { api, steamLibrary, unwrap, type SecondAccount } from '$lib/api-client';
 import { errorMessage } from '$lib/api-errors';
 import { runAuthPopup, type RunningAuthPopup } from '$lib/auth-popup';
+import type { ConnectorSessionFailure } from '$lib/qcoop-connector';
 import type { AccountStore } from '$lib/platforms';
 import * as m from '$lib/paraglide/messages.js';
 import {
@@ -12,9 +13,24 @@ import {
 	reactiveQuery
 } from '$lib/query-client.svelte';
 import { sessionStore } from '$lib/stores/session.svelte';
+import {
+	connectorFailureMessage,
+	steamCredential,
+	steamReadErrorMessage,
+	type SteamAccountToConfirm,
+	type SteamReadInput
+} from '$lib/steam-session';
 import type { GameCard } from '$lib/types';
 
 type AccountLibrary = GameCard[] | null;
+
+/** What the last read of a second Steam account saw; `hidden` when Steam keeps it private. */
+type SecondSteamStatus = { hidden: true } | { hidden: false; games: number; at: number };
+
+type SecondSteamReadResult =
+	| { ok: true; id: string; gamesCount: number }
+	| { ok: false; error: string }
+	| { ok: false; confirm: SteamAccountToConfirm };
 
 const secondAccountsKey = (userId: string) => ['second-accounts', 'list', userId] as const;
 
@@ -56,13 +72,12 @@ class SecondAccountsStore {
 		)
 	);
 
-	/** Id of the account being removed or added ('steam' or 'epic' while adding). */
+	/** Id of the account being removed, or 'epic' while adding one. */
 	busy = $state<string | null>(null);
 	private actionError = $state<string | null>(null);
-	/** The account the player just added or updated, to confirm it under its store. */
+	/** The Epic account the player just added or updated, to confirm it under its store. */
 	lastAdded = $state<{ id: string; updated: boolean } | null>(null);
 	private seq = 0;
-	private steamPopup: RunningAuthPopup<true> | null = null;
 
 	get error(): string | null {
 		return (
@@ -108,8 +123,6 @@ class SecondAccountsStore {
 			this.busy = null;
 			this.actionError = null;
 			this.lastAdded = null;
-			this.steamPopup?.cancel(true);
-			this.steamPopup = null;
 		});
 	}
 
@@ -141,51 +154,90 @@ class SecondAccountsStore {
 
 	isLoadingGames = $derived(this.#libraryQueries.current.some((res) => res.isLoading));
 
-	/**
-	 * Opens Steam's sign-in in a popup and resolves once Steam answers or the popup closes.
-	 */
-	addSteam(): Promise<{ added: boolean; error: string | null }> {
-		const seq = this.seq;
+	/** What is known of a second Steam account's games, or null while they load or after an error. */
+	steamStatus(account: SecondAccount): SecondSteamStatus | null {
+		if (account.steamReadAt !== null) {
+			return { hidden: false, games: account.gamesCount ?? 0, at: account.steamReadAt };
+		}
+		const query = this.#libraryQueries.current[this.accounts.findIndex((a) => a.id === account.id)];
+		const library = this.libraries[account.id];
+		if (!query?.data || library === undefined) return null;
+		if (library === null) return { hidden: true };
+		return { hidden: false, games: library.length, at: query.dataUpdatedAt };
+	}
+
+	/** Opens Steam's sign-in in a popup; `finishSteamSignIn` takes its answer. */
+	openSteamSignIn(): RunningAuthPopup<string> {
 		this.actionError = null;
-		this.lastAdded = null;
-		this.busy = 'steam';
-		const before = new Set(this.of('steam').map((a) => a.id));
-		const popup = runAuthPopup<true>(
+		return runAuthPopup<string>(
 			'/api/secondary-accounts/steam/login',
 			'steam-second-popup',
 			(msg) => {
-				if (msg.type === 'steam-second-success') return { ok: true, value: true };
+				if (msg.type === 'steam-second-success' && typeof msg.accountId === 'string') {
+					return { ok: true, value: msg.accountId };
+				}
 				if (msg.type === 'steam-second-error') {
 					return { ok: false, fallback: m.store_err_second_add_steam() };
 				}
 				return null;
 			}
 		);
-		this.steamPopup = popup;
-		return popup.done.then(async (result) => {
-			if (seq !== this.seq) return { added: false, error: null };
-			this.steamPopup = null;
-			if (!result.ok && result.error !== null) {
-				this.busy = null;
-				this.actionError = result.error;
-				return { added: false, error: result.error };
+	}
+
+	/**
+	 * The account a Steam sign-in added. With a null `steamId` the popup gave no answer, and the
+	 * account may still have been added.
+	 */
+	async finishSteamSignIn(steamId: string | null): Promise<SecondAccount | null> {
+		const before = new Set(this.accounts.map((a) => a.id));
+		const accounts = await this.refresh(this.seq);
+		return (
+			accounts.find(
+				(a) => a.store === 'steam' && (steamId ? a.accountId === steamId : !before.has(a.id))
+			) ?? null
+		);
+	}
+
+	/**
+	 * Reads a second account's games with its Steam session. Without an `account` it adds the
+	 * session's one, and returns it first to be confirmed unless `confirmed`.
+	 */
+	async readSteam(
+		input: SteamReadInput,
+		account: SecondAccount | null,
+		confirmed: boolean
+	): Promise<SecondSteamReadResult> {
+		const seq = this.seq;
+		const session = await steamCredential(input, account?.accountId ?? null);
+		if (!session.ok) return { ok: false, error: this.sessionFailure(session.reason, account) };
+		const { credential } = session;
+		try {
+			if (!account && !confirmed) {
+				const found = await unwrap(
+					api['secondary-accounts'].steam.account.$post({ json: credential })
+				);
+				return { ok: false, confirm: { ...found, credential } };
 			}
-			try {
-				// Re-read the list: Steam may have added the account even if no message reached this page.
-				const accounts = await this.refresh(seq);
-				if (seq !== this.seq) return { added: false, error: null };
-				const added = accounts.find((a) => a.store === 'steam' && !before.has(a.id));
-				if (added) this.lastAdded = { id: added.id, updated: false };
-				return { added: Boolean(added), error: null };
-			} catch (err: unknown) {
-				if (seq !== this.seq) return { added: false, error: null };
-				const error = errorMessage(err, m.store_err_second_load());
-				this.actionError = error;
-				return { added: false, error };
-			} finally {
-				if (seq === this.seq) this.busy = null;
+			const read = await unwrap(
+				api['secondary-accounts'].steam.$post({
+					json: { ...credential, accountId: account?.id }
+				})
+			);
+			const accounts = await this.refresh(seq);
+			const steamId = accounts.find((a) => a.id === read.id)?.accountId;
+			if (steamId) {
+				void queryClient.invalidateQueries({ queryKey: queryKeys.steamLibrary(steamId) });
 			}
-		});
+			return { ok: true, ...read };
+		} catch (err: unknown) {
+			return { ok: false, error: steamReadErrorMessage(input, err) };
+		}
+	}
+
+	private sessionFailure(reason: ConnectorSessionFailure, account: SecondAccount | null): string {
+		return reason === 'other-account' && account
+			? m.second_connector_other_account({ name: account.displayName ?? account.accountId })
+			: connectorFailureMessage(reason);
 	}
 
 	/** Adds or updates a second Epic account with a code from Epic's sign-in. */
