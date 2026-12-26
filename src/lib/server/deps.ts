@@ -2,6 +2,7 @@ import { createClient, type Client } from '@libsql/client';
 import { drizzle, type LibSQLDatabase } from 'drizzle-orm/libsql';
 import { runMigrations } from './db/migrate';
 import * as schema from './db/schema';
+import { instrumentClient, instrumentFetch } from './timing';
 
 /** Everything the server reaches outside its own code: the database and the network. */
 export type ServerDeps = {
@@ -23,15 +24,18 @@ export function createServerDeps(options: {
 	fetch?: typeof fetch;
 	migrate: boolean;
 }): ServerDeps {
-	const { client, migrate } = options;
+	const { client: rawClient, migrate } = options;
+	const client = instrumentClient(rawClient);
+	const baseFetch: typeof fetch = options.fetch ?? ((input, init) => globalThis.fetch(input, init));
 	let readyPromise: Promise<void> | null = null;
 	return {
 		client,
 		db: drizzle(client, { schema }),
-		fetch: options.fetch ?? ((input, init) => globalThis.fetch(input, init)),
+		fetch: instrumentFetch(baseFetch),
 		ready: () => {
 			if (!migrate) return Promise.resolve();
-			readyPromise ??= runMigrations(client).catch((err: unknown) => {
+			// Run one-time local migrations on the raw client so bootstrap doesn't skew request metrics.
+			readyPromise ??= runMigrations(rawClient).catch((err: unknown) => {
 				readyPromise = null;
 				throw err;
 			});

@@ -1977,3 +1977,226 @@ describe('account deletion', () => {
 		).toHaveLength(1);
 	});
 });
+
+function timingCallCount(res: Response, metric: 'db' | 'provider'): number {
+	const header = res.headers.get('server-timing') ?? '';
+	const match = header.match(new RegExp(`${metric};dur=[\\d.]+;desc="${metric} \\((\\d+)\\)"`));
+	expect(match).not.toBeNull();
+	return Number(match![1]);
+}
+
+describe('Server-Timing, batched DB mutations and CDN Cache-Control', () => {
+	let client: Client;
+
+	beforeEach(async () => {
+		vi.stubEnv('STEAM_API_KEY', 'test-steam-key');
+		client = createClient({ url: ':memory:' });
+		fakeFetch = refuseFetch;
+		deps = createServerDeps({
+			client,
+			fetch: (input, init) => fakeFetch(input, init),
+			migrate: true
+		});
+		await deps.ready();
+		api = createApi(deps);
+	});
+
+	afterEach(() => {
+		client.close();
+		vi.unstubAllEnvs();
+	});
+
+	it('emits Server-Timing without leaking user data on normal, error, redirect and NDJSON stream responses', async () => {
+		const STEAM_ID = '76561198000000777';
+		const userA = await signUpAndGetCookie('Timer', 'timer-secret@example.com');
+		await saveExternalAccount(deps, userA.userId, 'steam', STEAM_ID);
+
+		fakeFetch = mockSteamApi({
+			ownedGames: () =>
+				Response.json({
+					response: {
+						game_count: 1,
+						games: [{ appid: 620, name: 'Portal 2', playtime_forever: 10 }]
+					}
+				}),
+			appDetails: () =>
+				Response.json({
+					'620': {
+						success: true,
+						data: {
+							name: 'Portal 2',
+							type: 'game',
+							genres: [{ description: 'Puzzle' }],
+							categories: [{ description: 'Online Co-op' }]
+						}
+					}
+				}),
+			fallback: (url) => {
+				if (url.includes('storesearch')) {
+					return Response.json({ items: [{ id: 620, name: 'Portal 2', tiny_image: '' }] });
+				}
+			}
+		});
+
+		// Concurrent requests sharing deps must not mix provider/db counts.
+		const [meRes, searchRes] = await Promise.all([
+			req('/api/me', { cookie: userA.cookie }),
+			req('/api/steam/search?term=portal')
+		]);
+		expect(meRes.status).toBe(200);
+		expect(searchRes.status).toBe(200);
+		const meTiming = meRes.headers.get('server-timing') ?? '';
+		expect(meTiming).toMatch(
+			/^session;dur=[\d.]+, db;dur=[\d.]+;desc="db \(\d+\)", provider;dur=[\d.]+;desc="provider \(0\)", total;dur=[\d.]+$/
+		);
+		expect(meTiming).not.toContain('timer-secret@example.com');
+		expect(meTiming).not.toContain(STEAM_ID);
+		expect(meTiming).not.toContain(userA.userId);
+		expect(timingCallCount(searchRes, 'provider')).toBe(1);
+		expect(timingCallCount(meRes, 'provider')).toBe(0);
+
+		// Redirect (302), no-body (HEAD) and unknown route (404) all carry Server-Timing.
+		const redirectRes = await req('/api/epic/auth/login');
+		expect(redirectRes.status).toBe(302);
+		expect(redirectRes.headers.get('server-timing')).toContain('total;dur=');
+
+		const headRes = await req('/api/catalog/recommendations', { method: 'HEAD' });
+		expect(headRes.status).toBe(200);
+		expect(headRes.headers.get('server-timing')).toContain('total;dur=');
+
+		const notFoundRes = await req('/api/does-not-exist');
+		expect(notFoundRes.status).toBe(404);
+		expect(notFoundRes.headers.get('server-timing')).toContain('total;dur=');
+
+		// Streaming NDJSON keeps streaming intact and marks total as stream.
+		const streamRes = await req(`/api/steam/library?steamId=${STEAM_ID}&stream=1`, {
+			cookie: userA.cookie
+		});
+		expect(streamRes.status).toBe(200);
+		expect(streamRes.headers.get('content-type')).toContain('application/x-ndjson');
+		const streamTiming = streamRes.headers.get('server-timing') ?? '';
+		expect(streamTiming).toContain(';desc="stream"');
+		expect(streamTiming).not.toContain(STEAM_ID);
+		const lines = (await streamRes.text())
+			.trim()
+			.split('\n')
+			.map((line) => JSON.parse(line));
+		expect(lines.map((l: { type: string }) => l.type)).toEqual(['progress', 'done']);
+	});
+
+	it('batches write + reads into a single DB trip for hidden-games and game-visibility mutations', async () => {
+		const owner = await signUpAndGetCookie('Batcher', 'batcher@example.com');
+
+		const baselineRes = await req('/api/me/game-visibility', { cookie: owner.cookie });
+		expect(baselineRes.status).toBe(200);
+		const baselineDbCalls = timingCallCount(baselineRes, 'db');
+
+		const hideRes = await req('/api/me/hidden-games', {
+			method: 'POST',
+			cookie: owner.cookie,
+			body: { name: 'Zelda Co-op' }
+		});
+		expect(hideRes.status).toBe(200);
+		expect(timingCallCount(hideRes, 'db')).toBe(baselineDbCalls);
+		const hideBody = await hideRes.json();
+		expect(hideBody.showAdultGames).toBe(false);
+		expect(hideBody.hiddenGames).toEqual([
+			expect.objectContaining({ matchKey: 'zelda co op', name: 'Zelda Co-op' })
+		]);
+
+		const patchRes = await req('/api/me/game-visibility', {
+			method: 'PATCH',
+			cookie: owner.cookie,
+			body: { showAdultGames: true }
+		});
+		expect(patchRes.status).toBe(200);
+		expect(timingCallCount(patchRes, 'db')).toBe(baselineDbCalls);
+		const patchBody = await patchRes.json();
+		expect(patchBody.showAdultGames).toBe(true);
+		expect(patchBody.hiddenGames).toHaveLength(1);
+
+		const delRes = await req('/api/me/hidden-games/zelda%20co%20op', {
+			method: 'DELETE',
+			cookie: owner.cookie
+		});
+		expect(delRes.status).toBe(200);
+		expect(timingCallCount(delRes, 'db')).toBe(baselineDbCalls);
+		const delBody = await delRes.json();
+		expect(delBody.showAdultGames).toBe(true);
+		expect(delBody.hiddenGames).toEqual([]);
+	});
+
+	it('caches only valid, non-empty public responses and never errors, 404s, empty results or personal routes', async () => {
+		const owner = await signUpAndGetCookie('Cacher', 'cacher@example.com');
+
+		// Recommendations: empty catalog must not be cached; non-empty catalog gets CDN Cache-Control.
+		const emptyRecs = await req('/api/catalog/recommendations?tags=Co-op');
+		expect(emptyRecs.status).toBe(200);
+		expect(emptyRecs.headers.get('cache-control')).toBeNull();
+
+		await upsertListings(deps, 'steam', [
+			makeListing('620', 'Portal 2', {
+				tags: ['Co-op', 'Puzzle'],
+				requirements: { os: 'Windows 10', memoryGb: 4, rawText: 'OS: Windows 10' }
+			}),
+			makeListing('730', 'No Reqs Game', {
+				tags: ['FPS'],
+				requirements: {}
+			})
+		]);
+
+		const okRecs = await req('/api/catalog/recommendations?tags=Co-op');
+		expect(okRecs.status).toBe(200);
+		expect(okRecs.headers.get('cache-control')).toMatch(
+			/public.*s-maxage=.*stale-while-revalidate=/
+		);
+
+		// Requirements: cached on 200, never cached on 404 or 502.
+		const okReqs = await req('/api/steam/requirements?appId=620');
+		expect(okReqs.status).toBe(200);
+		expect(okReqs.headers.get('cache-control')).toMatch(
+			/public.*s-maxage=.*stale-while-revalidate=/
+		);
+
+		const missingReqs = await req('/api/steam/requirements?appId=730');
+		expect(missingReqs.status).toBe(404);
+		expect(missingReqs.headers.get('cache-control')).toBeNull();
+
+		const failedReqs = await req('/api/steam/requirements?appId=999999');
+		expect(failedReqs.status).toBe(502);
+		expect(failedReqs.headers.get('cache-control')).toBeNull();
+
+		// Search: never cached on 502, empty term or empty results; cached when results exist.
+		const failedSearch = await req('/api/steam/search?term=portal');
+		expect(failedSearch.status).toBe(502);
+		expect(failedSearch.headers.get('cache-control')).toBeNull();
+
+		let searchItems: Array<{ id: number; name: string }> = [];
+		fakeFetch = mockSteamApi({
+			fallback: (url) => {
+				if (url.includes('storesearch')) return Response.json({ items: searchItems });
+			}
+		});
+
+		const emptyTermSearch = await req('/api/steam/search');
+		expect(emptyTermSearch.status).toBe(200);
+		expect(emptyTermSearch.headers.get('cache-control')).toBeNull();
+
+		const emptyResultsSearch = await req('/api/steam/search?term=nothing');
+		expect(emptyResultsSearch.status).toBe(200);
+		expect(emptyResultsSearch.headers.get('cache-control')).toBeNull();
+
+		searchItems = [{ id: 620, name: 'Portal 2' }];
+		const okSearch = await req('/api/steam/search?term=portal');
+		expect(okSearch.status).toBe(200);
+		expect(okSearch.headers.get('cache-control')).toMatch(
+			/public.*s-maxage=.*stale-while-revalidate=/
+		);
+
+		// Personal routes must never be marked public.
+		const meRes = await req('/api/me', { cookie: owner.cookie });
+		expect(meRes.headers.get('cache-control') ?? '').not.toContain('public');
+		const visRes = await req('/api/me/game-visibility', { cookie: owner.cookie });
+		expect(visRes.headers.get('cache-control') ?? '').not.toContain('public');
+	});
+});
