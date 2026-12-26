@@ -7,6 +7,7 @@
 		title,
 		count,
 		description,
+		aside,
 		open = $bindable(),
 		children
 	}: {
@@ -15,6 +16,8 @@
 		title: string;
 		count: number;
 		description?: string;
+		/** Shown beside the heading while the section is open. */
+		aside?: Snippet;
 		open: boolean;
 		children: Snippet;
 	} = $props();
@@ -23,6 +26,7 @@
 </script>
 
 <section {id} aria-labelledby={titleId} class="flex flex-col gap-3 border-t border-border/60 pt-4">
+	<div class="flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
 	<div class="flex flex-col gap-1">
 		<h3 id={titleId} class="text-base font-semibold text-foreground">
 			<button
@@ -44,6 +48,10 @@
 		{#if description && open}
 			<p class="text-sm text-muted-foreground">{description}</p>
 		{/if}
+	</div>
+	{#if open}
+		{@render aside?.()}
+	{/if}
 	</div>
 	{#if open}
 		{@render children()}

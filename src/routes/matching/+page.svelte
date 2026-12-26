@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { Snippet } from 'svelte';
+	import type { ComponentProps, Snippet } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { Filter, Loader2, Sparkles, Users, X } from '@lucide/svelte';
 	import AppHeader from '$lib/components/AppHeader.svelte';
@@ -7,7 +7,9 @@
 	import GameCover from '$lib/components/GameCover.svelte';
 	import FriendList from '$lib/components/friends/FriendList.svelte';
 	import CategoryPanel from '$lib/components/matching/CategoryPanel.svelte';
-	import GameLacking from '$lib/components/matching/GameLacking.svelte';
+	import CopiesChip from '$lib/components/matching/CopiesChip.svelte';
+	import OwnershipBar from '$lib/components/matching/OwnershipBar.svelte';
+	import PartyLegend from '$lib/components/matching/PartyLegend.svelte';
 	import LibraryEmptyState from '$lib/components/matching/LibraryEmptyState.svelte';
 	import LibraryHeader from '$lib/components/matching/LibraryHeader.svelte';
 	import LibrarySection from '$lib/components/matching/LibrarySection.svelte';
@@ -35,16 +37,11 @@
 	let anyModalOpen = $derived(
 		sessionStore.activeDialog === 'specs' || recommendationsOpen || Boolean(selectedGame)
 	);
-	let unavailableReasons = $derived(
-		new Map(
-			matchingStore.visibleUnavailableGames.map(({ game, copies, needed }) => [
-				game,
-				copies === 1
-					? m.matching_unavailable_copies_one({ needed })
-					: m.matching_unavailable_copies_many({ copies, needed })
-			])
-		)
+	let highlightedMember = $state<string | null>(null);
+	let unavailable = $derived(
+		new Map(matchingStore.visibleUnavailableGames.map((entry) => [entry.game, entry]))
 	);
+
 	const SHARED_ID = 'matching-shared';
 	const FREE_ID = 'matching-free';
 	const UNAVAILABLE_ID = 'matching-unavailable';
@@ -58,7 +55,7 @@
 					...(matchingStore.visibleFreeGames.length > 0
 						? [{ id: FREE_ID, label: m.matching_free_title() }]
 						: []),
-					...(unavailableReasons.size > 0
+					...(unavailable.size > 0
 						? [{ id: UNAVAILABLE_ID, label: m.matching_unavailable_title() }]
 						: [])
 				]
@@ -72,6 +69,14 @@
 			);
 		}
 	});
+
+	/** With a player highlighted, only the games they lack keep their full strength. */
+	function hiddenByHighlight(game: GameCard): boolean {
+		if (!highlightedMember) return false;
+		return matchingStore
+			.partyFor(game)
+			.some((entry) => entry.member.id === highlightedMember && entry.has);
+	}
 
 	function goToSection(id: string) {
 		if (id === FREE_ID) freeOpen = true;
@@ -143,18 +148,29 @@
 	</aside>
 {/snippet}
 
-{#snippet lacking(game: GameCard)}
-	<GameLacking {game} />
+{#snippet ownership(game: GameCard)}
+	<OwnershipBar {game} />
 {/snippet}
 
-{#snippet reason(game: GameCard)}
-	<p class="line-clamp-3 min-h-[3lh] text-xs leading-snug text-amber-200 xl:line-clamp-2 xl:min-h-[2lh]">
-		{unavailableReasons.get(game)}
-	</p>
+{#snippet copies(game: GameCard)}
+	{@const entry = unavailable.get(game)}
+	{#if entry}
+		<CopiesChip copies={entry.copies} needed={entry.needed} />
+	{/if}
 {/snippet}
 
-{#snippet gameGrid(games: GameCard[], extra?: Snippet<[GameCard]>)}
-	<VirtualGameGrid {games} {scrollEl} {extra} onSelectGame={(game) => (selectedGame = game)} />
+{#snippet gameGrid(
+	games: GameCard[],
+	options: Partial<
+		Pick<ComponentProps<typeof VirtualGameGrid>, 'overlay' | 'showPrice' | 'isDimmed'>
+	> = {}
+)}
+	<VirtualGameGrid
+		{games}
+		{scrollEl}
+		{...options}
+		onSelectGame={(game) => (selectedGame = game)}
+	/>
 {/snippet}
 
 <svelte:head>
@@ -301,18 +317,26 @@
 												description={m.matching_free_desc()}
 												bind:open={freeOpen}
 											>
-												{@render gameGrid(matchingStore.visibleFreeGames, lacking)}
+												{#snippet aside()}
+													<PartyLegend bind:highlighted={highlightedMember} />
+												{/snippet}
+												{@render gameGrid(matchingStore.visibleFreeGames, {
+													overlay: ownership,
+													showPrice: false,
+													isDimmed: hiddenByHighlight
+												})}
 											</LibrarySection>
 										{/if}
 
-										{#if unavailableReasons.size > 0}
+										{#if unavailable.size > 0}
 											<LibrarySection
 												id={UNAVAILABLE_ID}
 												title={m.matching_unavailable_title()}
-												count={unavailableReasons.size}
+												count={unavailable.size}
+												description={m.matching_unavailable_desc()}
 												bind:open={unavailableOpen}
 											>
-												{@render gameGrid([...unavailableReasons.keys()], reason)}
+												{@render gameGrid([...unavailable.keys()], { overlay: copies })}
 											</LibrarySection>
 										{/if}
 									</div>

@@ -45,7 +45,6 @@ import type {
 /** Someone in the party, as shown next to a game. */
 export type PartyMember = {
 	id: string;
-	isSelf: boolean;
 	name: string;
 	initials: string;
 	avatar: string | null;
@@ -110,7 +109,6 @@ class MatchingStore {
 			{
 				member: {
 					id: 'self',
-					isSelf: true,
 					name: m.common_you(),
 					initials: getInitials(sessionStore.user?.name ?? m.common_you()),
 					avatar: null
@@ -134,7 +132,6 @@ class MatchingStore {
 			party.push({
 				member: {
 					id: profile.profileId,
-					isSelf: false,
 					name,
 					initials: getInitials(name),
 					avatar: getProfileAvatar(profile)
@@ -145,6 +142,8 @@ class MatchingStore {
 		return party;
 	});
 	private players = $derived(this.party.map((entry) => entry.player));
+
+	partyMembers = $derived(this.party.map((entry) => entry.member));
 
 	/** Everyone in the party, always in the same order, with whether they have `game`. */
 	partyFor(game: GameCard): Array<{ member: PartyMember; has: boolean }> {

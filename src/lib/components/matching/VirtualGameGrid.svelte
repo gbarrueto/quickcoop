@@ -8,14 +8,18 @@
 	let {
 		games,
 		scrollEl,
-		extra,
+		overlay,
+		showPrice,
+		isDimmed,
 		onSelectGame
 	}: {
 		games: GameCard[];
 		/** The element that scrolls the grid; the virtualizer reads its offset. */
 		scrollEl: HTMLDivElement | null;
-		/** Shown under each title. It must take the same height in every card. */
-		extra?: Snippet<[GameCard]>;
+		/** Drawn over the bottom of each cover. */
+		overlay?: Snippet<[GameCard]>;
+		showPrice?: boolean;
+		isDimmed?: (game: GameCard) => boolean;
 		onSelectGame: (game: GameCard) => void;
 	} = $props();
 
@@ -136,7 +140,7 @@
 			style:transform="translateY({row.start - $virtualizer.options.scrollMargin}px)"
 		>
 			{#each rows[row.index] ?? [] as game (`${game.platform}-${game.storeGameId}-${game.appId}`)}
-				<LibraryGameCard {game} {showCover} {extra} {onSelectGame} />
+				<LibraryGameCard {game} {showCover} {overlay} {showPrice} dimmed={isDimmed?.(game)} {onSelectGame} />
 			{/each}
 		</div>
 	{/each}
