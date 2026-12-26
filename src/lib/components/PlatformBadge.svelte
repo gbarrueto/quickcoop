@@ -42,7 +42,7 @@
 
 {#if family}
 	<span
-		class="inline-flex items-center gap-1 rounded-full border border-sky-300/40 bg-black/75 py-0.5 pr-2 pl-1.5 text-[10px] font-semibold backdrop-blur-sm"
+		class="inline-flex items-center gap-1 rounded-full border border-sky-300/40 bg-black/75 py-0.5 pr-2 pl-1.5 text-[10px] font-semibold"
 		style="color: {SOURCE_META.family.color}"
 		title={m.badge_family_title()}
 	>
@@ -51,7 +51,7 @@
 	</span>
 {:else}
 	<span
-		class="inline-flex max-w-36 items-center gap-1 rounded-full border bg-black/75 px-1.5 py-0.5 text-[10px] font-medium backdrop-blur-sm {info.classes}"
+		class="inline-flex max-w-36 items-center gap-1 rounded-full border bg-black/75 px-1.5 py-0.5 text-[10px] font-medium {info.classes}"
 		title={account ? `${info.label}: ${account}` : info.label}
 	>
 		{#if info.icon}

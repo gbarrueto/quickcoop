@@ -1,7 +1,11 @@
 <script lang="ts">
 	import type { ComponentProps, Snippet } from 'svelte';
 	import { goto } from '$app/navigation';
-	import { Filter, Loader2, Sparkles, Users, X } from '@lucide/svelte';
+	import Filter from '@lucide/svelte/icons/funnel';
+	import Loader2 from '@lucide/svelte/icons/loader-circle';
+	import Sparkles from '@lucide/svelte/icons/sparkles';
+	import Users from '@lucide/svelte/icons/users';
+	import X from '@lucide/svelte/icons/x';
 	import AppHeader from '$lib/components/AppHeader.svelte';
 	import BackgroundGames from '$lib/components/BackgroundGames.svelte';
 	import GameCover from '$lib/components/GameCover.svelte';

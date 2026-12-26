@@ -1,5 +1,8 @@
 <script lang="ts">
-	import { ArrowLeft, Filter, Sparkles, Users } from '@lucide/svelte';
+	import ArrowLeft from '@lucide/svelte/icons/arrow-left';
+	import Filter from '@lucide/svelte/icons/funnel';
+	import Sparkles from '@lucide/svelte/icons/sparkles';
+	import Users from '@lucide/svelte/icons/users';
 	import IconButton from '$lib/components/IconButton.svelte';
 	import SortSelect from './SortSelect.svelte';
 	import * as m from '$lib/paraglide/messages.js';

@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { untrack, type Snippet } from 'svelte';
-	import { Gamepad2, Star } from '@lucide/svelte';
+	import Gamepad2 from '@lucide/svelte/icons/gamepad-2';
+	import Star from '@lucide/svelte/icons/star';
 	import { brokenCovers, coverImage, loadedCovers } from '$lib/cover-loading';
 	import * as m from '$lib/paraglide/messages.js';
 

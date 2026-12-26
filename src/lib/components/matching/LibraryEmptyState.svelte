@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Gamepad2 } from '@lucide/svelte';
+	import Gamepad2 from '@lucide/svelte/icons/gamepad-2';
 	import HelpLink from '$lib/components/help/HelpLink.svelte';
 	import * as m from '$lib/paraglide/messages.js';
 	import { friendsStore } from '$lib/stores/friends.svelte';

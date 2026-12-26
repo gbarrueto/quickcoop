@@ -1,5 +1,8 @@
 <script lang="ts">
-	import { ArrowDownAZ, ArrowUpDown, Star, Tag } from '@lucide/svelte';
+	import ArrowDownAZ from '@lucide/svelte/icons/arrow-down-a-z';
+	import ArrowUpDown from '@lucide/svelte/icons/arrow-up-down';
+	import Star from '@lucide/svelte/icons/star';
+	import Tag from '@lucide/svelte/icons/tag';
 	import Select from '$lib/components/Select.svelte';
 	import Tooltip from '$lib/components/Tooltip.svelte';
 	import { GAME_SORTS, type GameSort } from '$lib/domain/matching';

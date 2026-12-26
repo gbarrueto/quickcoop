@@ -22,6 +22,18 @@
 	"rules": {
 		"no-unused-vars": ["warn", { "argsIgnorePattern": "^_", "varsIgnorePattern": "^_" }],
 		"typescript/no-explicit-any": "warn",
+		"no-restricted-imports": [
+			"error",
+			{
+				"paths": [
+					{
+						"name": "@lucide/svelte",
+						"allowTypeImports": true,
+						"message": "Import each icon from '@lucide/svelte/icons/<name>': the index makes the dev server compile every icon on its first request."
+					}
+				]
+			}
+		],
 		"import/no-unassigned-import": ["warn", { "allow": ["**/*.css"] }],
 		"no-underscore-dangle": "off",
 		"unicorn/require-module-specifiers": "off"

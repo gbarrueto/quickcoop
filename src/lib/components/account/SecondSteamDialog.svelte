@@ -1,6 +1,9 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
-	import { ArrowLeft, CircleCheckBig, Globe, LibraryBig } from '@lucide/svelte';
+	import ArrowLeft from '@lucide/svelte/icons/arrow-left';
+	import CircleCheckBig from '@lucide/svelte/icons/circle-check-big';
+	import Globe from '@lucide/svelte/icons/globe';
+	import LibraryBig from '@lucide/svelte/icons/library-big';
 	import type { SecondAccount } from '$lib/api-client';
 	import { errorMessage } from '$lib/api-errors';
 	import Avatar from '$lib/components/Avatar.svelte';

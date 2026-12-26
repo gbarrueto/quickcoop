@@ -1,5 +1,6 @@
 <script lang="ts">
-	import { Loader2, type Icon as LucideIcon } from '@lucide/svelte';
+	import Loader2 from '@lucide/svelte/icons/loader-circle';
+	import type { Icon as LucideIcon } from '@lucide/svelte';
 	import type { HTMLButtonAttributes } from 'svelte/elements';
 	import Tooltip from './Tooltip.svelte';
 

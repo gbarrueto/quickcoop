@@ -2,7 +2,9 @@
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { createQuery } from '@tanstack/svelte-query';
-	import { CircleCheckBig, Link2Off, Upload } from '@lucide/svelte';
+	import CircleCheckBig from '@lucide/svelte/icons/circle-check-big';
+	import Link2Off from '@lucide/svelte/icons/link-2-off';
+	import Upload from '@lucide/svelte/icons/upload';
 	import { api, unwrap } from '$lib/api-client';
 	import { sessionStore } from '$lib/stores/session.svelte';
 	import { STORES } from '$lib/platforms';

@@ -1,17 +1,15 @@
 <script lang="ts">
 	import { browser } from '$app/environment';
 	import { createQuery } from '@tanstack/svelte-query';
-	import {
-		AlertTriangle,
-		CheckCircle2,
-		Cpu,
-		EyeOff,
-		Layers,
-		Loader2,
-		SlidersHorizontal,
-		Star,
-		XCircle
-	} from '@lucide/svelte';
+	import AlertTriangle from '@lucide/svelte/icons/triangle-alert';
+	import CheckCircle2 from '@lucide/svelte/icons/circle-check';
+	import Cpu from '@lucide/svelte/icons/cpu';
+	import EyeOff from '@lucide/svelte/icons/eye-off';
+	import Layers from '@lucide/svelte/icons/layers';
+	import Loader2 from '@lucide/svelte/icons/loader-circle';
+	import SlidersHorizontal from '@lucide/svelte/icons/sliders-horizontal';
+	import Star from '@lucide/svelte/icons/star';
+	import XCircle from '@lucide/svelte/icons/circle-x';
 	import { api, unwrap } from '$lib/api-client';
 	import { errorMessage } from '$lib/api-errors';
 	import GameCover from '$lib/components/GameCover.svelte';

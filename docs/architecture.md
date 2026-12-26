@@ -517,6 +517,7 @@ Extensión MV3 publicada en Chrome Web Store (mismo id que la antigua extensión
 | 2026-12-25 | Cuentas adicionales de Steam con biblioteca privada: se leen con su propia sesión, sin amigos ni familia. La lectura guardada la ven solo el dueño y sus amigos de QuickCoop | `feat/secondary-steam-access` |
 | 2026-12-25 | `/matching` muestra aparte los juegos gratuitos que no todos tienen y los que no se pueden jugar a la vez por falta de copias, con el motivo | `feat/matching-sections` |
 | 2026-12-26 | `/matching` se filtra también por origen y se ordena por nombre, nota o precio; se recuerda el orden y no los filtros, porque un filtro olvidado escondería juegos. Las portadas ya vistas no vuelven a mostrar el bloque de carga | `feat/matching-v2` |
+| 2026-12-26 | Cada ícono se importa de `@lucide/svelte/icons/<nombre>`: el índice completo hacía que Vite compilara los más de 1.600 íconos en la primera petición de cada arranque local (unos 30 s contra 5 s). Lo exige `no-restricted-imports` en Oxlint | `feat/matching-v2` |
 
 ### Pendiente conocido
 
