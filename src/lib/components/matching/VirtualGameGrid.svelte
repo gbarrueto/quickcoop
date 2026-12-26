@@ -1,6 +1,5 @@
 <script lang="ts">
 	import { tick, untrack, type Snippet } from 'svelte';
-	import { SvelteSet } from 'svelte/reactivity';
 	import { createVirtualizer } from '@tanstack/svelte-virtual';
 	import LibraryGameCard from './LibraryGameCard.svelte';
 	import type { GameCard } from '$lib/types';
@@ -45,22 +44,24 @@
 
 	// Covers are decoded only once the scroll slows down: a fast flick through a big library
 	// would otherwise decode and upload every cover it passes. Rows mounted meanwhile show a
-	// skeleton, and a row that leaves the screen loses its cover again.
+	// placeholder; rows that already show their covers keep them.
 	const FAST_SCROLL_PX_PER_S = 2500;
 	const SETTLE_MS = 150;
 	let fastScroll = $state(false);
 	let lastOffset = 0;
 	let lastTime = 0;
 	let settleTimer: ReturnType<typeof setTimeout> | undefined;
-	const rowsWithCovers = new SvelteSet<number>();
 
 	function trackScrollSpeed(offset: number) {
+		if (offset === lastOffset) return;
 		const now = performance.now();
-		const speed = (Math.abs(offset - lastOffset) / Math.max(now - lastTime, 1)) * 1000;
+		const elapsed = Math.max(now - lastTime, 1);
+		const speed = (Math.abs(offset - lastOffset) / elapsed) * 1000;
 		lastOffset = offset;
 		lastTime = now;
 		clearTimeout(settleTimer);
-		if (speed > FAST_SCROLL_PX_PER_S) {
+		// A lone step after a pause is a jump, such as back to the top, not a flick.
+		if (elapsed < SETTLE_MS && speed > FAST_SCROLL_PX_PER_S) {
 			fastScroll = true;
 			settleTimer = setTimeout(() => (fastScroll = false), SETTLE_MS);
 		} else {
@@ -72,17 +73,17 @@
 		count: 0,
 		getScrollElement: () => scrollEl,
 		estimateSize: () => rowHeight,
-		overscan: 3,
+		overscan: 4,
 		onChange: (instance) => trackScrollSpeed(instance.scrollOffset ?? 0)
 	});
 
-	$effect(() => {
-		const mounted = new Set($virtualizer.getVirtualItems().map((row) => row.index));
-		const showCovers = !fastScroll;
-		untrack(() => {
-			for (const index of rowsWithCovers) if (!mounted.has(index)) rowsWithCovers.delete(index);
-			if (showCovers) for (const index of mounted) rowsWithCovers.add(index);
-		});
+	let previousRowsWithCovers = new Set<number>();
+	let rowsWithCovers = $derived.by(() => {
+		const mounted = $virtualizer.getVirtualItems().map((row) => row.index);
+		previousRowsWithCovers = new Set(
+			fastScroll ? mounted.filter((index) => previousRowsWithCovers.has(index)) : mounted
+		);
+		return previousRowsWithCovers;
 	});
 
 	$effect(() => () => clearTimeout(settleTimer));

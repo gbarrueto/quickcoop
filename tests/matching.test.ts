@@ -5,11 +5,13 @@ import {
 	combineFriendProfiles,
 	dedupeGameCards,
 	filterGamesByCategories,
+	filterGamesBySources,
 	getFriendStatus,
 	hasLocalLinks,
 	isLocalIdentity,
 	identityKey,
 	isSimilarName,
+	sortGames,
 	toLibrarySnapshot
 } from '../src/lib/domain/matching';
 import {
@@ -121,6 +123,36 @@ describe('matching domain logic', () => {
 		];
 
 		expect(freeGamesNotShared(candidates, shared).map((game) => game.name)).toEqual(['Dota 2']);
+	});
+
+	it('filterGamesBySources keeps a game owned through two sources when only one is selected', () => {
+		const portal = makeGame({ appId: 620, name: 'Portal 2' });
+		const onlyFriendHas = makeGame({ appId: 1_999_000_002, name: 'Fall Guys', platform: 'epic' });
+		const libraries = [
+			{ source: 'steam' as const, library: toLibrarySnapshot([portal]) },
+			{ source: 'epic' as const, library: toLibrarySnapshot([{ appId: 1, name: 'Portal 2™' }]) }
+		];
+		const bySource = (source: 'steam' | 'epic') =>
+			filterGamesBySources([portal, onlyFriendHas], [source], libraries).map((game) => game.name);
+
+		expect(bySource('steam')).toEqual(['Portal 2']);
+		expect(bySource('epic')).toEqual(['Portal 2', 'Fall Guys']);
+	});
+
+	it('sortGames puts games without a rating or price last, and free games before paid ones', () => {
+		const price = { currency: 'USD', initial: 999, final: 999, discountPercent: 0, formatted: '' };
+		const games = [
+			makeGame({ appId: 1, name: 'Unknown', rating: null }),
+			makeGame({ appId: 2, name: 'Paid', rating: 60, price }),
+			makeGame({ appId: 3, name: 'Free', rating: 90, price: { ...price, initial: 0, final: 0 } })
+		];
+
+		expect(sortGames(games, 'rating').map((game) => game.name)).toEqual([
+			'Free',
+			'Paid',
+			'Unknown'
+		]);
+		expect(sortGames(games, 'price').map((game) => game.name)).toEqual(['Free', 'Paid', 'Unknown']);
 	});
 
 	it('filterPlayableTogether intersects friends across Steam appIds and normalized cross-store titles', () => {

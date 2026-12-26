@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { ArrowLeft, Filter, Sparkles, Users } from '@lucide/svelte';
 	import IconButton from '$lib/components/IconButton.svelte';
+	import SortSelect from './SortSelect.svelte';
 	import * as m from '$lib/paraglide/messages.js';
 	import { friendsStore } from '$lib/stores/friends.svelte';
 	import { libraryStore } from '$lib/stores/library.svelte';
@@ -21,7 +22,9 @@
 	} = $props();
 
 	let selectedFriendsCount = $derived(friendsStore.selectedProfiles.length);
-	let activeCategoriesCount = $derived(matchingStore.selectedCategories.length);
+	let activeFiltersCount = $derived(
+		matchingStore.selectedCategories.length + matchingStore.activeSources.length
+	);
 
 	const BTN_BASE =
 		'inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors sm:text-sm';
@@ -60,7 +63,7 @@
 			id: 'categories' as const,
 			label: m.categories_title(),
 			Icon: Filter,
-			count: activeCategoriesCount
+			count: activeFiltersCount
 		},
 		{
 			id: 'friends' as const,
@@ -93,7 +96,7 @@
 				? 'border-secondary bg-secondary/20 text-secondary shadow-xs'
 				: 'border-border/80 bg-background/40 text-foreground/85 hover:border-secondary/60 hover:text-foreground'}"
 		>
-			<Users class="h-3.5 w-3.5" />
+			<Users class="hidden h-3.5 w-3.5 sm:block" />
 			<span>{m.library_coop_toggle()}</span>
 		</button>
 
@@ -104,6 +107,7 @@
 				selected={recommendationsOpen}
 				onclick={onOpenRecommendations}
 			/>
+			<SortSelect />
 			{#each drawerButtons as btn (btn.id)}
 				<IconButton
 					label={btn.label}

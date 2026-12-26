@@ -24,31 +24,29 @@
 	</div>
 	<div class="max-w-md space-y-1">
 		<h3 class="text-base font-semibold text-foreground">{heading}</h3>
-		<p class="text-xs text-muted-foreground">
-			{#if noUserGames}
-				{#if libraryStore.ownSteamPrivate}
-					{m.library_empty_private_desc()}
-					<HelpLink topic="privacy" />
+		{#if noUserGames || noSharedGames}
+			<p class="text-xs text-muted-foreground">
+				{#if noUserGames}
+					{#if libraryStore.ownSteamPrivate}
+						{m.library_empty_private_desc()}
+						<HelpLink topic="privacy" />
+					{:else}
+						{m.library_empty_none_returned()}
+					{/if}
 				{:else}
-					{m.library_empty_none_returned()}
+					{m.library_empty_no_shared_prefix()}
+					<strong class="hl">{m.library_empty_no_shared_hl1()}</strong>
+					{m.library_empty_no_shared_mid()}
+					<strong class="hl">{m.library_empty_no_shared_hl2()}</strong>{m.library_empty_no_shared_suffix()}
 				{/if}
-			{:else if noSharedGames}
-				{m.library_empty_no_shared_prefix()}
-				<strong class="hl">{m.library_empty_no_shared_hl1()}</strong>
-				{m.library_empty_no_shared_mid()}
-				<strong class="hl">{m.library_empty_no_shared_hl2()}</strong>{m.library_empty_no_shared_suffix()}
-			{:else}
-				{m.library_empty_filtered_prefix()}
-				<strong class="hl">{m.library_coop_toggle()}</strong>
-				{m.library_empty_filtered_suffix()}
-			{/if}
-		</p>
+			</p>
+		{/if}
 	</div>
 	<div class="flex flex-wrap items-center justify-center gap-2">
-		{#if matchingStore.selectedCategories.length > 0 || matchingStore.coopOnly}
+		{#if matchingStore.hasActiveFilters}
 			<button
 				type="button"
-				onclick={() => matchingStore.clearCategoryFilters()}
+				onclick={() => matchingStore.clearFilters()}
 				class="rounded-lg border border-primary/50 bg-primary/20 px-3 py-1.5 text-xs font-medium text-foreground hover:bg-primary/35"
 			>
 				{m.categories_clear_filters()}

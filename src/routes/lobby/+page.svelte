@@ -6,6 +6,7 @@
 	import LobbyPanel from '$lib/components/lobby/LobbyPanel.svelte';
 	import PartyCarousel, { type PartyMember } from '$lib/components/lobby/PartyCarousel.svelte';
 	import { SOURCE_META } from '$lib/platforms';
+	import { sourceLabel } from '$lib/format';
 	import * as m from '$lib/paraglide/messages.js';
 	import type { Platform } from '$lib/types';
 	import type { LibrarySource } from '$lib/domain/matching';
@@ -72,11 +73,6 @@
 		)
 	);
 
-	function sourceLabel(source: LibrarySource): string {
-		if (source === 'family') return m.source_family();
-		if (source === 'import') return m.source_import();
-		return SOURCE_META[source].label;
-	}
 </script>
 
 <svelte:head>

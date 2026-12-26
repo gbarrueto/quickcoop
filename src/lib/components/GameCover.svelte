@@ -3,10 +3,12 @@
 
 	/** Covers that failed once; shared so remounted cards don't request them again. */
 	const brokenCovers = new SvelteSet<string>();
+	/** Image addresses already shown once; shared so remounted cards show them at once. */
+	const loadedCovers = new SvelteSet<string>();
 </script>
 
 <script lang="ts">
-	import type { Snippet } from 'svelte';
+	import { untrack, type Snippet } from 'svelte';
 	import { Gamepad2, Star } from '@lucide/svelte';
 	import { coverImageUrl, coverSrcset } from '$lib/domain/covers';
 	import * as m from '$lib/paraglide/messages.js';
@@ -42,22 +44,38 @@
 	} = $props();
 
 	let showImage = $derived(Boolean(url) && !brokenCovers.has(url ?? ''));
+	let src = $derived(coverImageUrl(url ?? '', width));
+	let srcset = $derived(coverSrcset(url ?? '', width));
+	let loaded = $derived(loadedCovers.has(src));
+	/** Whether it was loaded before this card showed it: then it appears without a fade. */
+	let seenBefore = $derived.by(() => {
+		const address = src;
+		return untrack(() => loadedCovers.has(address));
+	});
 	let chipText = $derived(chipSize === 'sm' ? 'text-[10px]' : 'text-[11px]');
 </script>
 
-{#if url && deferred}
-	<div aria-hidden="true" class="h-full w-full animate-pulse bg-muted/60 motion-reduce:animate-none"></div>
-{:else if url && showImage}
-	<img
-		src={coverImageUrl(url, width)}
-		srcset={coverSrcset(url, width)}
-		sizes={coverSrcset(url, width) ? (sizes ?? `${width}px`) : undefined}
-		{alt}
-		loading={lazy ? 'lazy' : undefined}
-		decoding="async"
-		onerror={() => brokenCovers.add(url)}
-		class="h-full w-full object-cover"
-	/>
+{#if url && showImage}
+	<div class="h-full w-full bg-muted/60">
+		{#if !deferred}
+			<!-- An image seen before is decoded with the card, or it would blink when the card remounts. -->
+			<img
+				{src}
+				{srcset}
+				sizes={srcset ? (sizes ?? `${width}px`) : undefined}
+				{alt}
+				loading={lazy && !seenBefore ? 'lazy' : undefined}
+				decoding={seenBefore ? 'sync' : 'async'}
+				onload={() => loadedCovers.add(src)}
+				onerror={() => brokenCovers.add(url)}
+				class="h-full w-full object-cover {seenBefore
+					? ''
+					: 'transition-opacity duration-200 motion-reduce:transition-none'} {loaded
+					? ''
+					: 'opacity-0'}"
+			/>
+		{/if}
+	</div>
 {:else}
 	<div class="flex h-full w-full items-center justify-center bg-muted/50 text-muted-foreground">
 		<Gamepad2 class="{iconClass} opacity-60" />

@@ -15,7 +15,7 @@
 		onSelectGame
 	}: {
 		game: GameCard;
-		/** False while the grid scrolls fast: the cover shows a skeleton instead of decoding. */
+		/** False while the grid scrolls fast: the cover shows a placeholder instead of decoding. */
 		showCover: boolean;
 		/** Drawn over the bottom of the cover. */
 		overlay?: Snippet<[GameCard]>;
