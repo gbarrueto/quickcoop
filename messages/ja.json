@@ -235,6 +235,8 @@
 	"matching_unavailable_copies_one": "Steam ファミリーには1本しかありませんが、{needed}人分が必要です。",
 	"matching_unavailable_copies_many": "Steam ファミリーには{copies}本ありますが、{needed}人分が必要です。",
 	"matching_shared_title": "共通",
+	"matching_lacking_names": "未所持: {names}",
+	"matching_lacking_count": "未所持: {count}人",
 	"matching_member_lacks": "{name}さんは未所持",
 	"matching_you_lack": "あなたは未所持",
 	"matching_index_aria": "セクション",

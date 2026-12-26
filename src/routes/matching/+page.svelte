@@ -7,7 +7,7 @@
 	import GameCover from '$lib/components/GameCover.svelte';
 	import FriendList from '$lib/components/friends/FriendList.svelte';
 	import CategoryPanel from '$lib/components/matching/CategoryPanel.svelte';
-	import GameOwners from '$lib/components/matching/GameOwners.svelte';
+	import GameLacking from '$lib/components/matching/GameLacking.svelte';
 	import LibraryEmptyState from '$lib/components/matching/LibraryEmptyState.svelte';
 	import LibraryHeader from '$lib/components/matching/LibraryHeader.svelte';
 	import LibrarySection from '$lib/components/matching/LibrarySection.svelte';
@@ -143,8 +143,8 @@
 	</aside>
 {/snippet}
 
-{#snippet owners(game: GameCard)}
-	<GameOwners {game} />
+{#snippet lacking(game: GameCard)}
+	<GameLacking {game} />
 {/snippet}
 
 {#snippet reason(game: GameCard)}
@@ -301,7 +301,7 @@
 												description={m.matching_free_desc()}
 												bind:open={freeOpen}
 											>
-												{@render gameGrid(matchingStore.visibleFreeGames, owners)}
+												{@render gameGrid(matchingStore.visibleFreeGames, lacking)}
 											</LibrarySection>
 										{/if}
 

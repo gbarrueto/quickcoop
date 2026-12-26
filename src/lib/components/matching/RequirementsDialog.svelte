@@ -221,7 +221,7 @@
 
 			<div class="space-y-5 p-5 sm:p-6">
 				{#if matchingStore.freeGames.includes(game)}
-					<GameOwners {game} names />
+					<GameOwners {game} />
 				{/if}
 
 				{#if game.description}
