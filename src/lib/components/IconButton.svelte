@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { Loader2, type Icon as LucideIcon } from '@lucide/svelte';
 	import type { HTMLButtonAttributes } from 'svelte/elements';
+	import Tooltip from './Tooltip.svelte';
 
 	let {
 		label,
@@ -30,52 +31,12 @@
 		attention?: string;
 	} & Omit<HTMLButtonAttributes, 'aria-label' | 'children' | 'class' | 'type'> = $props();
 
-	const HOVER_DELAY_MS = 300;
-	const GAP_PX = 6;
-
 	let name = $derived(
 		count > 0 ? `${label} (${count})` : attention ? `${label} (${attention})` : label
 	);
 
 	let button: HTMLElement | undefined;
-	let tip: HTMLSpanElement | undefined;
-	let timer: ReturnType<typeof setTimeout> | undefined;
-
-	function show() {
-		clearTimeout(timer);
-		if (!button?.isConnected || !tip) return;
-		tip.showPopover();
-		const anchor = button.getBoundingClientRect();
-		const box = tip.getBoundingClientRect();
-		// Aligned with the button edge nearer the middle of the viewport, so the tip grows inward
-		// from a button at the start or the end of a row; flipped below when the top of the
-		// viewport has no room, and kept inside it horizontally.
-		const top =
-			anchor.top - box.height - GAP_PX >= 0
-				? anchor.top - box.height - GAP_PX
-				: anchor.bottom + GAP_PX;
-		const aligned = anchor.left < innerWidth / 2 ? anchor.left : anchor.right - box.width;
-		const left = Math.max(GAP_PX, Math.min(aligned, innerWidth - box.width - GAP_PX));
-		tip.style.top = `${top}px`;
-		tip.style.left = `${left}px`;
-		tip.dataset.shown = '';
-	}
-
-	function hide() {
-		clearTimeout(timer);
-		// On unmount, bind:this has already cleared the element.
-		if (!tip) return;
-		delete tip.dataset.shown;
-		if (tip.matches(':popover-open')) tip.hidePopover();
-	}
-
-	$effect(() => hide);
-
-	// A new label changes the tip's width, so an open tip is placed again.
-	$effect(() => {
-		void name;
-		if (tip?.matches(':popover-open')) show();
-	});
+	let tooltip: Tooltip | undefined;
 </script>
 
 <!-- As wide as a Switch, so icons and switches in one column share a center line. -->
@@ -88,14 +49,14 @@
 		aria-label={name}
 		class="pill-btn is-icon relative {danger ? 'is-danger' : ''} {selected ? 'is-selected' : ''}"
 		onpointerenter={(event: PointerEvent) => {
-			if (event.pointerType === 'mouse') timer = setTimeout(show, HOVER_DELAY_MS);
+			if (event.pointerType === 'mouse' && button) tooltip?.showSoon(button);
 		}}
-		onpointerleave={hide}
-		onpointerdown={hide}
+		onpointerleave={() => tooltip?.hide()}
+		onpointerdown={() => tooltip?.hide()}
 		onfocus={(event: FocusEvent & { currentTarget: HTMLElement }) =>
-			event.currentTarget.matches(':focus-visible') && show()}
-		onblur={hide}
-		onkeydown={(event: KeyboardEvent) => event.key === 'Escape' && hide()}
+			event.currentTarget.matches(':focus-visible') && tooltip?.show(event.currentTarget)}
+		onblur={() => tooltip?.hide()}
+		onkeydown={(event: KeyboardEvent) => event.key === 'Escape' && tooltip?.hide()}
 		{...rest}
 	>
 		{#if busy}
@@ -117,12 +78,5 @@
 			></span>
 		{/if}
 	</svelte:element>
-	<span
-		bind:this={tip}
-		popover="manual"
-		aria-hidden="true"
-		class="pointer-events-none fixed inset-auto m-0 rounded-md border-0 bg-popover px-2.5 py-1.5 text-xs whitespace-nowrap text-popover-foreground opacity-0 shadow-panel transition-opacity duration-150 data-shown:opacity-100 motion-reduce:transition-none"
-	>
-		{name}
-	</span>
+	<Tooltip bind:this={tooltip} text={name} />
 </span>

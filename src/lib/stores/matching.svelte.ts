@@ -43,7 +43,13 @@ import type {
 } from '$lib/types';
 
 /** Someone in the party, as shown next to a game. */
-export type PartyMember = { id: string; name: string; initials: string; avatar: string | null };
+export type PartyMember = {
+	id: string;
+	isSelf: boolean;
+	name: string;
+	initials: string;
+	avatar: string | null;
+};
 
 /** The games the party has in common, the filters on them and the picks to suggest. */
 class MatchingStore {
@@ -104,6 +110,7 @@ class MatchingStore {
 			{
 				member: {
 					id: 'self',
+					isSelf: true,
 					name: m.common_you(),
 					initials: getInitials(sessionStore.user?.name ?? m.common_you()),
 					avatar: null
@@ -127,6 +134,7 @@ class MatchingStore {
 			party.push({
 				member: {
 					id: profile.profileId,
+					isSelf: false,
 					name,
 					initials: getInitials(name),
 					avatar: getProfileAvatar(profile)
@@ -138,14 +146,12 @@ class MatchingStore {
 	});
 	private players = $derived(this.party.map((entry) => entry.player));
 
-	/** Who in the party has `game` and who lacks it. */
-	ownersOf(game: GameCard): { having: PartyMember[]; lacking: PartyMember[] } {
-		const having: PartyMember[] = [];
-		const lacking: PartyMember[] = [];
-		for (const { member, player } of this.party) {
-			(checkPlayTogether(game, [player]) === 'ok' ? having : lacking).push(member);
-		}
-		return { having, lacking };
+	/** Everyone in the party, always in the same order, with whether they have `game`. */
+	partyFor(game: GameCard): Array<{ member: PartyMember; has: boolean }> {
+		return this.party.map(({ member, player }) => ({
+			member,
+			has: checkPlayTogether(game, [player]) === 'ok'
+		}));
 	}
 
 	private familyOfFriend(profile: FriendProfile): SteamFamily | undefined {

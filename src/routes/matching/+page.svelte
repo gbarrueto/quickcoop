@@ -387,14 +387,12 @@
 
 		{#if showIndex}
 			<div class="relative z-10 hidden items-center px-2 lg:col-start-3 lg:flex">
-				<div class="rounded-lg bg-card/80 p-2">
 					<SectionIndex
 						{sections}
 						active={tracker.active}
 						orientation="vertical"
 						onselect={goToSection}
 					/>
-				</div>
 			</div>
 		{/if}
 	</div>
