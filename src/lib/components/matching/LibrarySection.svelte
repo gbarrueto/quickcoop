@@ -3,12 +3,15 @@
 	import { ChevronDown } from '@lucide/svelte';
 
 	let {
+		id,
 		title,
 		count,
 		description,
 		open = $bindable(),
 		children
 	}: {
+		/** The id of the section's element, to scroll to it. */
+		id: string;
 		title: string;
 		count: number;
 		description?: string;
@@ -16,12 +19,12 @@
 		children: Snippet;
 	} = $props();
 
-	const id = $props.id();
+	let titleId = $derived(`${id}-title`);
 </script>
 
-<section aria-labelledby={id} class="flex flex-col gap-3 border-t border-border/60 pt-4">
+<section {id} aria-labelledby={titleId} class="flex flex-col gap-3 border-t border-border/60 pt-4">
 	<div class="flex flex-col gap-1">
-		<h3 {id} class="text-base font-semibold text-foreground">
+		<h3 id={titleId} class="text-base font-semibold text-foreground">
 			<button
 				type="button"
 				aria-expanded={open}

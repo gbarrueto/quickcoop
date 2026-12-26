@@ -7,24 +7,27 @@
 	import GameCover from '$lib/components/GameCover.svelte';
 	import FriendList from '$lib/components/friends/FriendList.svelte';
 	import CategoryPanel from '$lib/components/matching/CategoryPanel.svelte';
+	import GameOwners from '$lib/components/matching/GameOwners.svelte';
 	import LibraryEmptyState from '$lib/components/matching/LibraryEmptyState.svelte';
 	import LibraryHeader from '$lib/components/matching/LibraryHeader.svelte';
 	import LibrarySection from '$lib/components/matching/LibrarySection.svelte';
 	import LibraryNotices from '$lib/components/matching/LibraryNotices.svelte';
 	import RecommendationsModal from '$lib/components/matching/RecommendationsModal.svelte';
 	import RequirementsDialog from '$lib/components/matching/RequirementsDialog.svelte';
+	import SectionIndex from '$lib/components/matching/SectionIndex.svelte';
 	import VirtualGameGrid from '$lib/components/matching/VirtualGameGrid.svelte';
 	import { friendsStore } from '$lib/stores/friends.svelte';
 	import * as m from '$lib/paraglide/messages.js';
 	import { libraryStore } from '$lib/stores/library.svelte';
 	import { matchingStore } from '$lib/stores/matching.svelte';
 	import { Rotation } from '$lib/rotation.svelte';
+	import { SectionTracker } from '$lib/section-tracker.svelte';
 	import { sessionStore } from '$lib/stores/session.svelte';
 	import type { GameCard } from '$lib/types';
 
 	let activeDrawer = $state<'categories' | 'friends' | null>(null);
 	let recommendationsOpen = $state(false);
-	let selectedGame = $state<GameCard | null>(null);
+	let selectedGame = $state.raw<GameCard | null>(null);
 	let freeOpen = $state(true);
 	let unavailableOpen = $state(false);
 	let scrollEl = $state<HTMLDivElement | null>(null);
@@ -42,6 +45,40 @@
 			])
 		)
 	);
+	const SHARED_ID = 'matching-shared';
+	const FREE_ID = 'matching-free';
+	const UNAVAILABLE_ID = 'matching-unavailable';
+
+	const tracker = new SectionTracker();
+	let sections = $derived(
+		friendsStore.isLoadingAnySelectedFriend || libraryStore.loadingLibraries
+			? []
+			: [
+					{ id: SHARED_ID, label: m.matching_shared_title() },
+					...(matchingStore.visibleFreeGames.length > 0
+						? [{ id: FREE_ID, label: m.matching_free_title() }]
+						: []),
+					...(unavailableReasons.size > 0
+						? [{ id: UNAVAILABLE_ID, label: m.matching_unavailable_title() }]
+						: [])
+				]
+	);
+	let showIndex = $derived(sections.length > 1);
+	$effect(() => {
+		if (scrollEl && showIndex) {
+			return tracker.follow(
+				scrollEl,
+				sections.map((section) => section.id)
+			);
+		}
+	});
+
+	function goToSection(id: string) {
+		if (id === FREE_ID) freeOpen = true;
+		if (id === UNAVAILABLE_ID) unavailableOpen = true;
+		void tracker.goTo(id);
+	}
+
 	let carouselGames = $derived(matchingStore.recommendedGames.slice(0, 8));
 	const carousel = new Rotation(() => carouselGames.length, 8000);
 
@@ -106,8 +143,18 @@
 	</aside>
 {/snippet}
 
-{#snippet gameGrid(games: GameCard[], noteOf?: (game: GameCard) => string)}
-	<VirtualGameGrid {games} {scrollEl} {noteOf} onSelectGame={(game) => (selectedGame = game)} />
+{#snippet owners(game: GameCard)}
+	<GameOwners {game} />
+{/snippet}
+
+{#snippet reason(game: GameCard)}
+	<p class="line-clamp-3 min-h-[3lh] text-xs leading-snug text-amber-200 xl:line-clamp-2 xl:min-h-[2lh]">
+		{unavailableReasons.get(game)}
+	</p>
+{/snippet}
+
+{#snippet gameGrid(games: GameCard[], extra?: Snippet<[GameCard]>)}
+	<VirtualGameGrid {games} {scrollEl} {extra} onSelectGame={(game) => (selectedGame = game)} />
 {/snippet}
 
 <svelte:head>
@@ -210,6 +257,17 @@
 
 							<LibraryNotices />
 
+							{#if showIndex}
+								<div class="border-b border-border/60 px-4 sm:px-5 lg:hidden">
+									<SectionIndex
+										{sections}
+										active={tracker.active}
+										orientation="horizontal"
+										onselect={goToSection}
+									/>
+								</div>
+							{/if}
+
 							<div bind:this={scrollEl} class="min-h-0 flex-1 overflow-y-auto p-4 sm:p-5">
 								{#if libraryStore.loadingLibraries}
 									<div class="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
@@ -230,32 +288,31 @@
 								{:else}
 									<div class="flex min-h-full flex-col gap-4">
 										{#if matchingStore.visibleGames.length === 0}
-											<LibraryEmptyState />
+											<div id={SHARED_ID} class="flex flex-1 flex-col"><LibraryEmptyState /></div>
 										{:else}
-											{@render gameGrid(matchingStore.visibleGames)}
+											<div id={SHARED_ID}>{@render gameGrid(matchingStore.visibleGames)}</div>
 										{/if}
 
 										{#if matchingStore.visibleFreeGames.length > 0}
 											<LibrarySection
+												id={FREE_ID}
 												title={m.matching_free_title()}
 												count={matchingStore.visibleFreeGames.length}
 												description={m.matching_free_desc()}
 												bind:open={freeOpen}
 											>
-												{@render gameGrid(matchingStore.visibleFreeGames)}
+												{@render gameGrid(matchingStore.visibleFreeGames, owners)}
 											</LibrarySection>
 										{/if}
 
 										{#if unavailableReasons.size > 0}
 											<LibrarySection
+												id={UNAVAILABLE_ID}
 												title={m.matching_unavailable_title()}
 												count={unavailableReasons.size}
 												bind:open={unavailableOpen}
 											>
-												{@render gameGrid(
-													[...unavailableReasons.keys()],
-													(game) => unavailableReasons.get(game) ?? ''
-												)}
+												{@render gameGrid([...unavailableReasons.keys()], reason)}
 											</LibrarySection>
 										{/if}
 									</div>
@@ -327,6 +384,19 @@
 				{/if}
 			</div>
 		</main>
+
+		{#if showIndex}
+			<div class="relative z-10 hidden items-center px-2 lg:col-start-3 lg:flex">
+				<div class="rounded-lg bg-card/80 p-2">
+					<SectionIndex
+						{sections}
+						active={tracker.active}
+						orientation="vertical"
+						onselect={goToSection}
+					/>
+				</div>
+			</div>
+		{/if}
 	</div>
 </div>
 

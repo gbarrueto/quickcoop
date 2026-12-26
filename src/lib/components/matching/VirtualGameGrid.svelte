@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { tick, untrack } from 'svelte';
+	import { tick, untrack, type Snippet } from 'svelte';
 	import { SvelteSet } from 'svelte/reactivity';
 	import { createVirtualizer } from '@tanstack/svelte-virtual';
 	import LibraryGameCard from './LibraryGameCard.svelte';
@@ -8,14 +8,14 @@
 	let {
 		games,
 		scrollEl,
-		noteOf,
+		extra,
 		onSelectGame
 	}: {
 		games: GameCard[];
 		/** The element that scrolls the grid; the virtualizer reads its offset. */
 		scrollEl: HTMLDivElement | null;
-		/** A line to show under each game's title; every card gets the room for it. */
-		noteOf?: (game: GameCard) => string;
+		/** Shown under each title. It must take the same height in every card. */
+		extra?: Snippet<[GameCard]>;
 		onSelectGame: (game: GameCard) => void;
 	} = $props();
 
@@ -136,7 +136,7 @@
 			style:transform="translateY({row.start - $virtualizer.options.scrollMargin}px)"
 		>
 			{#each rows[row.index] ?? [] as game (`${game.platform}-${game.storeGameId}-${game.appId}`)}
-				<LibraryGameCard {game} {showCover} note={noteOf?.(game)} {onSelectGame} />
+				<LibraryGameCard {game} {showCover} {extra} {onSelectGame} />
 			{/each}
 		</div>
 	{/each}

@@ -1,6 +1,12 @@
 import { browser } from '$app/environment';
 import { api, unwrap } from '$lib/api-client';
-import { friendLibraries, friendMatchPlayer } from '$lib/domain/friends';
+import {
+	friendLibraries,
+	friendMatchPlayer,
+	getInitials,
+	getProfileAvatar,
+	getProfileDisplayName
+} from '$lib/domain/friends';
 import {
 	countGamesBySource,
 	dedupeGameCards,
@@ -13,6 +19,7 @@ import {
 } from '$lib/domain/matching';
 import { buildUserRecommendations } from '$lib/domain/recommendations';
 import {
+	checkPlayTogether,
 	familyOf,
 	filterPlayableTogether,
 	gamesLackingCopies,
@@ -20,6 +27,7 @@ import {
 	type MatchPlayer,
 	type SteamFamily
 } from '$lib/domain/steam-family';
+import * as m from '$lib/paraglide/messages.js';
 import { reactiveQuery } from '$lib/query-client.svelte';
 import { familyStore } from '$lib/stores/family.svelte';
 import { friendsStore } from '$lib/stores/friends.svelte';
@@ -33,6 +41,9 @@ import type {
 	FriendProfile,
 	GameCard
 } from '$lib/types';
+
+/** Someone in the party, as shown next to a game. */
+export type PartyMember = { id: string; name: string; initials: string; avatar: string | null };
 
 /** The games the party has in common, the filters on them and the picks to suggest. */
 class MatchingStore {
@@ -87,17 +98,23 @@ class MatchingStore {
 		)
 	);
 
-	/** The party for the family copy rules; friends whose library can't be read don't count. */
-	private players = $derived.by<MatchPlayer[]>(() => {
-		const players: MatchPlayer[] = familyStore.ownFamily
-			? [
-					{
-						library: libraryStore.ownLibrarySnapshot,
-						outsideFamily: this.ownOutsideFamily,
-						family: familyStore.ownFamily
-					}
-				]
-			: [];
+	/** The player and the selected friends whose library can be read. */
+	private party = $derived.by<Array<{ member: PartyMember; player: MatchPlayer }>>(() => {
+		const party: Array<{ member: PartyMember; player: MatchPlayer }> = [
+			{
+				member: {
+					id: 'self',
+					name: m.common_you(),
+					initials: getInitials(sessionStore.user?.name ?? m.common_you()),
+					avatar: null
+				},
+				player: {
+					library: libraryStore.ownLibrarySnapshot,
+					outsideFamily: this.ownOutsideFamily,
+					family: familyStore.ownFamily ?? undefined
+				}
+			}
+		];
 		for (const profile of friendsStore.selectedProfiles) {
 			const player = friendMatchPlayer(
 				profile,
@@ -105,10 +122,31 @@ class MatchingStore {
 				friendsStore.secondLibraries,
 				this.familyOfFriend(profile)
 			);
-			if (player) players.push(player);
+			if (!player) continue;
+			const name = getProfileDisplayName(profile);
+			party.push({
+				member: {
+					id: profile.profileId,
+					name,
+					initials: getInitials(name),
+					avatar: getProfileAvatar(profile)
+				},
+				player
+			});
 		}
-		return players;
+		return party;
 	});
+	private players = $derived(this.party.map((entry) => entry.player));
+
+	/** Who in the party has `game` and who lacks it. */
+	ownersOf(game: GameCard): { having: PartyMember[]; lacking: PartyMember[] } {
+		const having: PartyMember[] = [];
+		const lacking: PartyMember[] = [];
+		for (const { member, player } of this.party) {
+			(checkPlayTogether(game, [player]) === 'ok' ? having : lacking).push(member);
+		}
+		return { having, lacking };
+	}
 
 	private familyOfFriend(profile: FriendProfile): SteamFamily | undefined {
 		const steamIds = profile.identities
@@ -141,7 +179,7 @@ class MatchingStore {
 	});
 
 	/** Free games someone in the party has and someone else lacks; anyone can get them. */
-	private freeGames = $derived.by(() => {
+	freeGames = $derived.by(() => {
 		if (friendsStore.selectedProfiles.length === 0) return [];
 		const friendGames = [
 			...friendsStore.selectedDetailedGames,

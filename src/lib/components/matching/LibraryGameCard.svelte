@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { Snippet } from 'svelte';
 	import PlatformBadge from '$lib/components/PlatformBadge.svelte';
 	import GameCover from '$lib/components/GameCover.svelte';
 	import { matchingStore } from '$lib/stores/matching.svelte';
@@ -8,14 +9,14 @@
 	let {
 		game,
 		showCover,
-		note,
+		extra,
 		onSelectGame
 	}: {
 		game: GameCard;
 		/** False while the grid scrolls fast: the cover shows a skeleton instead of decoding. */
 		showCover: boolean;
-		/** A line about the game under its title. */
-		note?: string;
+		/** Shown under the title. */
+		extra?: Snippet<[GameCard]>;
 		onSelectGame: (game: GameCard) => void;
 	} = $props();
 
@@ -63,9 +64,7 @@
 			{game.name}
 		</h3>
 
-		{#if note}
-			<p class="line-clamp-3 min-h-[3lh] text-xs xl:line-clamp-2 xl:min-h-[2lh] leading-snug text-amber-200">{note}</p>
-		{/if}
+		{@render extra?.(game)}
 
 		<div class="flex h-5 min-w-0 gap-1 overflow-hidden">
 			{#each displayTags as tag (tag)}
