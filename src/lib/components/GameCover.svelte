@@ -1,16 +1,7 @@
-<script lang="ts" module>
-	import { SvelteSet } from 'svelte/reactivity';
-
-	/** Covers that failed once; shared so remounted cards don't request them again. */
-	const brokenCovers = new SvelteSet<string>();
-	/** Image addresses already shown once; shared so remounted cards show them at once. */
-	const loadedCovers = new SvelteSet<string>();
-</script>
-
 <script lang="ts">
 	import { untrack, type Snippet } from 'svelte';
 	import { Gamepad2, Star } from '@lucide/svelte';
-	import { coverImageUrl, coverSrcset } from '$lib/domain/covers';
+	import { brokenCovers, coverImage, loadedCovers } from '$lib/cover-loading';
 	import * as m from '$lib/paraglide/messages.js';
 
 	let {
@@ -32,7 +23,7 @@
 		/** Width in CSS pixels to request from CDNs that can resize. */
 		width: number;
 		sizes?: string;
-		/** Show a placeholder instead of loading the image yet. */
+		/** Show a placeholder instead of loading an image that was never loaded. */
 		deferred?: boolean;
 		lazy?: boolean;
 		rating?: number | null;
@@ -44,29 +35,26 @@
 	} = $props();
 
 	let showImage = $derived(Boolean(url) && !brokenCovers.has(url ?? ''));
-	let src = $derived(coverImageUrl(url ?? '', width));
-	let srcset = $derived(coverSrcset(url ?? '', width));
-	let loaded = $derived(loadedCovers.has(src));
+	let image = $derived(coverImage(url ?? '', { width, sizes }));
+	let loaded = $derived(loadedCovers.has(image.src));
 	/** Whether it was loaded before this card showed it: then it appears without a fade. */
 	let seenBefore = $derived.by(() => {
-		const address = src;
-		return untrack(() => loadedCovers.has(address));
+		const { src } = image;
+		return untrack(() => loadedCovers.has(src));
 	});
 	let chipText = $derived(chipSize === 'sm' ? 'text-[10px]' : 'text-[11px]');
 </script>
 
 {#if url && showImage}
 	<div class="h-full w-full bg-muted/60">
-		{#if !deferred}
+		{#if loaded || !deferred}
 			<!-- An image seen before is decoded with the card, or it would blink when the card remounts. -->
 			<img
-				{src}
-				{srcset}
-				sizes={srcset ? (sizes ?? `${width}px`) : undefined}
+				{...image}
 				{alt}
 				loading={lazy && !seenBefore ? 'lazy' : undefined}
 				decoding={seenBefore ? 'sync' : 'async'}
-				onload={() => loadedCovers.add(src)}
+				onload={() => loadedCovers.add(image.src)}
 				onerror={() => brokenCovers.add(url)}
 				class="h-full w-full object-cover {seenBefore
 					? ''
