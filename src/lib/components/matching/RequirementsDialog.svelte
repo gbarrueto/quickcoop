@@ -17,6 +17,7 @@
 	import GameCover from '$lib/components/GameCover.svelte';
 	import Modal from '$lib/components/Modal.svelte';
 	import { coverImageUrl } from '$lib/domain/covers';
+	import GameOwners from './GameOwners.svelte';
 	import PlatformBadge from '$lib/components/PlatformBadge.svelte';
 	import SpecsFields from '$lib/components/matching/SpecsFields.svelte';
 	import { gameMatchKey } from '$lib/domain/matching';
@@ -219,6 +220,10 @@
 			</div>
 
 			<div class="space-y-5 p-5 sm:p-6">
+				{#if matchingStore.freeGames.includes(game)}
+					<GameOwners {game} />
+				{/if}
+
 				{#if game.description}
 					<p class="text-xs leading-relaxed text-muted-foreground sm:text-sm">
 						{game.description}

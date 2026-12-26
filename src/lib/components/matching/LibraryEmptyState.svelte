@@ -18,7 +18,7 @@
 	);
 </script>
 
-<div class="flex h-full min-h-56 flex-col items-center justify-center gap-3 text-center">
+<div class="flex min-h-56 flex-1 flex-col items-center justify-center gap-3 text-center">
 	<div class="rounded-full border border-border/70 bg-muted/40 p-3.5">
 		<Gamepad2 class="h-7 w-7 text-muted-foreground" />
 	</div>

@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { tick, untrack } from 'svelte';
+	import { tick, untrack, type Snippet } from 'svelte';
 	import { SvelteSet } from 'svelte/reactivity';
 	import { createVirtualizer } from '@tanstack/svelte-virtual';
 	import LibraryGameCard from './LibraryGameCard.svelte';
@@ -8,11 +8,18 @@
 	let {
 		games,
 		scrollEl,
+		overlay,
+		showPrice,
+		isDimmed,
 		onSelectGame
 	}: {
 		games: GameCard[];
 		/** The element that scrolls the grid; the virtualizer reads its offset. */
 		scrollEl: HTMLDivElement | null;
+		/** Drawn over the bottom of each cover. */
+		overlay?: Snippet<[GameCard]>;
+		showPrice?: boolean;
+		isDimmed?: (game: GameCard) => boolean;
 		onSelectGame: (game: GameCard) => void;
 	} = $props();
 
@@ -80,11 +87,27 @@
 
 	$effect(() => () => clearTimeout(settleTimer));
 
+	/** Distance from the top of the scrolled content to the grid; it moves as content above changes. */
+	let scrollMargin = $state(0);
+	$effect(() => {
+		const content = scrollEl?.firstElementChild;
+		if (!scrollEl || !listEl || !content) return;
+		const scroller = scrollEl;
+		const list = listEl;
+		const observer = new ResizeObserver(() => {
+			scrollMargin = Math.round(
+				list.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop
+			);
+		});
+		observer.observe(content);
+		return () => observer.disconnect();
+	});
+
 	$effect(() => {
 		const options = {
 			count: rows.length,
 			estimateSize: () => rowHeight,
-			scrollMargin: listEl?.offsetTop ?? 0
+			scrollMargin
 		};
 		// Read the store untracked: setOptions republishes it, which would rerun this effect.
 		const instance = untrack(() => $virtualizer);
@@ -117,7 +140,7 @@
 			style:transform="translateY({row.start - $virtualizer.options.scrollMargin}px)"
 		>
 			{#each rows[row.index] ?? [] as game (`${game.platform}-${game.storeGameId}-${game.appId}`)}
-				<LibraryGameCard {game} {showCover} {onSelectGame} />
+				<LibraryGameCard {game} {showCover} {overlay} {showPrice} dimmed={isDimmed?.(game)} {onSelectGame} />
 			{/each}
 		</div>
 	{/each}

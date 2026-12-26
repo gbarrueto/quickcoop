@@ -1,8 +1,17 @@
-import { friendLibraries, friendMatchPlayer } from '$lib/domain/friends';
+import { browser } from '$app/environment';
+import { api, unwrap } from '$lib/api-client';
+import {
+	friendLibraries,
+	friendMatchPlayer,
+	getInitials,
+	getProfileAvatar,
+	getProfileDisplayName
+} from '$lib/domain/friends';
 import {
 	countGamesBySource,
 	dedupeGameCards,
 	filterGamesByCategories,
+	freeGamesNotShared,
 	rankGameLabels,
 	toLibrarySnapshot,
 	type LibrarySource,
@@ -10,18 +19,36 @@ import {
 } from '$lib/domain/matching';
 import { buildUserRecommendations } from '$lib/domain/recommendations';
 import {
+	checkPlayTogether,
 	familyOf,
 	filterPlayableTogether,
+	gamesLackingCopies,
 	gamesOutsideFamily,
 	type MatchPlayer,
 	type SteamFamily
 } from '$lib/domain/steam-family';
+import * as m from '$lib/paraglide/messages.js';
+import { reactiveQuery } from '$lib/query-client.svelte';
 import { familyStore } from '$lib/stores/family.svelte';
 import { friendsStore } from '$lib/stores/friends.svelte';
+import { gameVisibilityStore } from '$lib/stores/game-visibility.svelte';
 import { libraryStore } from '$lib/stores/library.svelte';
 import { secondAccountsStore } from '$lib/stores/second-accounts.svelte';
 import { sessionStore } from '$lib/stores/session.svelte';
-import type { CategoryFilterMode, FriendLibrarySnapshot, FriendProfile } from '$lib/types';
+import type {
+	CategoryFilterMode,
+	FriendLibrarySnapshot,
+	FriendProfile,
+	GameCard
+} from '$lib/types';
+
+/** Someone in the party, as shown next to a game. */
+export type PartyMember = {
+	id: string;
+	name: string;
+	initials: string;
+	avatar: string | null;
+};
 
 /** The games the party has in common, the filters on them and the picks to suggest. */
 class MatchingStore {
@@ -76,17 +103,23 @@ class MatchingStore {
 		)
 	);
 
-	/** The party for the family copy rules; friends whose library can't be read don't count. */
-	private players = $derived.by<MatchPlayer[]>(() => {
-		const players: MatchPlayer[] = familyStore.ownFamily
-			? [
-					{
-						library: libraryStore.ownLibrarySnapshot,
-						outsideFamily: this.ownOutsideFamily,
-						family: familyStore.ownFamily
-					}
-				]
-			: [];
+	/** The player and the selected friends whose library can be read. */
+	private party = $derived.by<Array<{ member: PartyMember; player: MatchPlayer }>>(() => {
+		const party: Array<{ member: PartyMember; player: MatchPlayer }> = [
+			{
+				member: {
+					id: 'self',
+					name: m.common_you(),
+					initials: getInitials(sessionStore.user?.name ?? m.common_you()),
+					avatar: null
+				},
+				player: {
+					library: libraryStore.ownLibrarySnapshot,
+					outsideFamily: this.ownOutsideFamily,
+					family: familyStore.ownFamily ?? undefined
+				}
+			}
+		];
 		for (const profile of friendsStore.selectedProfiles) {
 			const player = friendMatchPlayer(
 				profile,
@@ -94,10 +127,31 @@ class MatchingStore {
 				friendsStore.secondLibraries,
 				this.familyOfFriend(profile)
 			);
-			if (player) players.push(player);
+			if (!player) continue;
+			const name = getProfileDisplayName(profile);
+			party.push({
+				member: {
+					id: profile.profileId,
+					name,
+					initials: getInitials(name),
+					avatar: getProfileAvatar(profile)
+				},
+				player
+			});
 		}
-		return players;
+		return party;
 	});
+	private players = $derived(this.party.map((entry) => entry.player));
+
+	partyMembers = $derived(this.party.map((entry) => entry.member));
+
+	/** Everyone in the party, always in the same order, with whether they have `game`. */
+	partyFor(game: GameCard): Array<{ member: PartyMember; has: boolean }> {
+		return this.party.map(({ member, player }) => ({
+			member,
+			has: checkPlayTogether(game, [player]) === 'ok'
+		}));
+	}
 
 	private familyOfFriend(profile: FriendProfile): SteamFamily | undefined {
 		const steamIds = profile.identities
@@ -116,6 +170,30 @@ class MatchingStore {
 	 * and each family can only play as many copies as it holds.
 	 */
 	sharedGames = $derived(filterPlayableTogether(this.playableGames, this.players));
+
+	/** The free Steam games of the selected friends, whose libraries come without prices. */
+	#friendFreeQuery = reactiveQuery<GameCard[]>(() => {
+		const appIds = friendsStore.isLoadingAnySelectedFriend ? [] : friendsStore.selectedSteamAppIds;
+		return {
+			queryKey: ['steam', 'free-games', sessionStore.user?.id ?? null, appIds],
+			queryFn: async () =>
+				(await unwrap(api.steam['free-games'].$post({ json: { appIds } }))).games,
+			staleTime: 10 * 60_000,
+			enabled: browser && appIds.length > 0
+		};
+	});
+
+	/** Free games someone in the party has and someone else lacks; anyone can get them. */
+	freeGames = $derived.by(() => {
+		if (friendsStore.selectedProfiles.length === 0) return [];
+		const friendGames = [
+			...friendsStore.selectedDetailedGames,
+			...(this.#friendFreeQuery.current.data ?? [])
+		].filter((game) => gameVisibilityStore.isVisible(game));
+		return freeGamesNotShared([...this.playableGames, ...friendGames], this.sharedGames);
+	});
+
+	private unavailableGames = $derived(gamesLackingCopies(this.playableGames, this.players));
 
 	/** How each party member owns the shared games, keyed by profileId ('self' for the user). */
 	partySourceCounts = $derived.by<Record<string, Partial<Record<LibrarySource, number>>>>(() => {
@@ -141,14 +219,21 @@ class MatchingStore {
 
 	availableCategories = $derived(rankGameLabels(this.sharedGames));
 
-	visibleGames = $derived(
-		filterGamesByCategories(
-			this.sharedGames,
+	visibleGames = $derived(this.applyFilters(this.sharedGames));
+	visibleFreeGames = $derived(this.applyFilters(this.freeGames));
+	visibleUnavailableGames = $derived.by(() => {
+		const visible = new Set(this.applyFilters(this.unavailableGames.map((entry) => entry.game)));
+		return this.unavailableGames.filter((entry) => visible.has(entry.game));
+	});
+
+	private applyFilters(games: GameCard[]): GameCard[] {
+		return filterGamesByCategories(
+			games,
 			this.selectedCategories,
 			this.categoryFilterMode,
 			this.coopOnly
-		)
-	);
+		);
+	}
 
 	recommendedGames = $derived(
 		buildUserRecommendations(libraryStore.allUserGames, libraryStore.catalogCandidates)

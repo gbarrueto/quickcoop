@@ -55,14 +55,14 @@ export const SCENARIOS: Scenario[] = [
 	},
 	{
 		title: 'El amigo tiene la única copia de la familia',
-		expected: 'Portal 2, sin Deep Rock Galactic',
+		expected: 'Portal 2; Deep Rock Galactic en "No disponible"',
 		main: { name: 'Ana', games: [PORTAL] },
 		friend: { name: 'Beto', games: [PORTAL, DEEP_ROCK] },
 		family: ['main', 'friend']
 	},
 	{
 		title: 'La secundaria está en la familia y tiene la única copia',
-		expected: 'Portal 2, sin Deep Rock Galactic',
+		expected: 'Portal 2; Deep Rock Galactic en "No disponible"',
 		main: { name: 'Ana', games: [PORTAL] },
 		second: { name: 'Ana secundaria', games: [DEEP_ROCK] },
 		friend: { name: 'Beto', games: [PORTAL] },
@@ -88,5 +88,11 @@ export const SCENARIOS: Scenario[] = [
 		expected: 'Beto sale como privado; con acceso completo de Ana, Portal 2 y Deep Rock Galactic',
 		main: { name: 'Ana', games: [PORTAL, DEEP_ROCK] },
 		friend: { name: 'Beto', games: [PORTAL, DEEP_ROCK], visibility: 'friends' }
+	},
+	{
+		title: 'Juego gratuito que solo tiene el amigo, sin familia',
+		expected: 'Portal 2; Dota 2 en "Juegos gratis"',
+		main: { name: 'Ana', games: [PORTAL] },
+		friend: { name: 'Beto', games: [PORTAL, DEEP_ROCK, DOTA] }
 	}
 ];

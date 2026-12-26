@@ -4,6 +4,7 @@ import { toLibrarySnapshot } from '../src/lib/domain/matching';
 import {
 	buildSteamFamily,
 	checkPlayTogether,
+	gamesLackingCopies,
 	gamesOutsideFamily,
 	type MatchPlayer,
 	type SteamFamily
@@ -124,6 +125,16 @@ describe('Steam family copies', () => {
 
 		expect(checkWithSecond('ana-alt')).toBe('ok');
 		expect(checkWithSecond('caro')).toBe('not-enough-copies');
+	});
+
+	it('reports a lack of copies only when every player has access to the game', () => {
+		const fam = family({ 620: { owners: ['ana'] } });
+		const pair = [member(fam, [PAID]), member(fam)];
+		expect(gamesLackingCopies([PAID], pair)).toEqual([{ game: PAID, copies: 1, needed: 2 }]);
+
+		// Their own family has no copy at all, so one more copy in the first would not be enough.
+		const otherFamily: SteamFamily = { ...family({}), id: 'fam-2', memberSteamIds: ['dani'] };
+		expect(gamesLackingCopies([PAID], [...pair, member(otherFamily)])).toEqual([]);
 	});
 
 	it('lends one copy to a single member playing with friends outside the family', () => {

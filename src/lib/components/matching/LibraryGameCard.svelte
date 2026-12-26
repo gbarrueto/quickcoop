@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { Snippet } from 'svelte';
 	import PlatformBadge from '$lib/components/PlatformBadge.svelte';
 	import GameCover from '$lib/components/GameCover.svelte';
 	import { matchingStore } from '$lib/stores/matching.svelte';
@@ -8,11 +9,19 @@
 	let {
 		game,
 		showCover,
+		overlay,
+		showPrice = true,
+		dimmed = false,
 		onSelectGame
 	}: {
 		game: GameCard;
 		/** False while the grid scrolls fast: the cover shows a skeleton instead of decoding. */
 		showCover: boolean;
+		/** Drawn over the bottom of the cover. */
+		overlay?: Snippet<[GameCard]>;
+		showPrice?: boolean;
+		/** Fades the card so that others stand out. */
+		dimmed?: boolean;
 		onSelectGame: (game: GameCard) => void;
 	} = $props();
 
@@ -29,7 +38,9 @@
 <button
 	type="button"
 	onclick={() => onSelectGame(game)}
-	class="group flex flex-col overflow-hidden rounded-xl border border-border/70 bg-background/55 text-left transition-colors [contain:layout_paint_style] hover:border-primary/70 hover:bg-background/80 focus-visible:outline-2 focus-visible:outline-ring"
+	class="group flex flex-col overflow-hidden rounded-xl border border-border/70 bg-background/55 text-left transition-[color,background-color,border-color,opacity] [contain:layout_paint_style] hover:border-primary/70 hover:bg-background/80 focus-visible:outline-2 focus-visible:outline-ring {dimmed
+		? 'opacity-25'
+		: ''}"
 >
 	<div class="relative aspect-[16/9] w-full overflow-hidden bg-muted/40">
 		<GameCover
@@ -39,7 +50,7 @@
 			sizes={COVER_SIZES}
 			deferred={!showCover}
 			rating={game.rating}
-			price={formattedPrice}
+			price={showPrice ? formattedPrice : null}
 			chipSize="sm"
 		>
 			{#snippet badge()}
@@ -50,6 +61,7 @@
 				/>
 			{/snippet}
 		</GameCover>
+		{@render overlay?.(game)}
 	</div>
 
 	<div class="flex flex-1 flex-col justify-between gap-2 p-2.5">

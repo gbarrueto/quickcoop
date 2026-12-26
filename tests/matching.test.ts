@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+	freeGamesNotShared,
 	canMergeProfiles,
 	combineFriendProfiles,
 	dedupeGameCards,
@@ -105,6 +106,21 @@ describe('matching domain logic', () => {
 		expect(merged.description).toBe('Soccar with rocket cars');
 		expect(merged.playtimeMinutes).toBe(120);
 		expect(merged.dlcs).toHaveLength(2);
+	});
+
+	it('freeGamesNotShared keeps free games only a friend has, without those shared on another store', () => {
+		const free = { currency: 'USD', initial: 0, final: 0, discountPercent: 0, formatted: 'Free' };
+		const onSale = { ...free, initial: 1999, discountPercent: 100 };
+		const shared = [makeGame({ appId: 252950, name: 'Rocket League', price: free })];
+		const candidates = [
+			...shared,
+			makeGame({ appId: 1_999_000_001, name: 'Rocket League™', platform: 'epic', price: free }),
+			makeGame({ appId: 570, name: 'Dota 2', price: free }),
+			makeGame({ appId: 620, name: 'Portal 2', price: onSale }),
+			makeGame({ appId: 548430, name: 'Deep Rock Galactic' })
+		];
+
+		expect(freeGamesNotShared(candidates, shared).map((game) => game.name)).toEqual(['Dota 2']);
 	});
 
 	it('filterPlayableTogether intersects friends across Steam appIds and normalized cross-store titles', () => {
