@@ -1,6 +1,7 @@
 <script lang="ts">
-	import { goto } from '$app/navigation';
+	import { afterNavigate, goto } from '$app/navigation';
 	import { createMutation } from '@tanstack/svelte-query';
+	import ArrowLeft from '@lucide/svelte/icons/arrow-left';
 	import Loader2 from '@lucide/svelte/icons/loader-circle';
 	import Settings2 from '@lucide/svelte/icons/settings-2';
 	import IconButton from '$lib/components/IconButton.svelte';
@@ -18,6 +19,18 @@
 
 	let specs = $derived(sessionStore.playerSpecs ?? DEFAULT_PLAYER_SPECS);
 	let deleteDialogOpen = $state(false);
+
+	let cameFromMatching = $state(false);
+	afterNavigate(({ from }) => {
+		cameFromMatching = from?.url.pathname === '/matching';
+	});
+	let back = $derived(
+		!sessionStore.canBeginMatching
+			? { href: '/', label: m.account_back_home() }
+			: cameFromMatching
+				? { href: '/matching', label: m.account_back_games() }
+				: { href: '/lobby', label: m.account_back_players() }
+	);
 
 	const currencyMutation = createMutation(() => ({
 		mutationFn: (currency: SteamCurrency | null) => sessionStore.setPreferredCurrency(currency)
@@ -42,7 +55,10 @@
 	<AppHeader />
 
 	<div class="mx-auto mt-10 flex max-w-250 flex-col gap-8 px-5 sm:px-10">
-		<h1 class="px-1 text-4xl font-bold tracking-tight">{m.nav_account()}</h1>
+		<div class="flex items-center gap-2">
+			<IconButton label={back.label} icon={ArrowLeft} href={back.href} />
+			<h1 class="text-4xl font-bold tracking-tight">{m.nav_account()}</h1>
+		</div>
 
 		<div
 			class="flex flex-col gap-14 rounded-3xl bg-surface-raised px-6 py-8 shadow-panel sm:px-10 sm:py-10"
