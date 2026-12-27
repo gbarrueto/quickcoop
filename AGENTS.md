@@ -44,6 +44,7 @@ Every visual element, animation, badge, and string must orient the user, communi
 8. **No comma-pivot taglines or sloganized states:** Ban two-beat "keynote cadence" fragments (`[Phrase], [1–3 word tail]`) in headings, subcopy, and labels (avoid _"Your games, together"_, _"GOG, coming later"_, _"Match your games, with ease"_). Never append empty adverbial tails (_", with ease"_, _", in seconds"_, _", at a glance"_, _", all in one place"_), and never turn plain UI states into teasers (use literal labels like `GOG (planned)` or `Unavailable`, or omit unsupported options). Write a single direct clause without dramatic comma pauses.
 9. **One sentence, naming a state:** Explain a section or feature in one sentence, and drop it when the screen already shows it. Show with an icon, a color or a position before writing. Text names a state (`Not owned`, `No imported games`) and does not address the user (_"You don't have it"_, _"Search above to add titles"_). No second sentence that reassures or repeats, and no _"does X, not Y"_ contrasts. Exceptions: errors and notices may say what to do; `/privacy`, the guides and destructive confirmations need more detail.
 10. **App name:** `QuickCoop` in every text and page title. `QCoop` is only the logo and part of `QCoop Connector`.
+11. **Loading states:** A skeleton with the measures of the content (`skeleton` blocks inside `LoadingRegion`), or the current content dimmed while it refreshes. A spinner only inside a button, a field or a small chip.
 
 ## 4. Architecture Document
 
