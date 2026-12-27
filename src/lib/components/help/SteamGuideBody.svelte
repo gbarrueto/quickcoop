@@ -63,19 +63,19 @@
 		<li>
 			{m.guide_privacy_set_to({
 				item: m.guide_privacy_my_profile(),
-				value: m.notice_steam_private_hl2()
+				value: m.guide_steam_public()
 			})}{m.guide_privacy_step2_suffix()}
 		</li>
 		<li>
 			{m.guide_privacy_set_to({
-				item: m.notice_steam_private_hl1(),
-				value: m.notice_steam_private_hl2()
+				item: m.guide_steam_game_details(),
+				value: m.guide_steam_public()
 			})}{m.guide_privacy_step3_suffix()}
 		</li>
 		<li>
 			{m.guide_privacy_set_to({
 				item: m.guide_privacy_friends_list(),
-				value: m.notice_steam_private_hl2()
+				value: m.guide_steam_public()
 			})}
 			{m.guide_privacy_step4_suffix()}
 		</li>

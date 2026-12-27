@@ -167,8 +167,7 @@
 			onfull={() => goTo('full')}
 		>
 			{#snippet intro()}
-				{m.second_desc_prefix()}
-				<strong class="hl-safe">{m.second_desc_hl()}</strong>.
+				{m.second_desc()}
 			{/snippet}
 		</SteamConnectChoice>
 	{:else}
@@ -217,7 +216,6 @@
 					{:else}
 						<SteamPublicLibrary
 							{showSteps}
-							facts={[{ kind: 'yes', text: m.access_fact_nothing_to_paste() }]}
 							privacyStep={m.second_public_library_step2()}
 							read={status
 								? { hidden: status.hidden, gameCount: status.hidden ? 0 : status.games }

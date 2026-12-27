@@ -148,11 +148,7 @@
 				<div>
 					<p class="font-medium text-amber-100">{m.notice_steam_private_title()}</p>
 					<p class="mt-0.5 text-amber-200/85">
-						{m.notice_steam_private_prefix()}
-						<strong class="font-semibold">{m.notice_steam_private_hl1()}</strong>
-						{m.notice_steam_private_mid()}
-						<strong class="font-semibold">{m.notice_steam_private_hl2()}</strong>
-						{m.notice_steam_private_suffix()}
+						{m.notice_steam_private_desc()}
 						<HelpLink topic="privacy" />
 					</p>
 					{@render readWithAccess()}

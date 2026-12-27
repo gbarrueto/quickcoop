@@ -250,10 +250,7 @@
 		{:else}
 			<SteamPublicLibrary
 				{showSteps}
-				facts={[
-					{ kind: 'yes', text: m.access_fact_nothing_to_paste() },
-					{ kind: 'no', text: m.access_fact_no_family_friends() }
-				]}
+				facts={[{ kind: 'no', text: m.access_fact_no_family_friends() }]}
 				privacyStep={m.access_public_library_step2()}
 				read={ownRead}
 				oncheck={checkPublicLibrary}

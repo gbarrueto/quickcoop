@@ -166,9 +166,6 @@
 						<h1 class="text-4xl leading-tight font-bold tracking-tight md:text-5xl">
 							{m.lobby_heading()}
 						</h1>
-						<p class="max-w-130 text-[17px] text-pretty text-foreground/75">
-							{m.lobby_subtitle()}
-						</p>
 					</div>
 
 					<div class="flex w-full flex-1 flex-col items-center justify-center gap-5">

@@ -209,8 +209,8 @@
 	title={pendingGuest
 		? m.auth_link_title()
 		: mode === 'signin'
-			? m.auth_welcome_back()
-			: m.auth_create_title()}
+			? m.auth_tab_signin()
+			: m.auth_submit_create()}
 	onClose={handleClose}
 >
 	{#snippet icon()}
@@ -226,8 +226,7 @@
 	{/snippet}
 	{#snippet subtitle()}
 		{#if pendingGuest}
-			{m.auth_link_desc_prefix()}
-			<strong class="hl">{m.auth_link_desc_hl()}</strong>.
+			{m.auth_link_desc()}
 		{:else}
 			{m.auth_subtitle()}
 		{/if}

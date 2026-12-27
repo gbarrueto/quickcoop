@@ -24,21 +24,10 @@
 	</div>
 	<div class="max-w-md space-y-1">
 		<h3 class="text-base font-semibold text-foreground">{heading}</h3>
-		{#if noUserGames || noSharedGames}
+		{#if noUserGames && libraryStore.ownSteamPrivate}
 			<p class="text-xs text-muted-foreground">
-				{#if noUserGames}
-					{#if libraryStore.ownSteamPrivate}
-						{m.library_empty_private_desc()}
-						<HelpLink topic="privacy" />
-					{:else}
-						{m.library_empty_none_returned()}
-					{/if}
-				{:else}
-					{m.library_empty_no_shared_prefix()}
-					<strong class="hl">{m.library_empty_no_shared_hl1()}</strong>
-					{m.library_empty_no_shared_mid()}
-					<strong class="hl">{m.library_empty_no_shared_hl2()}</strong>{m.library_empty_no_shared_suffix()}
-				{/if}
+				{m.library_empty_private_desc()}
+				<HelpLink topic="privacy" />
 			</p>
 		{/if}
 	</div>

@@ -198,7 +198,6 @@
 
 <AccountSection
 	title={m.account_stores_title()}
-	description={m.account_stores_desc()}
 	bodyClass="flex flex-col gap-7"
 >
 	{@render storeRow(STORES.steam.icon, STORES.steam.name, steamSub, steamActions, steamExtra)}
