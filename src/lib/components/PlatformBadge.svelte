@@ -1,18 +1,21 @@
 <script lang="ts">
 	import * as m from '$lib/paraglide/messages.js';
-	import { SOURCE_META, STORES } from '$lib/platforms';
+	import { SOURCE_META, STORES, type StoreId } from '$lib/platforms';
 	import type { Platform } from '$lib/types';
 
 	let {
 		platform,
 		family = false,
-		account = null
+		account = null,
+		alsoOn = []
 	}: {
 		platform: Platform;
 		/** A Steam game borrowed from the player's Steam family rather than owned. */
 		family?: boolean;
 		/** The player's second account the game comes from, when their main account lacks it. */
 		account?: string | null;
+		/** Other stores where the player has the game too. */
+		alsoOn?: StoreId[];
 	} = $props();
 
 	const CLASSES: Record<Platform, string> = {
@@ -40,6 +43,14 @@
 	></span>
 {/snippet}
 
+{#snippet otherStores()}
+	{#each alsoOn as store (store)}
+		<span class="flex {CLASSES[store]}" title={STORES[store].shortName}>
+			{@render logo(STORES[store].icon, STORES[store].shortName)}
+		</span>
+	{/each}
+{/snippet}
+
 {#if family}
 	<span
 		class="inline-flex items-center gap-1 rounded-full border border-sky-300/40 bg-black/75 py-0.5 pr-2 pl-1.5 text-[10px] font-semibold"
@@ -48,6 +59,7 @@
 	>
 		{@render logo(STORES.steam.icon)}
 		{m.badge_family()}
+		{@render otherStores()}
 	</span>
 {:else}
 	<span
@@ -62,5 +74,6 @@
 		{#if account}
 			<span class="truncate pr-0.5">{account}</span>
 		{/if}
+		{@render otherStores()}
 	</span>
 {/if}

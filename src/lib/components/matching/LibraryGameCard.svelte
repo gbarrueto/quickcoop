@@ -64,6 +64,7 @@
 					platform={game.platform}
 					family={game.platform === 'steam' && matchingStore.borrowedAppIds.has(game.appId)}
 					account={matchingStore.secondAccountOf.get(`${game.platform}:${game.appId}`)}
+					alsoOn={matchingStore.otherStoresOf(game)}
 				/>
 			{/snippet}
 		</GameCover>

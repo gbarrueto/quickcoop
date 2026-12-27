@@ -174,7 +174,7 @@
 
 					<div class="min-w-0 flex-1 space-y-2">
 						<div class="flex flex-wrap items-center gap-1.5">
-							<PlatformBadge platform={game.platform} />
+							<PlatformBadge platform={game.platform} alsoOn={matchingStore.otherStoresOf(game)} />
 							{#if game.rating !== null}
 								<span
 									class="inline-flex items-center gap-1 rounded-full border border-secondary/40 bg-secondary/15 px-2 py-0.5 text-[11px] font-semibold text-secondary"

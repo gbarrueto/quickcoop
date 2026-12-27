@@ -33,7 +33,7 @@ import {
 	type SteamFamily
 } from '$lib/domain/steam-family';
 import * as m from '$lib/paraglide/messages.js';
-import { SOURCE_META } from '$lib/platforms';
+import { SOURCE_META, type StoreId } from '$lib/platforms';
 import { reactiveQuery } from '$lib/query-client.svelte';
 import { familyStore } from '$lib/stores/family.svelte';
 import { friendsStore } from '$lib/stores/friends.svelte';
@@ -213,6 +213,16 @@ class MatchingStore {
 		{ source: 'import', library: toLibrarySnapshot(libraryStore.importedGameCards) },
 		{ source: 'gamepass', library: this.gamePassSnapshot }
 	]);
+
+	/** The stores, besides the one on its card, where the player has the game too. */
+	otherStoresOf(game: GameCard): StoreId[] {
+		const stores = gameSources(game, this.ownSources).flatMap((source) => {
+			if (source === 'import') return [];
+			if (source === 'gamepass') return ['xbox' as const];
+			return [source === 'family' ? ('steam' as const) : source];
+		});
+		return [...new Set<StoreId>(stores)].filter((store) => store !== game.platform);
+	}
 
 	/** The sources to filter by; empty when every game comes from the same one. */
 	availableSources = $derived.by<LibrarySource[]>(() => {
