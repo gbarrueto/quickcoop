@@ -2,6 +2,7 @@
 	import type { Snippet } from 'svelte';
 	import Gamepad2 from '@lucide/svelte/icons/gamepad-2';
 	import type { RunningAuthPopup } from '$lib/auth-popup';
+	import { isHandheld } from '$lib/device';
 	import * as m from '$lib/paraglide/messages.js';
 	import { STORES } from '$lib/platforms';
 
@@ -35,7 +36,7 @@
 
 	const LEVELS = [
 		{ id: 'public', label: m.access_track_public, needs: m.access_fact_public_signin },
-		{ id: 'session', label: m.access_track_full, needs: m.access_fact_full_needs }
+		{ id: 'session', label: m.access_track_full, needs: isHandheld ? m.access_fact_full_needs_pc : m.access_fact_full_needs }
 	] as const;
 
 	let full = $derived(choice === 'session');
@@ -201,9 +202,11 @@
 		<p class="text-center text-sm text-muted-foreground empty:hidden" aria-live="polite">{waiting
 				? m.steam_waiting()
 				: full
-					? ''
+					? isHandheld
+						? m.access_pc_only()
+						: ''
 					: publicHint}</p>
-		<div class="flex h-11 items-center">
+		<div class="flex h-11 items-center" class:hidden={full && isHandheld}>
 			{#if full}
 				<button type="button" onclick={onfull} class="pill-btn is-accent">
 					{m.access_choose_full()}

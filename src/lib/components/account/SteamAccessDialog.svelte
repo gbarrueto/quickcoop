@@ -9,6 +9,7 @@
 	import Unplug from '@lucide/svelte/icons/unplug';
 	import Users from '@lucide/svelte/icons/users';
 	import { runAuthPopup } from '$lib/auth-popup';
+	import { isHandheld } from '$lib/device';
 	import Avatar from '$lib/components/Avatar.svelte';
 	import IconButton from '$lib/components/IconButton.svelte';
 	import Modal from '$lib/components/Modal.svelte';
@@ -357,11 +358,19 @@
 				</p>
 			{/if}
 
-			<div class="flex items-center gap-1 border-t border-border/60 pt-4">
-				<label class="flex flex-1 cursor-pointer items-center gap-2.5 text-sm text-muted-foreground">
-					<Switch checked={showSteps} label={m.access_show_steps()} onchange={toggleSteps} />
-					<span aria-hidden="true">{m.access_show_steps()}</span>
-				</label>
+			<!-- On a phone this step has no instructions to show and nothing to act on. -->
+			<div
+				class="flex items-center gap-1 border-t border-border/60 pt-4"
+				class:hidden={isHandheld && step === 'full'}
+			>
+				{#if isHandheld && level === 'session'}
+					<span class="flex-1"></span>
+				{:else}
+					<label class="flex flex-1 cursor-pointer items-center gap-2.5 text-sm text-muted-foreground">
+						<Switch checked={showSteps} label={m.access_show_steps()} onchange={toggleSteps} />
+						<span aria-hidden="true">{m.access_show_steps()}</span>
+					</label>
+				{/if}
 				{#if access && step === 'home'}
 					<IconButton
 						label={m.access_forget_btn()}
