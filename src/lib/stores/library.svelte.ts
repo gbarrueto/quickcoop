@@ -150,6 +150,11 @@ class LibraryStore {
 	epicGameCount = $derived(
 		this.epicAccountId ? (this.#epicLibraryQuery.current.data?.gamesCount ?? null) : null
 	);
+	/** How many friends the last Epic sync saved, or null when it saved no list. */
+	epicFriendCount = $derived.by(() => {
+		const saved = this.epicAccountId ? this.#epicFriendsQuery.current.data : null;
+		return saved?.synced && saved.friendsSynced ? saved.friends.length : null;
+	});
 	ownSteamFriendsPrivate = $derived(
 		Boolean(this.steamId && this.#steamFriendsQuery.current.data?.isPrivate)
 	);

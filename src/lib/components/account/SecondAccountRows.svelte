@@ -9,7 +9,7 @@
 	import * as m from '$lib/paraglide/messages.js';
 	import { secondAccountsStore } from '$lib/stores/second-accounts.svelte';
 	import DisconnectControl from './DisconnectControl.svelte';
-	import StoreConnectDialog from '$lib/components/landing/StoreConnectDialog.svelte';
+	import EpicDialog from './EpicDialog.svelte';
 	import SecondSteamDialog from './SecondSteamDialog.svelte';
 
 	let { store }: { store: AccountStore } = $props();
@@ -119,9 +119,5 @@
 {#if store === 'steam'}
 	<SecondSteamDialog bind:open={dialogOpen} {updating} />
 {:else}
-	<StoreConnectDialog
-		bind:open={dialogOpen}
-		mode="secondary"
-		updating={updating ? nameOf(updating) : null}
-	/>
+	<EpicDialog bind:open={dialogOpen} second {updating} />
 {/if}

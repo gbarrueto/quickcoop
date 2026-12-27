@@ -5,11 +5,11 @@
 	import { navigating } from '$app/state';
 	import { QueryClientProvider } from '@tanstack/svelte-query';
 	import '../app.css';
+	import EpicDialog from '$lib/components/account/EpicDialog.svelte';
 	import SteamAccessDialog from '$lib/components/account/SteamAccessDialog.svelte';
 	import SteamFamilyDialog from '$lib/components/family/SteamFamilyDialog.svelte';
 	import AuthDialog from '$lib/components/landing/AuthDialog.svelte';
 	import ImportGamesDialog from '$lib/components/landing/ImportGamesDialog.svelte';
-	import StoreConnectDialog from '$lib/components/landing/StoreConnectDialog.svelte';
 	import SpecsDialog from '$lib/components/matching/SpecsDialog.svelte';
 	import * as m from '$lib/paraglide/messages.js';
 	import { queryClient } from '$lib/query-client.svelte';
@@ -63,7 +63,7 @@
 	{@render children()}
 
 	<AuthDialog bind:open={authBinding.get, authBinding.set} />
-	<StoreConnectDialog bind:open={epicBinding.get, epicBinding.set} />
+	<EpicDialog bind:open={epicBinding.get, epicBinding.set} />
 	<ImportGamesDialog bind:open={importBinding.get, importBinding.set} />
 	<SteamFamilyDialog bind:open={familyBinding.get, familyBinding.set} />
 	<SteamAccessDialog bind:open={accessBinding.get, accessBinding.set} />

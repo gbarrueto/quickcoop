@@ -7,12 +7,9 @@
 	import type { SecondAccount } from '$lib/api-client';
 	import { errorMessage } from '$lib/api-errors';
 	import { isHandheld } from '$lib/device';
-	import Avatar from '$lib/components/Avatar.svelte';
 	import IconButton from '$lib/components/IconButton.svelte';
 	import Modal from '$lib/components/Modal.svelte';
-	import Switch from '$lib/components/Switch.svelte';
-	import { getInitials } from '$lib/domain/friends';
-	import { loadLocalState, saveLocalState } from '$lib/domain/local-state';
+	import { loadLocalState } from '$lib/domain/local-state';
 	import { formatGameCount } from '$lib/format';
 	import * as m from '$lib/paraglide/messages.js';
 	import { STORES } from '$lib/platforms';
@@ -20,12 +17,14 @@
 	import { secondAccountsStore } from '$lib/stores/second-accounts.svelte';
 	import { steamAccessLevelLabel } from '$lib/stores/steam-access.svelte';
 	import { type SteamAccountToConfirm, type SteamReadInput } from '$lib/steam-session';
+	import ShowStepsSwitch from './ShowStepsSwitch.svelte';
 	import SteamAccessTrack from './SteamAccessTrack.svelte';
 	import SteamAccountConfirm from './SteamAccountConfirm.svelte';
 	import SteamConnectChoice from './SteamConnectChoice.svelte';
 	import SteamPublicLibrary from './SteamPublicLibrary.svelte';
 	import SteamSessionForms from './SteamSessionForms.svelte';
-	import SteamSyncStatus from './SteamSyncStatus.svelte';
+	import SyncHeader from './SyncHeader.svelte';
+	import SyncStatus from './SyncStatus.svelte';
 
 	let {
 		open = $bindable(false),
@@ -72,11 +71,6 @@
 		step = next;
 		error = null;
 		switchingAccount = false;
-	}
-
-	function toggleSteps() {
-		showSteps = !showSteps;
-		saveLocalState({ showSteamSteps: showSteps });
 	}
 
 	async function showSignedAccount(steamId: string | null): Promise<string | null> {
@@ -179,25 +173,17 @@
 				</div>
 				{@render sessionForms()}
 			{:else if account}
-				<div class="flex items-center gap-3 pr-8">
-					<Avatar
-						seed={account.accountId}
-						initials={getInitials(name)}
-						url={null}
-						class="h-12 w-12 text-base ring-2 ring-secondary/60"
-					/>
-					<div class="flex min-w-0 flex-col gap-0.5">
-						<h2 class="text-lg font-semibold">{m.access_sync_title()}</h2>
-						<p class="text-sm text-muted-foreground">
-							{m.account_name_level({
-								name,
-								level: steamAccessLevelLabel(full ? 'session' : 'public')
-							})}
-						</p>
-					</div>
-				</div>
+				<SyncHeader
+					title={m.access_sync_title()}
+					subtitle={m.account_name_level({
+						name,
+						level: steamAccessLevelLabel(full ? 'session' : 'public')
+					})}
+					account={{ id: account.accountId, name, avatar: null }}
+					icon={STORES.steam.icon}
+				/>
 
-				<SteamSyncStatus
+				<SyncStatus
 					status={status && !status.hidden
 						? { games: status.games, friends: null, at: status.at }
 						: null}
@@ -239,12 +225,9 @@
 			{/if}
 
 			{#if !(isHandheld && (step === 'full' || full))}
-				<label
-					class="flex cursor-pointer items-center gap-2.5 border-t border-border/60 pt-4 text-sm text-muted-foreground"
-				>
-					<Switch checked={showSteps} label={m.access_show_steps()} onchange={toggleSteps} />
-					<span aria-hidden="true">{m.access_show_steps()}</span>
-				</label>
+				<div class="flex border-t border-border/60 pt-4">
+					<ShowStepsSwitch bind:checked={showSteps} />
+				</div>
 			{/if}
 		</div>
 	{/if}
