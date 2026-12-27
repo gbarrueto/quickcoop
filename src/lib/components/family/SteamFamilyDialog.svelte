@@ -1,6 +1,8 @@
 <script lang="ts">
 	import { createMutation } from '@tanstack/svelte-query';
-	import { Download, Plus, Search } from '@lucide/svelte';
+	import Download from '@lucide/svelte/icons/download';
+	import Plus from '@lucide/svelte/icons/plus';
+	import Search from '@lucide/svelte/icons/search';
 	import Avatar from '$lib/components/Avatar.svelte';
 	import Modal from '$lib/components/Modal.svelte';
 	import SearchField from '$lib/components/SearchField.svelte';

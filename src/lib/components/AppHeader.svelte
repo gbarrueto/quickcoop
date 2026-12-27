@@ -1,6 +1,8 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
-	import { ChevronDown, Gamepad2, Globe } from '@lucide/svelte';
+	import ChevronDown from '@lucide/svelte/icons/chevron-down';
+	import Gamepad2 from '@lucide/svelte/icons/gamepad-2';
+	import Globe from '@lucide/svelte/icons/globe';
 	import { page } from '$app/state';
 	import Select from '$lib/components/Select.svelte';
 	import { getInitials } from '$lib/domain/friends';

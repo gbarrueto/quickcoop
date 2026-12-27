@@ -1,3 +1,13 @@
+<script lang="ts" module>
+	import type { CoverSize } from '$lib/cover-loading';
+
+	/** Cover size for one card; `sizes` follows the grid's 2 / 3 / 4 / 5 columns. */
+	export const CARD_COVER: CoverSize = {
+		width: 480,
+		sizes: '(min-width: 1536px) 20vw, (min-width: 1280px) 25vw, (min-width: 640px) 33vw, 50vw'
+	};
+</script>
+
 <script lang="ts">
 	import type { Snippet } from 'svelte';
 	import PlatformBadge from '$lib/components/PlatformBadge.svelte';
@@ -8,15 +18,15 @@
 
 	let {
 		game,
-		showCover,
+		deferCover,
 		overlay,
 		showPrice = true,
 		dimmed = false,
 		onSelectGame
 	}: {
 		game: GameCard;
-		/** False while the grid scrolls fast: the cover shows a skeleton instead of decoding. */
-		showCover: boolean;
+		/** Leaves a cover that was never loaded as a placeholder, while the grid scrolls fast. */
+		deferCover: boolean;
 		/** Drawn over the bottom of the cover. */
 		overlay?: Snippet<[GameCard]>;
 		showPrice?: boolean;
@@ -24,10 +34,6 @@
 		dimmed?: boolean;
 		onSelectGame: (game: GameCard) => void;
 	} = $props();
-
-	/** Cover width for one card; `sizes` follows the grid's 2 / 3 / 4 / 5 columns. */
-	const COVER_WIDTH = 480;
-	const COVER_SIZES = '(min-width: 1536px) 20vw, (min-width: 1280px) 25vw, (min-width: 640px) 33vw, 50vw';
 
 	let formattedPrice = $derived(
 		storePricesStore.formattedPrice(game.platform === 'steam' ? game.appId : null, game.price)
@@ -46,9 +52,9 @@
 		<GameCover
 			url={game.imageUrl}
 			alt={game.name}
-			width={COVER_WIDTH}
-			sizes={COVER_SIZES}
-			deferred={!showCover}
+			{...CARD_COVER}
+			lazy={false}
+			deferred={deferCover}
 			rating={game.rating}
 			price={showPrice ? formattedPrice : null}
 			chipSize="sm"
@@ -58,6 +64,7 @@
 					platform={game.platform}
 					family={game.platform === 'steam' && matchingStore.borrowedAppIds.has(game.appId)}
 					account={matchingStore.secondAccountOf.get(`${game.platform}:${game.appId}`)}
+					alsoOn={matchingStore.otherStoresOf(game)}
 				/>
 			{/snippet}
 		</GameCover>

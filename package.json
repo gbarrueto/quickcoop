@@ -9,7 +9,7 @@
 		"build": "vite build",
 		"preview": "vite preview",
 		"check": "pnpm i18n:compile && svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
-		"i18n:compile": "paraglide-js compile --project ./project.inlang",
+		"i18n:compile": "paraglide-js compile --project ./project.inlang --output-structure locale-modules",
 		"lint": "oxlint",
 		"lint:fix": "oxlint --fix",
 		"format": "oxfmt",

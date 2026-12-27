@@ -1,6 +1,8 @@
 <script lang="ts">
 	import { createMutation } from '@tanstack/svelte-query';
-	import { CircleCheckBig, Info, RefreshCw } from '@lucide/svelte';
+	import CircleCheckBig from '@lucide/svelte/icons/circle-check-big';
+	import Info from '@lucide/svelte/icons/info';
+	import RefreshCw from '@lucide/svelte/icons/refresh-cw';
 	import { api, unwrap } from '$lib/api-client';
 	import Modal from '$lib/components/Modal.svelte';
 	import TimedNotice from '$lib/components/TimedNotice.svelte';

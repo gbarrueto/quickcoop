@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { ArrowLeft } from '@lucide/svelte';
+	import ArrowLeft from '@lucide/svelte/icons/arrow-left';
 	import SteamGuideBody from '$lib/components/help/SteamGuideBody.svelte';
 	import { STEAM_GUIDES } from '$lib/components/help/steam-guide-topics';
 	import * as m from '$lib/paraglide/messages.js';

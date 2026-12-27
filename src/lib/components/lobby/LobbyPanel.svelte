@@ -1,6 +1,9 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
-	import { ChevronDown, LogIn, Plug, RefreshCw } from '@lucide/svelte';
+	import ChevronDown from '@lucide/svelte/icons/chevron-down';
+	import LogIn from '@lucide/svelte/icons/log-in';
+	import Plug from '@lucide/svelte/icons/plug';
+	import RefreshCw from '@lucide/svelte/icons/refresh-cw';
 	import IconButton from '$lib/components/IconButton.svelte';
 	import Switch from '$lib/components/Switch.svelte';
 	import SteamFamilyControl from '$lib/components/family/SteamFamilyControl.svelte';

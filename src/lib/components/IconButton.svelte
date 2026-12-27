@@ -1,5 +1,6 @@
 <script lang="ts">
-	import { Loader2, type Icon as LucideIcon } from '@lucide/svelte';
+	import Loader2 from '@lucide/svelte/icons/loader-circle';
+	import type { Icon as LucideIcon } from '@lucide/svelte';
 	import type { HTMLButtonAttributes } from 'svelte/elements';
 	import Tooltip from './Tooltip.svelte';
 
@@ -8,6 +9,7 @@
 		icon: Icon,
 		danger = false,
 		selected = false,
+		selectedColor,
 		busy = false,
 		href,
 		count = 0,
@@ -16,11 +18,14 @@
 	}: {
 		/** Accessible name, also shown as the tooltip on hover and keyboard focus. */
 		label: string;
-		icon: typeof LucideIcon;
+		/** An icon, or the address of a store logo, painted in the text color. */
+		icon: typeof LucideIcon | string;
 		/** Destructive action: neutral at rest, red on hover and focus. */
 		danger?: boolean;
 		/** Filled with the accent color, for an item that is part of the current choice. */
 		selected?: boolean;
+		/** Fills the selected button in place of the accent color. */
+		selectedColor?: string;
 		/** Shows a spinner in place of the icon. */
 		busy?: boolean;
 		/** Renders a link to this address instead of a button. */
@@ -48,6 +53,7 @@
 		type={href ? undefined : 'button'}
 		aria-label={name}
 		class="pill-btn is-icon relative {danger ? 'is-danger' : ''} {selected ? 'is-selected' : ''}"
+		style:--selected-color={selectedColor}
 		onpointerenter={(event: PointerEvent) => {
 			if (event.pointerType === 'mouse' && button) tooltip?.showSoon(button);
 		}}
@@ -61,6 +67,12 @@
 	>
 		{#if busy}
 			<Loader2 class="h-4.5 w-4.5 animate-spin motion-reduce:animate-none" />
+		{:else if typeof Icon === 'string'}
+			<span
+				aria-hidden="true"
+				class="h-4.5 w-4.5 bg-current"
+				style="mask: url({Icon}) center / contain no-repeat"
+			></span>
 		{:else}
 			<Icon class="h-4.5 w-4.5" />
 		{/if}
