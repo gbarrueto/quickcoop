@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { OptimisticTracker } from '../src/lib/domain/optimistic';
 
 describe('OptimisticTracker', () => {
@@ -144,6 +144,8 @@ describe('OptimisticTracker', () => {
 			received.push('hide');
 			await new Promise<void>((resolve) => (answerFirst = resolve));
 		});
+		// It has left by the time the player changes their mind.
+		await vi.waitFor(() => expect(received).toEqual(['hide']));
 		const middle = tracker.begin('game:a', false);
 		const skipped = tracker.send(middle, async () => received.push('show, replaced'));
 		const last = tracker.begin('game:a', false);
