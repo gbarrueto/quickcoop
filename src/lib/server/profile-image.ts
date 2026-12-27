@@ -1,5 +1,4 @@
 import { and, eq, isNull, ne, or } from 'drizzle-orm';
-import sharp from 'sharp';
 import type { ProfileImageSource } from '$lib/types';
 import { user as userTable } from './db/schema';
 import type { ServerDeps } from './deps';
@@ -144,6 +143,8 @@ export async function processProfileImage(input: Buffer): Promise<Buffer> {
 	}
 
 	try {
+		// Loaded on use: its native library would slow the cold start of every other route.
+		const { default: sharp } = await import('sharp');
 		const metadata = await sharp(input, {
 			limitInputPixels: PROFILE_IMAGE_MAX_INPUT_PIXELS,
 			failOn: 'error'

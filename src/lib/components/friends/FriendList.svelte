@@ -2,7 +2,6 @@
 	import TimedNotice from '$lib/components/TimedNotice.svelte';
 	import Check from '@lucide/svelte/icons/check';
 	import Link2 from '@lucide/svelte/icons/link-2';
-	import Loader2 from '@lucide/svelte/icons/loader-circle';
 	import Lock from '@lucide/svelte/icons/lock';
 	import Plus from '@lucide/svelte/icons/plus';
 	import Send from '@lucide/svelte/icons/send';
@@ -13,6 +12,7 @@
 	import SearchField from '$lib/components/SearchField.svelte';
 	import HelpLink from '$lib/components/help/HelpLink.svelte';
 	import LinkAccountDialog from '$lib/components/friends/LinkAccountDialog.svelte';
+	import FriendRowsSkeleton from './FriendRowsSkeleton.svelte';
 	import FriendIdentity from './FriendIdentity.svelte';
 	import { identityKey } from '$lib/domain/matching';
 	import { getProfileDisplayName } from '$lib/domain/friends';
@@ -95,9 +95,7 @@
 		class="-ml-2 flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto pl-2"
 	>
 		{#if libraryStore.isAnyFriendsLoading && friendsStore.friends.length === 0}
-			<div class="flex items-center justify-center gap-2 py-10 text-sm text-muted-foreground">
-				<Loader2 class="h-4 w-4 animate-spin motion-reduce:animate-none" />{m.friends_loading()}
-			</div>
+			<FriendRowsSkeleton />
 		{:else if filteredFriends.length === 0}
 			<div class="flex flex-col items-center gap-2 py-10 text-center">
 				<Users class="h-5 w-5 text-muted-foreground" />

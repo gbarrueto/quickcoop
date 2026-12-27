@@ -2,6 +2,7 @@ import { browser } from '$app/environment';
 import { api, unwrap, type GameVisibilityResponse, type HiddenGame } from '$lib/api-client';
 import { errorMessage } from '$lib/api-errors';
 import { gameMatchKey } from '$lib/domain/matching';
+import { OptimisticTracker } from '$lib/domain/optimistic';
 import * as m from '$lib/paraglide/messages.js';
 import { queryClient, reactiveQuery } from '$lib/query-client.svelte';
 import { sessionStore } from '$lib/stores/session.svelte';
@@ -10,13 +11,62 @@ const visibilityKey = (userId: string) => ['me', 'game-visibility', userId] as c
 
 const EMPTY_VISIBILITY: GameVisibilityResponse = { showAdultGames: false, hiddenGames: [] };
 
+type VisibilityPatch =
+	| { kind: 'adult'; show: boolean }
+	| { kind: 'hide'; game: HiddenGame }
+	| { kind: 'show'; matchKey: string };
+
+function applyVisibilityPatch(
+	base: GameVisibilityResponse,
+	patch: VisibilityPatch
+): GameVisibilityResponse {
+	if (patch.kind === 'adult') {
+		return { ...base, showAdultGames: patch.show };
+	}
+	if (patch.kind === 'hide') {
+		if (base.hiddenGames.some((game) => game.matchKey === patch.game.matchKey)) return base;
+		return {
+			...base,
+			hiddenGames: [...base.hiddenGames, patch.game].toSorted((a, b) =>
+				a.name.localeCompare(b.name)
+			)
+		};
+	}
+	return {
+		...base,
+		hiddenGames: base.hiddenGames.filter((game) => game.matchKey !== patch.matchKey)
+	};
+}
+
+function applyVisibilityPatches(
+	base: GameVisibilityResponse,
+	patches: ReadonlyMap<string, VisibilityPatch>
+): GameVisibilityResponse {
+	let next = base;
+	for (const patch of patches.values()) {
+		next = applyVisibilityPatch(next, patch);
+	}
+	return next;
+}
+
 class GameVisibilityStore {
+	private optimistic = new OptimisticTracker<Record<string, VisibilityPatch>>();
+	private pending = $state<ReadonlyMap<string, VisibilityPatch>>(new Map());
+
 	#query = reactiveQuery<GameVisibilityResponse>(() => {
 		const userId = sessionStore.user?.id ?? null;
 		return {
 			queryKey: visibilityKey(userId ?? ''),
-			queryFn: () => unwrap(api.me['game-visibility'].$get()),
-			// The player's own changes keep it current; a refetch could undo one still on its way.
+			queryFn: async () => {
+				const key = visibilityKey(userId ?? '');
+				const read = this.optimistic.beginRead();
+				const data = await unwrap(api.me['game-visibility'].$get());
+				if (!this.optimistic.canApplyRead(read)) {
+					return queryClient.getQueryData<GameVisibilityResponse>(key) ?? data;
+				}
+				return data;
+			},
+			// Player edits keep this current; a background refetch could undo an in-flight write.
 			staleTime: Infinity,
 			enabled: browser && Boolean(userId)
 		};
@@ -25,15 +75,15 @@ class GameVisibilityStore {
 	/** The game hidden last, while the player can still undo it. */
 	lastHidden = $state<HiddenGame | null>(null);
 	private mutationError = $state<string | null>(null);
-	/** Changes sent and not answered yet. */
-	private pending = 0;
-	/** Bumped to drop answers that a sign-out replaced. */
-	private seq = 0;
 
-	showAdultGames = $derived(
-		sessionStore.user ? (this.#query.current.data?.showAdultGames ?? false) : false
+	private current = $derived(
+		sessionStore.user
+			? applyVisibilityPatches(this.#query.current.data ?? EMPTY_VISIBILITY, this.pending)
+			: EMPTY_VISIBILITY
 	);
-	hiddenGames = $derived(sessionStore.user ? (this.#query.current.data?.hiddenGames ?? []) : []);
+
+	showAdultGames = $derived(this.current.showAdultGames);
+	hiddenGames = $derived(this.current.hiddenGames);
 	hiddenKeys = $derived(new Set(this.hiddenGames.map((game) => game.matchKey)));
 	loading = $derived(Boolean(sessionStore.user && this.#query.current.isLoading));
 	error = $derived(
@@ -44,9 +94,9 @@ class GameVisibilityStore {
 	);
 
 	constructor() {
-		sessionStore.registerLogoutCleanup(() => {
-			this.seq += 1;
-			this.pending = 0;
+		sessionStore.registerUserChangeCleanup(() => {
+			this.optimistic.reset();
+			this.pending = this.optimistic.snapshot();
 			this.mutationError = null;
 			this.lastHidden = null;
 		});
@@ -57,30 +107,17 @@ class GameVisibilityStore {
 		return !this.hiddenKeys.has(gameMatchKey(game));
 	}
 
-	private setLocal(
-		userId: string,
-		update: (current: GameVisibilityResponse) => GameVisibilityResponse
-	): void {
-		// A read still on its way would overwrite this change when it lands.
-		void queryClient.cancelQueries({ queryKey: visibilityKey(userId) });
-		queryClient.setQueryData<GameVisibilityResponse>(visibilityKey(userId), (current) =>
-			update(current ?? EMPTY_VISIBILITY)
-		);
-	}
-
-	/**
-	 * Hides `game` from every library of the player. The change shows at once; if the server refuses
-	 * it, the saved choices load again and `error` says why.
-	 */
+	/** Hides `game` optimistically; rolls back and sets `error` if the server refuses it. */
 	hide(game: { name: string }): void {
 		const userId = sessionStore.user?.id;
 		const key = gameMatchKey(game);
 		if (!userId || !key || this.hiddenKeys.has(key)) return;
 		const hidden: HiddenGame = { matchKey: key, name: game.name, hiddenAt: Date.now() };
-		this.setLocal(userId, (cur) => ({ ...cur, hiddenGames: [...cur.hiddenGames, hidden] }));
 		this.lastHidden = hidden;
 		void this.save(
 			userId,
+			`game:${key}`,
+			{ kind: 'hide', game: hidden },
 			() => unwrap(api.me['hidden-games'].$post({ json: { name: game.name } })),
 			m.store_err_hide_game()
 		);
@@ -90,13 +127,11 @@ class GameVisibilityStore {
 	show(matchKey: string): void {
 		const userId = sessionStore.user?.id;
 		if (!userId) return;
-		this.setLocal(userId, (cur) => ({
-			...cur,
-			hiddenGames: cur.hiddenGames.filter((game) => game.matchKey !== matchKey)
-		}));
 		if (this.lastHidden?.matchKey === matchKey) this.lastHidden = null;
 		void this.save(
 			userId,
+			`game:${matchKey}`,
+			{ kind: 'show', matchKey },
 			() =>
 				unwrap(
 					api.me['hidden-games'][':matchKey'].$delete({
@@ -108,56 +143,55 @@ class GameVisibilityStore {
 		);
 	}
 
+	/** Toggles adult games optimistically; libraries load again once the latest change settles. */
 	setShowAdultGames(show: boolean): void {
 		const userId = sessionStore.user?.id;
 		if (!userId) return;
-		this.setLocal(userId, (cur) => ({ ...cur, showAdultGames: show }));
 		void this.save(
 			userId,
+			'adult',
+			{ kind: 'adult', show },
 			() => unwrap(api.me['game-visibility'].$patch({ json: { showAdultGames: show } })),
 			m.store_err_save_setting(),
 			true
 		);
 	}
 
-	/**
-	 * Sends one change already shown on screen. The server's answer replaces the local choices only
-	 * when no other change is on its way, so a later change is not undone by an earlier answer.
-	 */
 	private async save(
 		userId: string,
+		key: string,
+		patch: VisibilityPatch,
 		request: () => Promise<GameVisibilityResponse>,
 		fallback: string,
 		reloadLibraries = false
 	): Promise<void> {
-		const seq = this.seq;
-		this.pending += 1;
+		void queryClient.cancelQueries({ queryKey: visibilityKey(userId) });
+		const op = this.optimistic.begin(key, patch);
+		this.pending = this.optimistic.snapshot();
 		this.mutationError = null;
-		let ok = false;
 		try {
-			const res = await request();
-			if (seq !== this.seq) return;
-			ok = true;
-			if (this.pending === 1) queryClient.setQueryData(visibilityKey(userId), res);
-		} catch (err: unknown) {
-			if (seq !== this.seq) return;
-			this.mutationError = errorMessage(err, fallback);
-			this.lastHidden = null;
-		} finally {
-			if (seq === this.seq) this.pending -= 1;
-		}
-		if (!ok) {
-			if (this.pending === 0) {
-				await queryClient.invalidateQueries({ queryKey: visibilityKey(userId) });
+			const res = await this.optimistic.send(op, request);
+			if (sessionStore.user?.id !== userId) return;
+			const outcome = this.optimistic.commit(op);
+			this.pending = this.optimistic.snapshot();
+			if (!outcome.applied) return;
+			queryClient.setQueryData<GameVisibilityResponse>(visibilityKey(userId), (current) =>
+				outcome.isolated ? res : applyVisibilityPatch(current ?? res, outcome.value)
+			);
+			if (reloadLibraries && outcome.settled) {
+				await Promise.all([
+					queryClient.invalidateQueries({ queryKey: ['steam'] }),
+					queryClient.invalidateQueries({ queryKey: ['epic'] }),
+					queryClient.invalidateQueries({ queryKey: ['second-accounts'] })
+				]);
 			}
-			return;
-		}
-		if (reloadLibraries) {
-			await Promise.all([
-				queryClient.invalidateQueries({ queryKey: ['steam'] }),
-				queryClient.invalidateQueries({ queryKey: ['epic'] }),
-				queryClient.invalidateQueries({ queryKey: ['second-accounts'] })
-			]);
+		} catch (err: unknown) {
+			if (sessionStore.user?.id !== userId) return;
+			if (!this.optimistic.rollback(op)) return;
+			this.pending = this.optimistic.snapshot();
+			this.mutationError = errorMessage(err, fallback);
+			// Clearing the undo toast lets notices surface the rollback error immediately.
+			this.lastHidden = null;
 		}
 	}
 }

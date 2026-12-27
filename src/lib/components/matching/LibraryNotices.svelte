@@ -42,7 +42,7 @@
 	);
 
 	let activeNotice = $derived.by(() => {
-		if (gameVisibilityStore.error) {
+		if (gameVisibilityStore.error || sessionStore.specsError) {
 			return { kind: 'visibility' as const, tone: 'error' as const, role: 'alert' as const };
 		}
 		if (libraryStore.loadError) {
@@ -133,7 +133,7 @@
 		>
 			<tone.Icon class="h-4 w-4 shrink-0 {tone.icon}" />
 			{#if activeNotice.kind === 'visibility'}
-				<span>{gameVisibilityStore.error}</span>
+				<span>{gameVisibilityStore.error ?? sessionStore.specsError}</span>
 			{:else if activeNotice.kind === 'load'}
 				<span class="flex-1">{libraryStore.loadError}</span>
 				<button

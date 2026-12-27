@@ -1,8 +1,8 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
 	import Gamepad2 from '@lucide/svelte/icons/gamepad-2';
-	import Loader2 from '@lucide/svelte/icons/loader-circle';
 	import Sparkles from '@lucide/svelte/icons/sparkles';
+	import LoadingRegion from '$lib/components/LoadingRegion.svelte';
 	import GameCover from '$lib/components/GameCover.svelte';
 	import Modal from '$lib/components/Modal.svelte';
 	import { gameMatchKey, mergeUniqueStrings } from '$lib/domain/matching';
@@ -159,10 +159,25 @@
 			</section>
 		{/if}
 		{#if libraryStore.loadingRecommendations && matchingStore.recommendedGames.length === 0}
-			<div class="flex flex-col items-center justify-center gap-2 py-14 text-muted-foreground">
-				<Loader2 class="h-6 w-6 animate-spin text-quaternary" />
-				<span class="text-xs">{m.recs_loading()}</span>
-			</div>
+			<LoadingRegion label={m.recs_loading()} class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+				{#each Array.from({ length: 4 }) as _, index (index)}
+					<div
+						class="overflow-hidden rounded-xl border border-border/50 bg-background/40"
+						style:--i={index}
+					>
+						<span class="skeleton aspect-[16/9] w-full rounded-none"></span>
+						<div class="flex flex-col gap-2.5 p-3.5">
+							<span class="skeleton h-4 w-2/3"></span>
+							<span class="flex gap-1">
+								<span class="skeleton h-5 w-14 rounded-md"></span>
+								<span class="skeleton h-5 w-20 rounded-md"></span>
+							</span>
+							<span class="skeleton h-3 w-full"></span>
+							<span class="skeleton h-3 w-4/5"></span>
+						</div>
+					</div>
+				{/each}
+			</LoadingRegion>
 		{:else if recommended.length === 0 && matchingStore.almostOwnedGames.length === 0 && matchingStore.wishedGames.length === 0}
 			<div class="flex flex-col items-center justify-center gap-2 py-14 text-center">
 				<Gamepad2 class="h-7 w-7 text-muted-foreground/70" />

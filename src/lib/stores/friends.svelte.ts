@@ -289,7 +289,7 @@ class FriendsStore {
 			this.selectedRequests,
 			this.#identityQueries.current,
 			(req) => req.key,
-			(res) => (res.isLoading ? true : undefined)
+			(res) => (res.isPending ? true : undefined)
 		)
 	);
 
@@ -350,8 +350,8 @@ class FriendsStore {
 	);
 
 	isLoadingAnySelectedFriend = $derived(
-		this.#identityQueries.current.some((res) => res.isLoading) ||
-			this.#secondQueries.current.some((res) => res.isLoading)
+		this.#identityQueries.current.some((res) => res.isPending) ||
+			this.#secondQueries.current.some((res) => res.isPending)
 	);
 
 	selectedFriendNotices = $derived<FriendNotice[]>(
@@ -432,7 +432,11 @@ class FriendsStore {
 		// Account links are rebuilt from QuickCoop accounts on every load; only manual links are kept.
 		const mergedFriendGroups: MergedFriendGroup[] = friends
 			.filter((profile) => hasLocalLinks(profile))
-			.map((profile) => ({ profileId: profile.profileId, identities: profile.identities }));
+			.map((profile) => ({
+				profileId: profile.profileId,
+				// The friend's image can change or be deleted at any time: it always comes from the server.
+				identities: profile.identities.map(({ qcoopProfileImage: _, ...identity }) => identity)
+			}));
 		this.mergedGroups = mergedFriendGroups;
 		saveLocalState({ mergedFriendGroups });
 	}
