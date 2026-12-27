@@ -46,6 +46,7 @@ Ambas bases están en el grupo `us-east` de Turso (`aws-us-east-1`, Virginia), l
 | `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN` | Base del entorno (tabla de arriba). Sin ellas se usa `file:local.db`, salvo en Vercel, donde el build falla |
 | `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`  | Sesiones. `TOKEN_ENCRYPTION_KEY` sirve de respaldo solo para firmar la prueba de Steam                      |
 | `PUBLIC_APP_URL`, `VERCEL_URL`           | Origen público para OpenID y para el `postMessage` de los popups                                            |
+| `VERCEL_BRANCH_URL`                      | La define Vercel. Dirección de la rama en una vista previa; se acepta para iniciar sesión                   |
 | `STEAM_API_KEY`                          | Clave de la Web API de Steam (ver [sección 6.1](#61-la-clave-de-la-web-api))                                |
 | `EPIC_CLIENT_ID`, `EPIC_CLIENT_SECRET`   | Cliente OAuth público del Epic Games Launcher (valores por defecto en el código)                            |
 | `IGDB_CLIENT_ID`, `IGDB_CLIENT_SECRET`   | Enriquecimiento opcional con IGDB                                                                           |
@@ -295,6 +296,8 @@ Un usuario con cuenta puede dar a QuickCoop acceso a su propia cuenta de Steam d
 1. **QCoop Connector:** entrega el valor de la cookie `steamLoginSecure` de `store.steampowered.com`, solo si es de la cuenta vinculada (o de la que tenga sesión, si no hay ninguna vinculada).
 2. **`steamLoginSecure` pegado (avanzado).**
 
+En un teléfono o tableta (`isHandheld` en `src/lib/device.ts`, por el navegador y no por el ancho) no se ofrece ninguna de las dos: los navegadores móviles no tienen la extensión ni las herramientas de desarrollo. El diálogo indica que la lectura se hace en un PC; con cuenta, lo leído aparece también en el teléfono.
+
 El servidor comprueba que la sesión sea de la cuenta vinculada (`sub` del JWT) y que no haya vencido (`exp` del JWT; una vencida se rechaza con `access_session_expired` sin consultar a Steam), usa la sesión y la descarta. Si Steam responde 401 o 403, el error es `steam_session_rejected` (sesión cerrada o anulada). Con QCoop Connector, el diálogo muestra esos errores con un texto que pide renovar la sesión en la tienda de Steam en vez de pegar una clave. Si el usuario no tiene Steam vinculado, una sesión vincula la cuenta de su `sub`, reemplazando el inicio de sesión con Steam: solo después de que Steam respondió a `IFriendsListService/GetFriendsList` (una respuesta sin amigos también cuenta), que solo contesta a una sesión válida de su dueño (`GetOwnedGames` puede contestar una biblioteca pública aunque la sesión sea falsa). Antes de vincular, el diálogo muestra el nombre y el avatar de esa cuenta (`POST /api/steam/access/account`, que lee el `sub`, rechaza una cuenta que ya tiene otro usuario o que es adicional del mismo usuario, y no guarda nada) y pregunta si es la cuenta que quiere conectar; "No, usar otra cuenta" abre la tienda de Steam en otra pestaña y explica cómo cerrar sesión ahí. Una cuenta de Steam ya vinculada a otro usuario se rechaza (409). Quien no quiera dar acceso puede vincular Steam con el inicio de sesión de Steam desde el mismo diálogo. Lo leído reemplaza la lectura anterior; una lectura sin la lista de amigos conserva la guardada. Uso:
 
 - `GET /api/steam/library` usa Steam en vivo; si Steam la oculta, la guardada (campo `savedAt`).
@@ -331,7 +334,7 @@ Epic no ofrece registro de apps de terceros para leer bibliotecas. QuickCoop usa
 ### 7.2 Sincronización sin guardar tokens
 
 1. El usuario inicia sesión en Epic y abre `epicgames.com/id/api/redirect?clientId=...&responseType=code`, que muestra un `authorizationCode`.
-2. El código llega a QuickCoop pegado a mano o por QCoop Connector.
+2. El código llega a QuickCoop pegado a mano o por QCoop Connector. A mano sirve el código solo o todo el texto de la página (`epicCodeFrom`), porque en un teléfono es difícil seleccionar una parte.
 3. `POST /api/epic/sync` cambia el código por un `access_token` en memoria y lee:
    - la biblioteca (`library-service`, hasta 25 páginas, sin el namespace `ue`);
    - los datos base y la relación DLC→juego en `catalog/bulk`, de a 50;
@@ -532,6 +535,7 @@ Extensión MV3 publicada en Chrome Web Store (mismo id que la antigua extensión
 | 2026-12-27 | Un amigo de Epic sin cuenta en QuickCoop no se puede agregar ni vincular desde la lista de amigos: su biblioteca no se puede leer. En su lugar se copia un enlace a la página de inicio, sin datos de nadie | `feat/epic-friend-invite` |
 | 2026-12-27 | Caché persistente en IndexedDB (`quickcoop-query-cache`) solo para bibliotecas propias (Steam, Epic, Game Pass y cuentas adicionales) marcadas explícitamente por `meta`, separadas por dueño (`user:<id>` o `guest`) tras confirmar `/api/me`; se restauran invalidadas para mostrarlas al abrir y revalidar siempre contra el servidor, sin guardar datos de amigos ni errores | `feat/persist-library-cache` |
 | 2026-12-27 | Recomendaciones por lista de deseados de Steam (`POST /api/steam/wishlists`): leídas en vivo con `IWishlistService/GetWishlist/v1` sin persistir en base, `kv_cache`, IndexedDB ni `localStorage` (solo caché breve en memoria del proceso tras validar `canSeeSteamLibrary` por cada cuenta), con visibilidad de dueño y de quien mira, y dominio puro (`buildWishlistRecommendations`) que cuenta una vez a cada amigo con cuentas unidas y excluye jugables por todos, gratis, no co-op, `almostOwnedGames` y "No disponible" | `feat/wishlist-interest` |
+| 2026-12-27 | En teléfonos y tabletas el acceso completo a Steam no se ofrece y se remite al PC; Epic sigue disponible con el código pegado. Se detecta por el navegador, porque una ventana angosta en un PC sí puede usar la extensión | `feat/mobile-connection` |
 
 ### Pendiente conocido
 

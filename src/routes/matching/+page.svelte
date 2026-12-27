@@ -2,6 +2,7 @@
 	import type { ComponentProps, Snippet } from 'svelte';
 	import { goto } from '$app/navigation';
 	import Filter from '@lucide/svelte/icons/funnel';
+	import Cpu from '@lucide/svelte/icons/cpu';
 	import Loader2 from '@lucide/svelte/icons/loader-circle';
 	import Sparkles from '@lucide/svelte/icons/sparkles';
 	import Users from '@lucide/svelte/icons/users';
@@ -210,9 +211,11 @@
 			<button
 				type="button"
 				onclick={() => (sessionStore.activeDialog = 'specs')}
+				aria-label={m.matching_my_specs()}
 				class="nav-link"
 			>
-				{m.matching_my_specs()}
+				<Cpu class="h-5 w-5 sm:hidden" aria-hidden="true" />
+				<span class="hidden sm:inline">{m.matching_my_specs()}</span>
 			</button>
 		{/snippet}
 	</AppHeader>

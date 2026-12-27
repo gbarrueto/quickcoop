@@ -1,6 +1,7 @@
 import { createClient, type Client } from '@libsql/client';
 import { count, eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { getAuth } from '../src/lib/server/auth';
 import { createApi } from '../src/lib/server/api';
 import { createServerDeps, type ServerDeps } from '../src/lib/server/deps';
 import {
@@ -443,6 +444,16 @@ describe('Turso/libSQL persistence & Hono API', () => {
 				missingFields: ['image']
 			})
 		]);
+	});
+
+	it('trusts the branch address of a preview, not only the one of its deployment', async () => {
+		vi.stubEnv('VERCEL_URL', 'app-abc123.vercel.app');
+		vi.stubEnv('VERCEL_BRANCH_URL', 'app-git-development.vercel.app');
+		// Better Auth skips its origin check under test, so this asks it directly.
+		const context = await getAuth(deps).$context;
+		expect(context.isTrustedOrigin('https://app-git-development.vercel.app')).toBe(true);
+		expect(context.isTrustedOrigin('https://app-abc123.vercel.app')).toBe(true);
+		expect(context.isTrustedOrigin('https://elsewhere.vercel.app')).toBe(false);
 	});
 
 	it('resolves Better Auth sign-in sessions and guards unverified Steam link and anonymous Epic friend library', async () => {

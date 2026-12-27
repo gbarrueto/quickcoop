@@ -3,6 +3,7 @@
 	import ChevronDown from '@lucide/svelte/icons/chevron-down';
 	import Gamepad2 from '@lucide/svelte/icons/gamepad-2';
 	import Globe from '@lucide/svelte/icons/globe';
+	import LogOut from '@lucide/svelte/icons/log-out';
 	import { page } from '$app/state';
 	import Select from '$lib/components/Select.svelte';
 	import { getInitials } from '$lib/domain/friends';
@@ -74,8 +75,14 @@
 				<!-- Until the session answers, show neither state: no "Sign in" flash for signed-in users. -->
 				<span class="ml-2 h-9 w-9" aria-hidden="true"></span>
 			{:else if sessionStore.user}
-				<button type="button" onclick={() => void sessionStore.logout()} class="nav-link">
-					{m.nav_sign_out()}
+				<button
+					type="button"
+					onclick={() => void sessionStore.logout()}
+					aria-label={m.nav_sign_out()}
+					class="nav-link"
+				>
+					<LogOut class="h-5 w-5 sm:hidden" aria-hidden="true" />
+					<span class="hidden sm:inline">{m.nav_sign_out()}</span>
 				</button>
 				<a
 					href="/account"
