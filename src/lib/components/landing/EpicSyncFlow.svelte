@@ -1,6 +1,8 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { runAuthPopup, type RunningAuthPopup } from '$lib/auth-popup';
+	import { isHandheld } from '$lib/device';
+	import { epicCodeFrom } from '$lib/domain/epic-code';
 	import * as m from '$lib/paraglide/messages.js';
 	import { detectConnector } from '$lib/qcoop-connector';
 
@@ -70,7 +72,8 @@
 			return null;
 		});
 		activePopup = running;
-		phase = 'popup';
+		// On a phone the window is another tab that stays open, so the field is ready on return.
+		phase = isHandheld ? 'manual' : 'popup';
 		void running.done.then((res) => {
 			if (activePopup !== running) return;
 			activePopup = null;
@@ -89,13 +92,15 @@
 	}
 
 	async function submitAuthCode(rawCode: string) {
-		const trimmed = rawCode.trim();
+		const trimmed = epicCodeFrom(rawCode);
 		if (!trimmed) {
 			error = m.epic_err_empty_code();
 			return;
 		}
 		const wasManual = phase === 'manual';
 		const reqSeq = ++flowSeq;
+		activePopup?.cancel(true);
+		activePopup = null;
 		error = null;
 		retryNotice = null;
 		syncing = true;
@@ -135,7 +140,7 @@
 					{m.epic_step_json_prefix()}
 					<code class="rounded bg-black/30 px-1 text-xs">authorizationCode</code>
 				</li>
-				<li>{m.epic_step_copy_paste()}</li>
+				<li>{isHandheld ? m.epic_step_copy_paste_phone() : m.epic_step_copy_paste()}</li>
 			{/if}
 		</ol>
 	</div>
@@ -147,11 +152,13 @@
 
 	{#if phase === 'manual'}
 		<div class="space-y-4">
-			<div
-				class="rounded-lg border border-emerald-400/20 bg-emerald-400/5 px-3 py-2 text-center text-sm text-emerald-300"
-			>
-				{m.epic_code_banner()}
-			</div>
+			{#if !isHandheld}
+				<div
+					class="rounded-lg border border-emerald-400/20 bg-emerald-400/5 px-3 py-2 text-center text-sm text-emerald-300"
+				>
+					{m.epic_code_banner()}
+				</div>
+			{/if}
 
 			<div class="space-y-1.5">
 				<label for="epic-auth-code" class="text-xs font-medium text-muted-foreground">
