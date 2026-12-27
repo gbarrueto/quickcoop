@@ -31,7 +31,7 @@ import {
 import { libraryStore } from '$lib/stores/library.svelte';
 import { secondAccountsStore } from '$lib/stores/second-accounts.svelte';
 import { sessionStore } from '$lib/stores/session.svelte';
-import type { FriendLibrarySnapshot, FriendProfile, IdentityRef } from '$lib/types';
+import type { FriendLibrarySnapshot, FriendProfile, GameCard, IdentityRef } from '$lib/types';
 
 type LibraryResponse = { games: Array<{ appId: number; name: string }>; isPrivate?: boolean };
 
@@ -238,6 +238,29 @@ class FriendsStore {
 				if (res.data.isPrivate) snapshot.isPrivate = true;
 				return snapshot;
 			}
+		)
+	);
+
+	/** Steam app ids in the libraries of the selected friends that can be read. */
+	selectedSteamAppIds = $derived.by<number[]>(() => {
+		const ids = new Set<number>();
+		const add = (library?: FriendLibrarySnapshot) => {
+			for (const id of library?.appIds ?? []) ids.add(id);
+		};
+		for (const [key, library] of Object.entries(this.identityLibraries)) {
+			if (key.startsWith('steam:')) add(library);
+		}
+		for (const second of Object.values(this.secondLibraries)) {
+			add(second.steam);
+			add(second.steamFamily);
+		}
+		return [...ids].toSorted((a, b) => a - b);
+	});
+
+	/** The selected friends' games that came with store details, which Steam libraries lack. */
+	selectedDetailedGames = $derived(
+		this.#identityQueries.current.flatMap((res) =>
+			(res.data?.games ?? []).filter((game): game is GameCard => 'price' in game)
 		)
 	);
 

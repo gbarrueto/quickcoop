@@ -2,11 +2,13 @@ import { Hono, type Context } from 'hono';
 import { deleteCookie } from 'hono/cookie';
 import { z } from 'zod';
 import { parseSteamCurrency, type SteamCurrency } from '$lib/domain/currency';
+import { isFreePrice } from '$lib/domain/matching';
 import type { GameCard, GamePrice } from '$lib/types';
-import { getCachedListings } from '../db/catalog';
+import { findFreeSteamApps, getCachedListings } from '../db/catalog';
 import { deleteExternalAccount, getLinkedAccountId, saveExternalAccount } from '../db/accounts';
 import {
 	applyGameVisibility,
+	applyOwnerVisibility,
 	getSteamAccountVisibility,
 	type GameVisibility
 } from '../db/game-visibility';
@@ -31,6 +33,7 @@ import {
 } from '../providers/steam';
 import { isSteamId64 } from '../providers/utils';
 import {
+	PUBLIC_CACHE_CONTROL,
 	STEAM_PROOF_COOKIE,
 	STEAM_PROOF_LINK_MAX_AGE_SECONDS,
 	STEAM_PROOF_TTL_SECONDS,
@@ -49,6 +52,7 @@ import {
 import { canSeeSteamLibrary, viewerSteamIds } from './steam-access';
 
 const STEAM_LIBRARY_MAX_NEW = 30;
+const FREE_GAMES_MAX_APPS = 10_000;
 const STEAM_CALLBACK_PATH = '/api/steam/callback';
 
 type SteamCardInput = {
@@ -165,6 +169,9 @@ const pricesQuerySchema = z.object({
 			(ids) => ids.length > 0 && ids.length <= STEAM_PRICE_BATCH,
 			`Ask for 1 to ${STEAM_PRICE_BATCH} Steam apps`
 		)
+});
+const freeGamesSchema = z.object({
+	appIds: z.array(z.number().int().positive()).max(FREE_GAMES_MAX_APPS)
 });
 const searchQuerySchema = z.object({
 	term: z.string().trim().optional(),
@@ -309,6 +316,25 @@ export const steam = mountSteamPopupRoutes(new Hono<ApiEnv>(), {
 			});
 		}
 	)
+	.post(
+		'/free-games',
+		onFailure(502, 'steam_library_failed', 'Failed to load Steam library'),
+		zodJson(freeGamesSchema, { error: 'Send the Steam apps as a list of ids.' }),
+		async (c) => {
+			const deps = c.var.deps;
+			const userId = c.get('userId');
+			if (!userId && (await viewerSteamIds(c)).length === 0) return steamAccessDenied(c, false);
+
+			const appIds = [...new Set(c.req.valid('json').appIds)];
+			const { known, free } = await findFreeSteamApps(deps, appIds);
+			const unknown = appIds.filter((id) => !known.has(id)).slice(0, STEAM_LIBRARY_MAX_NEW);
+			const cards = await buildSteamGameDetails(deps, [...free, ...unknown], {
+				maxNew: STEAM_LIBRARY_MAX_NEW
+			});
+			const games = cards.filter((game) => isFreePrice(game.price));
+			return c.json({ games: await applyOwnerVisibility(deps, userId, games) });
+		}
+	)
 	.get(
 		'/friends',
 		onFailure(502, 'steam_friends_failed', 'Failed to load Steam friends'),
@@ -336,6 +362,7 @@ export const steam = mountSteamPopupRoutes(new Hono<ApiEnv>(), {
 					404
 				);
 			}
+			c.header('Cache-Control', PUBLIC_CACHE_CONTROL);
 			return c.json({ appId, requirements });
 		}
 	)
@@ -358,6 +385,8 @@ export const steam = mountSteamPopupRoutes(new Hono<ApiEnv>(), {
 		async (c) => {
 			const { term, limit } = c.req.valid('query');
 			if (!term) return c.json({ results: [] });
-			return c.json({ results: await searchSteamGames(c.var.deps, term, limit) });
+			const results = await searchSteamGames(c.var.deps, term, limit);
+			if (results.length > 0) c.header('Cache-Control', PUBLIC_CACHE_CONTROL);
+			return c.json({ results });
 		}
 	);

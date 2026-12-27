@@ -1,6 +1,7 @@
 import { z } from 'zod/mini';
 import { STORE_IDS } from '../platforms';
 import type { IdentityRef, ImportedGame, PlayerSystemSpecs } from '../types';
+import { GAME_SORTS, type GameSort } from './matching';
 import { sanitizePlayerSpecs } from './specs';
 
 const LOCAL_STATE_STORAGE_KEY = 'qcoop:local-state:v2';
@@ -19,6 +20,8 @@ type LocalAppState = {
 	mergedFriendGroups: MergedFriendGroup[];
 	/** Whether the Steam access dialog shows the how-to steps next to each way to read. */
 	showSteamSteps: boolean;
+	/** The order of the games in the library. */
+	gameSort: GameSort;
 };
 
 const nonEmptyStr = z.string().check(z.trim(), z.minLength(1));
@@ -71,7 +74,8 @@ function defaultState(): LocalAppState {
 		importedGames: [],
 		playerSpecs: null,
 		mergedFriendGroups: [],
-		showSteamSteps: true
+		showSteamSteps: true,
+		gameSort: 'library'
 	};
 }
 
@@ -83,7 +87,8 @@ const localStateSchema: z.ZodMiniType<LocalAppState> = z.catch(
 		importedGames: validItems(importedGameSchema),
 		playerSpecs: z.transform(sanitizePlayerSpecs),
 		mergedFriendGroups: validItems(mergedGroupSchema),
-		showSteamSteps: z.catch(z.boolean(), true)
+		showSteamSteps: z.catch(z.boolean(), true),
+		gameSort: z.catch(z.enum(GAME_SORTS), 'library')
 	}),
 	defaultState
 );

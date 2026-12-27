@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Gamepad2 } from '@lucide/svelte';
+	import Gamepad2 from '@lucide/svelte/icons/gamepad-2';
 	import { prefersReducedMotion } from 'svelte/motion';
 	import { fade } from 'svelte/transition';
 	import { coverImageUrl } from '$lib/domain/covers';

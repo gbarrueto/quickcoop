@@ -1,15 +1,53 @@
 <script lang="ts">
-	import { RotateCcw } from '@lucide/svelte';
+	import House from '@lucide/svelte/icons/house';
+	import List from '@lucide/svelte/icons/list';
+	import RotateCcw from '@lucide/svelte/icons/rotate-ccw';
+	import IconButton from '$lib/components/IconButton.svelte';
+	import type { LibrarySource } from '$lib/domain/matching';
+	import { sourceLabel } from '$lib/format';
 	import * as m from '$lib/paraglide/messages.js';
+	import { SOURCE_META, STORES } from '$lib/platforms';
 	import { matchingStore } from '$lib/stores/matching.svelte';
+
+	const storesHeadingId = $props.id();
 
 	let selectedSet = $derived(
 		new Set(matchingStore.selectedCategories.map((c) => c.trim().toLowerCase()))
 	);
-	let hasAnyFilter = $derived(
-		matchingStore.selectedCategories.length > 0 || matchingStore.coopOnly
-	);
+
+	const SOURCE_ICON: Record<LibrarySource, typeof House | string> = {
+		steam: STORES.steam.icon,
+		family: House,
+		epic: STORES.epic.icon,
+		gamepass: STORES.xbox.icon,
+		import: List
+	};
 </script>
+
+{#if matchingStore.availableSources.length > 0}
+	<div
+		role="group"
+		aria-labelledby={storesHeadingId}
+		class="border-b border-border/50 px-4 py-3"
+	>
+		<h3 id={storesHeadingId} class="mb-1.5 text-xs font-semibold text-muted-foreground">
+			{m.matching_stores_heading()}
+		</h3>
+		<div class="-mx-1 flex flex-wrap gap-1">
+			{#each matchingStore.availableSources as source (source)}
+				{@const active = matchingStore.activeSources.includes(source)}
+				<IconButton
+					label={sourceLabel(source)}
+					icon={SOURCE_ICON[source]}
+					selected={active}
+					selectedColor={SOURCE_META[source].color}
+					aria-pressed={active}
+					onclick={() => matchingStore.toggleSource(source)}
+				/>
+			{/each}
+		</div>
+	</div>
+{/if}
 
 <div class="border-b border-border/50 px-4 py-3">
 	<div class="flex items-center justify-between gap-2">
@@ -34,8 +72,8 @@
 
 		<button
 			type="button"
-			disabled={!hasAnyFilter}
-			onclick={() => matchingStore.clearCategoryFilters()}
+			disabled={!matchingStore.hasActiveFilters}
+			onclick={() => matchingStore.clearFilters()}
 			class="inline-flex items-center gap-1 rounded-lg border border-border/70 px-2.5 py-1 text-xs font-medium text-muted-foreground transition-colors hover:border-primary/50 hover:text-foreground disabled:cursor-not-allowed disabled:opacity-45"
 		>
 			<RotateCcw class="h-3 w-3" />

@@ -1,5 +1,14 @@
 import * as m from '$lib/paraglide/messages.js';
 import { getLocale } from '$lib/paraglide/runtime.js';
+import type { LibrarySource } from '$lib/domain/matching';
+import { SOURCE_META } from '$lib/platforms';
+
+/** The name of where a game comes from: a store, the Steam family or the imported list. */
+export function sourceLabel(source: LibrarySource): string {
+	if (source === 'family') return m.source_family();
+	if (source === 'import') return m.source_import();
+	return SOURCE_META[source].label;
+}
 
 /** Formats a Unix timestamp in milliseconds as a localized short date. */
 export function formatShortDate(ms: number): string {

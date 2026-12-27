@@ -1,22 +1,21 @@
 <script lang="ts">
 	import { browser } from '$app/environment';
 	import { createQuery } from '@tanstack/svelte-query';
-	import {
-		AlertTriangle,
-		CheckCircle2,
-		Cpu,
-		EyeOff,
-		Layers,
-		Loader2,
-		SlidersHorizontal,
-		Star,
-		XCircle
-	} from '@lucide/svelte';
+	import AlertTriangle from '@lucide/svelte/icons/triangle-alert';
+	import CheckCircle2 from '@lucide/svelte/icons/circle-check';
+	import Cpu from '@lucide/svelte/icons/cpu';
+	import EyeOff from '@lucide/svelte/icons/eye-off';
+	import Layers from '@lucide/svelte/icons/layers';
+	import Loader2 from '@lucide/svelte/icons/loader-circle';
+	import SlidersHorizontal from '@lucide/svelte/icons/sliders-horizontal';
+	import Star from '@lucide/svelte/icons/star';
+	import XCircle from '@lucide/svelte/icons/circle-x';
 	import { api, unwrap } from '$lib/api-client';
 	import { errorMessage } from '$lib/api-errors';
 	import GameCover from '$lib/components/GameCover.svelte';
 	import Modal from '$lib/components/Modal.svelte';
 	import { coverImageUrl } from '$lib/domain/covers';
+	import GameOwners from './GameOwners.svelte';
 	import PlatformBadge from '$lib/components/PlatformBadge.svelte';
 	import SpecsFields from '$lib/components/matching/SpecsFields.svelte';
 	import { gameMatchKey } from '$lib/domain/matching';
@@ -175,7 +174,7 @@
 
 					<div class="min-w-0 flex-1 space-y-2">
 						<div class="flex flex-wrap items-center gap-1.5">
-							<PlatformBadge platform={game.platform} />
+							<PlatformBadge platform={game.platform} alsoOn={matchingStore.otherStoresOf(game)} />
 							{#if game.rating !== null}
 								<span
 									class="inline-flex items-center gap-1 rounded-full border border-secondary/40 bg-secondary/15 px-2 py-0.5 text-[11px] font-semibold text-secondary"
@@ -219,6 +218,10 @@
 			</div>
 
 			<div class="space-y-5 p-5 sm:p-6">
+				{#if matchingStore.freeGames.includes(game)}
+					<GameOwners {game} />
+				{/if}
+
 				{#if game.description}
 					<p class="text-xs leading-relaxed text-muted-foreground sm:text-sm">
 						{game.description}

@@ -1,5 +1,7 @@
 <script lang="ts">
-	import { Loader2, Search, X } from '@lucide/svelte';
+	import Loader2 from '@lucide/svelte/icons/loader-circle';
+	import Search from '@lucide/svelte/icons/search';
+	import X from '@lucide/svelte/icons/x';
 	import * as m from '$lib/paraglide/messages.js';
 
 	let {

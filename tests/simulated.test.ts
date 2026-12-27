@@ -70,6 +70,22 @@ it('a simulated family reaches the app with the owner of each copy', async () =>
 	expect(names(family.games)).toEqual(['Deep Rock Galactic']);
 });
 
+it('finds the free games in a list of Steam apps, for a signed-in or connected player only', async () => {
+	const call = await signIn(0);
+	const freeGames = () => call('/api/steam/free-games', { appIds: [620, 548430, 570] });
+
+	// The first read looks the games up on Steam; the second finds them in the catalog.
+	expect(names((await freeGames()).games)).toEqual(['Dota 2']);
+	expect(names((await freeGames()).games)).toEqual(['Dota 2']);
+
+	const guest = await api.request('http://localhost:5173/api/steam/free-games', {
+		method: 'POST',
+		headers: { 'content-type': 'application/json' },
+		body: JSON.stringify({ appIds: [570] })
+	});
+	expect(guest.status).toBe(401);
+});
+
 it('simulated requests never reach the network', async () => {
 	const network = vi.spyOn(globalThis, 'fetch');
 	vi.spyOn(console, 'warn').mockImplementation(() => {});

@@ -107,6 +107,31 @@ export async function getCachedListings(
 	return result;
 }
 
+/** Which of the given Steam apps the catalog knows, and which of those are free to play. */
+export async function findFreeSteamApps(
+	deps: ServerDeps,
+	appIds: number[]
+): Promise<{ known: Set<number>; free: Set<number> }> {
+	const known = new Set<number>();
+	const free = new Set<number>();
+	await deps.ready();
+	for (const batch of chunk(appIds.map(String))) {
+		const rows = await deps.db
+			.select({
+				storeGameId: gameListings.storeGameId,
+				isFree: sql<number>`coalesce(json_extract(${gameListings.priceJson}, '$.initial') = 0 and json_extract(${gameListings.priceJson}, '$.final') = 0, 0)`
+			})
+			.from(gameListings)
+			.where(and(eq(gameListings.provider, 'steam'), inArray(gameListings.storeGameId, batch)));
+		for (const row of rows) {
+			const appId = Number(row.storeGameId);
+			known.add(appId);
+			if (row.isFree) free.add(appId);
+		}
+	}
+	return { known, free };
+}
+
 /**
  * Upserts canonical `games` and store-specific `game_listings` without creating
  * orphan `games` rows on re-enrichment, in batched libSQL writes.

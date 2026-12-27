@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { createMutation } from '@tanstack/svelte-query';
-	import { Trash2, Unplug } from '@lucide/svelte';
+	import Trash2 from '@lucide/svelte/icons/trash-2';
+	import Unplug from '@lucide/svelte/icons/unplug';
 	import IconButton from '$lib/components/IconButton.svelte';
 	import * as m from '$lib/paraglide/messages.js';
 

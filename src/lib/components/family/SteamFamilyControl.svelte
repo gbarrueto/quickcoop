@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Settings2 } from '@lucide/svelte';
+	import Settings2 from '@lucide/svelte/icons/settings-2';
 	import IconButton from '$lib/components/IconButton.svelte';
 	import Switch from '$lib/components/Switch.svelte';
 	import * as m from '$lib/paraglide/messages.js';

@@ -1,5 +1,7 @@
 <script lang="ts">
-	import { Gamepad2, Loader2, Sparkles } from '@lucide/svelte';
+	import Gamepad2 from '@lucide/svelte/icons/gamepad-2';
+	import Loader2 from '@lucide/svelte/icons/loader-circle';
+	import Sparkles from '@lucide/svelte/icons/sparkles';
 	import GameCover from '$lib/components/GameCover.svelte';
 	import Modal from '$lib/components/Modal.svelte';
 	import * as m from '$lib/paraglide/messages.js';

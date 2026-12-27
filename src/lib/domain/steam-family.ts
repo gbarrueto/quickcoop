@@ -40,6 +40,16 @@ type PlayTogetherCheck =
  * member at a time unless the game is free, excluded from sharing, or owned outside the family.
  */
 export function checkPlayTogether(game: GameCard, players: MatchPlayer[]): PlayTogetherCheck {
+	const shortage = copyShortage(game, players);
+	if (shortage === 'missing') return 'missing';
+	return shortage ? 'not-enough-copies' : 'ok';
+}
+
+/** A Steam family's licenses for a game, and how many of the party's players need one at once. */
+type CopyShortage = { copies: number; needed: number };
+
+/** What stops the party from playing `game` together, or null when nothing does. */
+function copyShortage(game: GameCard, players: MatchPlayer[]): CopyShortage | 'missing' | null {
 	const free = isFreePrice(game.price);
 	const families = new Map<string, { family: SteamFamily; players: MatchPlayer[] }>();
 
@@ -53,6 +63,7 @@ export function checkPlayTogether(game: GameCard, players: MatchPlayer[]): PlayT
 		else families.set(player.family.id, { family: player.family, players: [player] });
 	}
 
+	let shortage: CopyShortage | null = null;
 	for (const { family, players: members } of families.values()) {
 		const app = game.appId > 0 ? family.apps.get(game.appId) : undefined;
 		let steamCopiesNeeded = 0;
@@ -72,12 +83,14 @@ export function checkPlayTogether(game: GameCard, players: MatchPlayer[]): PlayT
 			steamCopiesNeeded += 1;
 		}
 
-		if (steamCopiesNeeded > 0 && (app?.ownerSteamIds.length ?? 0) < steamCopiesNeeded) {
-			return app && app.ownerSteamIds.length > 0 ? 'not-enough-copies' : 'missing';
+		const copies = app?.ownerSteamIds.length ?? 0;
+		if (steamCopiesNeeded > 0 && copies < steamCopiesNeeded) {
+			if (copies === 0) return 'missing';
+			shortage ??= { copies, needed: steamCopiesNeeded };
 		}
 	}
 
-	return 'ok';
+	return shortage;
 }
 
 /** One member's Steam library, or null when Steam keeps it private. */
@@ -155,4 +168,18 @@ export function familyOf(steamIds: string[], families: SteamFamily[]): SteamFami
 /** The candidate games every player can play at the same time. */
 export function filterPlayableTogether(candidates: GameCard[], players: MatchPlayer[]): GameCard[] {
 	return candidates.filter((game) => checkPlayTogether(game, players) === 'ok');
+}
+
+/** A game every player has access to, but not all at the same time. */
+export type UnavailableGame = CopyShortage & { game: GameCard };
+
+/** The candidate games the party cannot play together only for lack of family copies. */
+export function gamesLackingCopies(
+	candidates: GameCard[],
+	players: MatchPlayer[]
+): UnavailableGame[] {
+	return candidates.flatMap((game) => {
+		const shortage = copyShortage(game, players);
+		return shortage && shortage !== 'missing' ? [{ game, ...shortage }] : [];
+	});
 }

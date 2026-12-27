@@ -1,6 +1,10 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
-	import { Import, List, Plug, RefreshCw, Settings2 } from '@lucide/svelte';
+	import Import from '@lucide/svelte/icons/import';
+	import List from '@lucide/svelte/icons/list';
+	import Plug from '@lucide/svelte/icons/plug';
+	import RefreshCw from '@lucide/svelte/icons/refresh-cw';
+	import Settings2 from '@lucide/svelte/icons/settings-2';
 	import IconButton from '$lib/components/IconButton.svelte';
 	import Switch from '$lib/components/Switch.svelte';
 	import SteamFamilyControl from '$lib/components/family/SteamFamilyControl.svelte';

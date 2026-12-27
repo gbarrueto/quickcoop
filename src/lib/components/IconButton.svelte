@@ -1,12 +1,15 @@
 <script lang="ts">
-	import { Loader2, type Icon as LucideIcon } from '@lucide/svelte';
+	import Loader2 from '@lucide/svelte/icons/loader-circle';
+	import type { Icon as LucideIcon } from '@lucide/svelte';
 	import type { HTMLButtonAttributes } from 'svelte/elements';
+	import Tooltip from './Tooltip.svelte';
 
 	let {
 		label,
 		icon: Icon,
 		danger = false,
 		selected = false,
+		selectedColor,
 		busy = false,
 		href,
 		count = 0,
@@ -15,11 +18,14 @@
 	}: {
 		/** Accessible name, also shown as the tooltip on hover and keyboard focus. */
 		label: string;
-		icon: typeof LucideIcon;
+		/** An icon, or the address of a store logo, painted in the text color. */
+		icon: typeof LucideIcon | string;
 		/** Destructive action: neutral at rest, red on hover and focus. */
 		danger?: boolean;
 		/** Filled with the accent color, for an item that is part of the current choice. */
 		selected?: boolean;
+		/** Fills the selected button in place of the accent color. */
+		selectedColor?: string;
 		/** Shows a spinner in place of the icon. */
 		busy?: boolean;
 		/** Renders a link to this address instead of a button. */
@@ -30,52 +36,12 @@
 		attention?: string;
 	} & Omit<HTMLButtonAttributes, 'aria-label' | 'children' | 'class' | 'type'> = $props();
 
-	const HOVER_DELAY_MS = 300;
-	const GAP_PX = 6;
-
 	let name = $derived(
 		count > 0 ? `${label} (${count})` : attention ? `${label} (${attention})` : label
 	);
 
 	let button: HTMLElement | undefined;
-	let tip: HTMLSpanElement | undefined;
-	let timer: ReturnType<typeof setTimeout> | undefined;
-
-	function show() {
-		clearTimeout(timer);
-		if (!button?.isConnected || !tip) return;
-		tip.showPopover();
-		const anchor = button.getBoundingClientRect();
-		const box = tip.getBoundingClientRect();
-		// Aligned with the button edge nearer the middle of the viewport, so the tip grows inward
-		// from a button at the start or the end of a row; flipped below when the top of the
-		// viewport has no room, and kept inside it horizontally.
-		const top =
-			anchor.top - box.height - GAP_PX >= 0
-				? anchor.top - box.height - GAP_PX
-				: anchor.bottom + GAP_PX;
-		const aligned = anchor.left < innerWidth / 2 ? anchor.left : anchor.right - box.width;
-		const left = Math.max(GAP_PX, Math.min(aligned, innerWidth - box.width - GAP_PX));
-		tip.style.top = `${top}px`;
-		tip.style.left = `${left}px`;
-		tip.dataset.shown = '';
-	}
-
-	function hide() {
-		clearTimeout(timer);
-		// On unmount, bind:this has already cleared the element.
-		if (!tip) return;
-		delete tip.dataset.shown;
-		if (tip.matches(':popover-open')) tip.hidePopover();
-	}
-
-	$effect(() => hide);
-
-	// A new label changes the tip's width, so an open tip is placed again.
-	$effect(() => {
-		void name;
-		if (tip?.matches(':popover-open')) show();
-	});
+	let tooltip: Tooltip | undefined;
 </script>
 
 <!-- As wide as a Switch, so icons and switches in one column share a center line. -->
@@ -87,19 +53,26 @@
 		type={href ? undefined : 'button'}
 		aria-label={name}
 		class="pill-btn is-icon relative {danger ? 'is-danger' : ''} {selected ? 'is-selected' : ''}"
+		style:--selected-color={selectedColor}
 		onpointerenter={(event: PointerEvent) => {
-			if (event.pointerType === 'mouse') timer = setTimeout(show, HOVER_DELAY_MS);
+			if (event.pointerType === 'mouse' && button) tooltip?.showSoon(button);
 		}}
-		onpointerleave={hide}
-		onpointerdown={hide}
+		onpointerleave={() => tooltip?.hide()}
+		onpointerdown={() => tooltip?.hide()}
 		onfocus={(event: FocusEvent & { currentTarget: HTMLElement }) =>
-			event.currentTarget.matches(':focus-visible') && show()}
-		onblur={hide}
-		onkeydown={(event: KeyboardEvent) => event.key === 'Escape' && hide()}
+			event.currentTarget.matches(':focus-visible') && tooltip?.show(event.currentTarget)}
+		onblur={() => tooltip?.hide()}
+		onkeydown={(event: KeyboardEvent) => event.key === 'Escape' && tooltip?.hide()}
 		{...rest}
 	>
 		{#if busy}
 			<Loader2 class="h-4.5 w-4.5 animate-spin motion-reduce:animate-none" />
+		{:else if typeof Icon === 'string'}
+			<span
+				aria-hidden="true"
+				class="h-4.5 w-4.5 bg-current"
+				style="mask: url({Icon}) center / contain no-repeat"
+			></span>
 		{:else}
 			<Icon class="h-4.5 w-4.5" />
 		{/if}
@@ -117,12 +90,5 @@
 			></span>
 		{/if}
 	</svelte:element>
-	<span
-		bind:this={tip}
-		popover="manual"
-		aria-hidden="true"
-		class="pointer-events-none fixed inset-auto m-0 rounded-md border-0 bg-popover px-2.5 py-1.5 text-xs whitespace-nowrap text-popover-foreground opacity-0 shadow-panel transition-opacity duration-150 data-shown:opacity-100 motion-reduce:transition-none"
-	>
-		{name}
-	</span>
+	<Tooltip bind:this={tooltip} text={name} />
 </span>

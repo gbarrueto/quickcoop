@@ -459,6 +459,14 @@ export function libraryHasGame(
 	);
 }
 
+/** The free games among `candidates` that are not already in `shared`, by name. */
+export function freeGamesNotShared(candidates: GameCard[], shared: GameCard[]): GameCard[] {
+	const known = toLibrarySnapshot(shared);
+	return dedupeGameCards(candidates)
+		.filter((game) => isFreePrice(game.price) && !libraryHasGame(known, game))
+		.toSorted((a, b) => a.name.localeCompare(b.name));
+}
+
 export type LibrarySource = 'steam' | 'family' | 'epic' | 'gamepass' | 'import';
 
 /** One library holding every game of the given ones. */
@@ -489,6 +497,58 @@ export function countGamesBySource(
 		if (hit) counts[hit.source] = (counts[hit.source] ?? 0) + 1;
 	}
 	return counts;
+}
+
+const PLATFORM_SOURCE: Record<Platform, LibrarySource> = {
+	steam: 'steam',
+	epic: 'epic',
+	xbox: 'gamepass',
+	import: 'import'
+};
+
+/** Every source that holds the game, or its own platform's when none of `libraries` has it. */
+export function gameSources(game: GameCard, libraries: SourceLibrary[]): LibrarySource[] {
+	const nameKey = gameMatchKey(game);
+	const sources = libraries
+		.filter((entry) => libraryHasGame(entry.library, game, nameKey))
+		.map((entry) => entry.source);
+	return sources.length > 0 ? sources : [PLATFORM_SOURCE[game.platform]];
+}
+
+/** The games that any of the selected sources holds; all of them when none is selected. */
+export function filterGamesBySources(
+	games: GameCard[],
+	selected: LibrarySource[],
+	libraries: SourceLibrary[]
+): GameCard[] {
+	if (selected.length === 0) return games;
+	return games.filter((game) =>
+		gameSources(game, libraries).some((source) => selected.includes(source))
+	);
+}
+
+/** `library` keeps the order the games come in. */
+export const GAME_SORTS = ['library', 'name', 'rating', 'price'] as const;
+export type GameSort = (typeof GAME_SORTS)[number];
+
+/** What each order compares, lowest first; games with a null value go last. */
+const SORT_VALUE: Record<Exclude<GameSort, 'library'>, (game: GameCard) => number | null> = {
+	name: () => 0,
+	rating: (game) => (game.rating === null ? null : -game.rating),
+	price: (game) => game.price?.final ?? null
+};
+
+const nameCollator = new Intl.Collator(undefined, { numeric: true });
+
+/** The games in the given order; ties go by name. */
+export function sortGames(games: GameCard[], sort: GameSort): GameCard[] {
+	if (sort === 'library') return games;
+	const valueOf = SORT_VALUE[sort];
+	return games.toSorted((a, b) => {
+		const x = valueOf(a) ?? Number.MAX_VALUE;
+		const y = valueOf(b) ?? Number.MAX_VALUE;
+		return x - y || nameCollator.compare(a.name, b.name) || a.appId - b.appId;
+	});
 }
 
 function isCoopOrMultiplayerGame(game: Pick<GameCard, 'tags' | 'coopModes'>): boolean {

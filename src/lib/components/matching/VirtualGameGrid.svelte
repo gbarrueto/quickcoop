@@ -1,18 +1,25 @@
 <script lang="ts">
-	import { tick, untrack } from 'svelte';
-	import { SvelteSet } from 'svelte/reactivity';
+	import { tick, untrack, type Snippet } from 'svelte';
 	import { createVirtualizer } from '@tanstack/svelte-virtual';
-	import LibraryGameCard from './LibraryGameCard.svelte';
+	import LibraryGameCard, { CARD_COVER } from './LibraryGameCard.svelte';
+	import { CoverPreloader } from '$lib/cover-loading';
 	import type { GameCard } from '$lib/types';
 
 	let {
 		games,
 		scrollEl,
+		overlay,
+		showPrice,
+		isDimmed,
 		onSelectGame
 	}: {
 		games: GameCard[];
 		/** The element that scrolls the grid; the virtualizer reads its offset. */
 		scrollEl: HTMLDivElement | null;
+		/** Drawn over the bottom of each cover. */
+		overlay?: Snippet<[GameCard]>;
+		showPrice?: boolean;
+		isDimmed?: (game: GameCard) => boolean;
 		onSelectGame: (game: GameCard) => void;
 	} = $props();
 
@@ -36,24 +43,28 @@
 	let listWidth = $state(0);
 	let rowHeight = $state(280);
 
-	// Covers are decoded only once the scroll slows down: a fast flick through a big library
-	// would otherwise decode and upload every cover it passes. Rows mounted meanwhile show a
-	// skeleton, and a row that leaves the screen loses its cover again.
+	// New covers are downloaded only once the scroll slows down: a fast flick through a big
+	// library would otherwise request every cover it passes.
 	const FAST_SCROLL_PX_PER_S = 2500;
 	const SETTLE_MS = 150;
+	const LOOKAHEAD_SCREENS = 3;
 	let fastScroll = $state(false);
 	let lastOffset = 0;
+	let goingUp = false;
 	let lastTime = 0;
 	let settleTimer: ReturnType<typeof setTimeout> | undefined;
-	const rowsWithCovers = new SvelteSet<number>();
 
 	function trackScrollSpeed(offset: number) {
+		if (offset === lastOffset) return;
 		const now = performance.now();
-		const speed = (Math.abs(offset - lastOffset) / Math.max(now - lastTime, 1)) * 1000;
+		const elapsed = Math.max(now - lastTime, 1);
+		const speed = (Math.abs(offset - lastOffset) / elapsed) * 1000;
+		goingUp = offset < lastOffset;
 		lastOffset = offset;
 		lastTime = now;
 		clearTimeout(settleTimer);
-		if (speed > FAST_SCROLL_PX_PER_S) {
+		// A lone step after a pause is a jump, such as back to the top, not a flick.
+		if (elapsed < SETTLE_MS && speed > FAST_SCROLL_PX_PER_S) {
 			fastScroll = true;
 			settleTimer = setTimeout(() => (fastScroll = false), SETTLE_MS);
 		} else {
@@ -65,26 +76,55 @@
 		count: 0,
 		getScrollElement: () => scrollEl,
 		estimateSize: () => rowHeight,
-		overscan: 3,
+		overscan: 4,
 		onChange: (instance) => trackScrollSpeed(instance.scrollOffset ?? 0)
 	});
 
+	const preloader = new CoverPreloader(CARD_COVER);
+	$effect(() => () => preloader.request([]));
+
 	$effect(() => {
-		const mounted = new Set($virtualizer.getVirtualItems().map((row) => row.index));
-		const showCovers = !fastScroll;
-		untrack(() => {
-			for (const index of rowsWithCovers) if (!mounted.has(index)) rowsWithCovers.delete(index);
-			if (showCovers) for (const index of mounted) rowsWithCovers.add(index);
-		});
+		const mounted = $virtualizer.getVirtualItems();
+		if (fastScroll || mounted.length === 0) {
+			preloader.request([]);
+			return;
+		}
+		const screen = $virtualizer.scrollRect?.height ?? 0;
+		const top = ($virtualizer.scrollOffset ?? 0) - scrollMargin;
+		const ahead = goingUp
+			? rows
+					.slice(Math.max(0, Math.floor((top - LOOKAHEAD_SCREENS * screen) / rowHeight)), mounted[0].index)
+					.toReversed()
+			: rows.slice(
+					mounted[mounted.length - 1].index + 1,
+					Math.max(0, Math.ceil((top + (1 + LOOKAHEAD_SCREENS) * screen) / rowHeight))
+				);
+		preloader.request(ahead.flat().flatMap((game) => game.imageUrl || []));
 	});
 
 	$effect(() => () => clearTimeout(settleTimer));
+
+	/** Distance from the top of the scrolled content to the grid; it moves as content above changes. */
+	let scrollMargin = $state(0);
+	$effect(() => {
+		const content = scrollEl?.firstElementChild;
+		if (!scrollEl || !listEl || !content) return;
+		const scroller = scrollEl;
+		const list = listEl;
+		const observer = new ResizeObserver(() => {
+			scrollMargin = Math.round(
+				list.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop
+			);
+		});
+		observer.observe(content);
+		return () => observer.disconnect();
+	});
 
 	$effect(() => {
 		const options = {
 			count: rows.length,
 			estimateSize: () => rowHeight,
-			scrollMargin: listEl?.offsetTop ?? 0
+			scrollMargin
 		};
 		// Read the store untracked: setOptions republishes it, which would rerun this effect.
 		const instance = untrack(() => $virtualizer);
@@ -109,7 +149,6 @@
 	style:height="{$virtualizer.getTotalSize()}px"
 >
 	{#each $virtualizer.getVirtualItems() as row (row.key)}
-		{@const showCover = rowsWithCovers.has(row.index)}
 		<div
 			data-index={row.index}
 			class="absolute top-0 left-0 grid w-full gap-3 pb-3"
@@ -117,7 +156,7 @@
 			style:transform="translateY({row.start - $virtualizer.options.scrollMargin}px)"
 		>
 			{#each rows[row.index] ?? [] as game (`${game.platform}-${game.storeGameId}-${game.appId}`)}
-				<LibraryGameCard {game} {showCover} {onSelectGame} />
+				<LibraryGameCard {game} deferCover={fastScroll} {overlay} {showPrice} dimmed={isDimmed?.(game)} {onSelectGame} />
 			{/each}
 		</div>
 	{/each}
