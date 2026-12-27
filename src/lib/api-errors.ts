@@ -84,12 +84,32 @@ const STATIC_ERROR_MESSAGES: Record<string, () => string> = {
 	merge_already_linked: m.api_err_merge_already_linked
 };
 
+const MESSAGE_CATALOG = m as unknown as Record<string, (() => string) | undefined>;
+
+const OPTIONAL_ERROR_MESSAGE_KEYS: Record<string, string> = {
+	profile_image_sign_in: 'api_err_profile_image_sign_in',
+	profile_image_upload_unavailable: 'api_err_profile_image_upload_unavailable',
+	profile_image_missing: 'api_err_profile_image_missing',
+	profile_image_too_large: 'api_err_profile_image_too_large',
+	profile_image_invalid_type: 'api_err_profile_image_invalid_type',
+	profile_image_animated: 'api_err_profile_image_animated',
+	profile_image_too_large_dimensions: 'api_err_profile_image_too_large_dimensions',
+	profile_image_invalid: 'api_err_profile_image_invalid',
+	profile_image_upload_failed: 'api_err_profile_image_upload_failed',
+	profile_image_steam_required: 'api_err_profile_image_steam_required',
+	profile_image_steam_failed: 'api_err_profile_image_steam_failed'
+};
+
 /** Translates a structured API, auth, or domain error code into the active locale. */
 export function translateErrorCode(code: string | undefined, params?: ErrorParams): string | null {
 	if (!code) return null;
 
 	const staticMessage = STATIC_ERROR_MESSAGES[code];
 	if (staticMessage) return staticMessage();
+
+	const optionalKey = OPTIONAL_ERROR_MESSAGE_KEYS[code];
+	const optionalFn = optionalKey ? MESSAGE_CATALOG[optionalKey] : undefined;
+	if (typeof optionalFn === 'function') return optionalFn();
 
 	const store = typeof params?.store === 'string' && params.store ? params.store : null;
 	const max = typeof params?.max === 'number' ? params.max : null;

@@ -133,7 +133,7 @@ class MatchingStore {
 					id: 'self',
 					name: m.common_you(),
 					initials: getInitials(sessionStore.user?.name ?? m.common_you()),
-					avatar: null
+					avatar: sessionStore.user?.profileImage ?? null
 				},
 				player: {
 					library: libraryStore.ownLibrarySnapshot,

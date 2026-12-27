@@ -26,8 +26,29 @@ export function getInitials(name: string): string {
 	return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
 }
 
+function pickDeterministicAvatar(
+	identities: IdentityRef[],
+	read: (id: IdentityRef) => string | null | undefined
+): string | null {
+	let bestKey: string | null = null;
+	let bestUrl: string | null = null;
+	for (const id of identities) {
+		const url = read(id)?.trim();
+		if (!url) continue;
+		const key = `${id.platform}:${id.accountId.trim().toLowerCase()}`;
+		if (bestKey === null || key < bestKey || (key === bestKey && url < bestUrl!)) {
+			bestKey = key;
+			bestUrl = url;
+		}
+	}
+	return bestUrl;
+}
+
 export function getProfileAvatar(profile: Pick<FriendProfile, 'identities'>): string | null {
-	return profile.identities.find((id) => id.avatar)?.avatar ?? null;
+	return (
+		pickDeterministicAvatar(profile.identities, (id) => id.qcoopProfileImage) ??
+		pickDeterministicAvatar(profile.identities, (id) => id.avatar)
+	);
 }
 
 /** Distinct account stores linked to this friend, in first-seen order. */

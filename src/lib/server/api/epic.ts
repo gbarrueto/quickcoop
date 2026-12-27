@@ -275,7 +275,11 @@ export const epic = new Hono<ApiEnv>()
 					friendsSynced: false,
 					lastSyncedAt: null,
 					friends: [] as Array<
-						EpicFriend & { qcoopUserId: string | null; qcoopUsername: string | null }
+						EpicFriend & {
+							qcoopUserId: string | null;
+							qcoopUsername: string | null;
+							qcoopProfileImage: string | null;
+						}
 					>
 				});
 			}
@@ -292,7 +296,8 @@ export const epic = new Hono<ApiEnv>()
 				friends: caller.friends.map((f) => ({
 					...f,
 					qcoopUserId: qcoopByEpicId.get(f.accountId)?.userId ?? null,
-					qcoopUsername: qcoopByEpicId.get(f.accountId)?.username ?? null
+					qcoopUsername: qcoopByEpicId.get(f.accountId)?.username ?? null,
+					qcoopProfileImage: qcoopByEpicId.get(f.accountId)?.profileImage ?? null
 				}))
 			});
 		}

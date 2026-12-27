@@ -29,6 +29,8 @@ class SessionStore {
 	friendSpecs = $state<Record<string, PlayerSystemSpecs>>({});
 	/** The currency the signed-in player sees Steam prices in, or null when not chosen. */
 	preferredCurrency = $state<SteamCurrency | null>(null);
+	/** Whether the server is configured to store uploaded profile images. */
+	profileImageUploadAvailable = $state(false);
 	localReady = $state(false);
 	hydrated = $state(false);
 	/** Whether the server answered who is signed in; false while it could not be reached. */
@@ -88,6 +90,7 @@ class SessionStore {
 		const ownerChanged = this.activeOwner !== null && this.activeOwner !== nextOwner;
 
 		this.user = me.user;
+		this.profileImageUploadAvailable = me.profileImageUploadAvailable;
 		this.serverAnswered = true;
 		// Server is the source of truth for Epic synced snapshots.
 		this.epicAccountId = me.accounts.epicAccountId;
@@ -235,11 +238,55 @@ class SessionStore {
 		}
 	}
 
+	/** Uploads a new profile image and updates `user` on success. */
+	async uploadProfileImage(file: File): Promise<void> {
+		const userId = this.user?.id;
+		const formData = new FormData();
+		formData.set('file', file);
+		const saved = await unwrap(api.me['profile-image'].$post({}, { init: { body: formData } }));
+		if (this.user && this.user.id === userId) {
+			this.user = {
+				...this.user,
+				profileImage: saved.profileImage,
+				profileImageSource: saved.profileImageSource
+			};
+		}
+	}
+
+	/** Uses the linked Steam account's avatar as the profile image and updates `user` on success. */
+	async useSteamProfileImage(): Promise<void> {
+		const userId = this.user?.id;
+		const saved = await unwrap(api.me['profile-image'].steam.$put());
+		if (this.user && this.user.id === userId) {
+			this.user = {
+				...this.user,
+				profileImage: saved.profileImage,
+				profileImageSource: saved.profileImageSource
+			};
+		}
+	}
+
+	/** Clears the profile image back to initials and updates `user` on success. */
+	async removeProfileImage(): Promise<void> {
+		const userId = this.user?.id;
+		const saved = await unwrap(api.me['profile-image'].$delete());
+		if (this.user && this.user.id === userId) {
+			this.user = {
+				...this.user,
+				profileImage: saved.profileImage,
+				profileImageSource: saved.profileImageSource
+			};
+		}
+	}
+
 	async disconnectSteam(): Promise<void> {
 		const prevSteamId = this.steamId;
 		const reader = steamReader(this.user?.id ?? null, prevSteamId);
 		try {
 			await unwrap(api.steam.disconnect.$post());
+			if (this.user?.profileImageSource === 'steam') {
+				this.user = { ...this.user, profileImage: null, profileImageSource: null };
+			}
 		} finally {
 			if (reader) await clearSteamReads(reader);
 			this.setSteamId(null);
@@ -320,6 +367,7 @@ class SessionStore {
 
 		if (pendingSteam || pendingEpic) {
 			this.user = me.user;
+			this.profileImageUploadAvailable = me.profileImageUploadAvailable;
 			this.pendingGuest = { steamId: pendingSteam, epic: pendingEpic };
 			void libraryPersistence.setOwner(null);
 			return this.pendingGuest;

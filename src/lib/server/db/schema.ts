@@ -13,6 +13,10 @@ export const user = sqliteTable('user', {
 	email: text('email').notNull().unique(),
 	emailVerified: integer('email_verified', { mode: 'boolean' }).notNull().default(false),
 	image: text('image'),
+	/** QuickCoop profile image URL, written only by the profile-image routes. */
+	profileImageUrl: text('profile_image_url'),
+	/** How `profileImageUrl` was set (`'steam'` | `'upload'`), or null when unset. */
+	profileImageSource: text('profile_image_source'),
 	playerSpecsJson: text('player_specs_json'),
 	showAdultGames: integer('show_adult_games', { mode: 'boolean' }).notNull().default(false),
 	/** Currency code (`SteamCurrency`) this player sees Steam prices in, or null when not chosen. */

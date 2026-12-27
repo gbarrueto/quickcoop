@@ -1,9 +1,11 @@
 import { betterAuth } from 'better-auth';
 import { drizzleAdapter } from 'better-auth/adapters/drizzle';
+import { eq } from 'drizzle-orm';
 import type { ServerDeps } from './deps';
 import * as schema from './db/schema';
 
 function createAuth(deps: ServerDeps) {
+	const pendingDeletedImageUrls = new Map<string, string>();
 	const envUrls = [
 		process.env.BETTER_AUTH_URL,
 		process.env.PUBLIC_APP_URL,
@@ -32,7 +34,33 @@ function createAuth(deps: ServerDeps) {
 		},
 		user: {
 			deleteUser: {
-				enabled: true
+				enabled: true,
+				beforeDelete: async (u) => {
+					// Capture the uploaded blob URL before the user row is deleted, then remove it only after deletion succeeds.
+					const row = await deps.db
+						.select({
+							url: schema.user.profileImageUrl,
+							source: schema.user.profileImageSource
+						})
+						.from(schema.user)
+						.where(eq(schema.user.id, u.id))
+						.get();
+					if (row?.source === 'upload' && row.url) {
+						pendingDeletedImageUrls.set(u.id, row.url);
+					} else {
+						pendingDeletedImageUrls.delete(u.id);
+					}
+				},
+				afterDelete: async (u) => {
+					const url = pendingDeletedImageUrls.get(u.id);
+					pendingDeletedImageUrls.delete(u.id);
+					if (url && deps.imageStore) {
+						await deps.imageStore.remove(url).catch((err: unknown) => {
+							const msg = err instanceof Error ? `${err.name}: ${err.message}` : 'unknown error';
+							console.error('[auth/delete-user] failed to remove profile image:', msg);
+						});
+					}
+				}
 			}
 		}
 	});

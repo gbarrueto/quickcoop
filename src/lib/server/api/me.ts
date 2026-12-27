@@ -5,14 +5,24 @@ import { z } from 'zod';
 import { parseSteamCurrency, type SteamCurrency } from '$lib/domain/currency';
 import { gameMatchKey } from '$lib/domain/matching';
 import { sanitizePlayerSpecs } from '$lib/domain/specs';
-import type { PlayerSystemSpecs } from '$lib/types';
-import type { ServerDeps } from '../deps';
+import type { AuthUser, PlayerSystemSpecs, ProfileImageSource } from '$lib/types';
+import { getLinkedAccountId } from '../db/accounts';
 import { safeParse } from '../db/catalog';
 import { externalAccounts, hiddenGames, user as userTable } from '../db/schema';
+import type { ServerDeps } from '../deps';
+import {
+	parseProfileImageSource,
+	readProfileImageUpload,
+	removeUserProfileImage,
+	setSteamProfileImage,
+	uploadUserProfileImage
+} from '../profile-image';
+import { fetchSteamProfiles } from '../providers/steam';
 import {
 	EPIC_GUEST_MIGRATE_MAX_AGE_MS,
 	EPIC_SESSION_COOKIE,
 	STEAM_PROOF_LINK_MAX_AGE_SECONDS,
+	onFailure,
 	readGuestEpicSnapshot,
 	readSteamProof,
 	requireUser,
@@ -23,6 +33,11 @@ import {
 const requireVisibilityUser = requireUser(
 	'Sign in to choose which of your games count.',
 	'visibility_sign_in'
+);
+
+const requireProfileImageUser = requireUser(
+	'Sign in to change your profile image.',
+	'profile_image_sign_in'
 );
 
 const currencyBodySchema = z.object({
@@ -78,6 +93,8 @@ export const me = new Hono<ApiEnv>()
 		};
 		let playerSpecs: PlayerSystemSpecs | null = null;
 		let preferredCurrency: SteamCurrency | null = null;
+		let profileImage: string | null = null;
+		let profileImageSource: ProfileImageSource | null = null;
 
 		const guestSessionId = getCookie(c, EPIC_SESSION_COOKIE);
 		const [accountData, guestEpic] = await Promise.all([
@@ -109,6 +126,8 @@ export const me = new Hono<ApiEnv>()
 			}
 			preferredCurrency = parseSteamCurrency(userRow?.preferredCurrency);
 			playerSpecs = safeParse<PlayerSystemSpecs | null>(userRow?.playerSpecsJson, null);
+			profileImage = userRow?.profileImageUrl ?? null;
+			profileImageSource = parseProfileImageSource(userRow?.profileImageSource);
 		}
 
 		const linkedSteamId = accounts.steamId;
@@ -127,11 +146,20 @@ export const me = new Hono<ApiEnv>()
 				? guestEpic
 				: null;
 
+		const userPayload: AuthUser | null = currentUser
+			? {
+					...currentUser,
+					profileImage,
+					profileImageSource
+				}
+			: null;
+
 		return c.json({
-			user: currentUser,
+			user: userPayload,
 			accounts,
 			playerSpecs,
 			preferredCurrency,
+			profileImageUploadAvailable: Boolean(deps.imageStore),
 			pendingGuest: {
 				steamId: !linkedSteamId ? proofSteamId : null,
 				epic:
@@ -232,4 +260,58 @@ export const me = new Hono<ApiEnv>()
 			...visibilityQueries(deps, userId)
 		]);
 		return c.json(formatGameVisibility(userRows, hiddenRows));
-	});
+	})
+	.post(
+		'/profile-image',
+		requireProfileImageUser,
+		onFailure(502, 'profile_image_upload_failed', 'Could not save the profile image. Try again.'),
+		async (c) => {
+			const deps = c.var.deps;
+			if (!deps.imageStore) {
+				return c.json(
+					{
+						error: 'Image uploads are not available right now.',
+						code: 'profile_image_upload_unavailable'
+					},
+					503
+				);
+			}
+			const rawBytes = await readProfileImageUpload(c.req.raw);
+			return c.json(await uploadUserProfileImage(deps, c.get('userId'), rawBytes));
+		}
+	)
+	.put(
+		'/profile-image/steam',
+		requireProfileImageUser,
+		onFailure(502, 'profile_image_steam_failed', 'Could not read your Steam avatar. Try again.'),
+		async (c) => {
+			const deps = c.var.deps;
+			const userId = c.get('userId');
+			const steamId = await getLinkedAccountId(deps, userId, 'steam');
+			if (!steamId) {
+				return c.json(
+					{ error: 'Connect your Steam account first.', code: 'profile_image_steam_required' },
+					409
+				);
+			}
+			const [profile] = await fetchSteamProfiles(deps, [steamId]);
+			if (!profile?.avatar) {
+				return c.json(
+					{
+						error: 'Could not read your Steam avatar. Try again.',
+						code: 'profile_image_steam_failed'
+					},
+					502
+				);
+			}
+			return c.json(await setSteamProfileImage(deps, userId, profile.avatar));
+		}
+	)
+	.delete(
+		'/profile-image',
+		requireProfileImageUser,
+		onFailure(502, 'profile_image_upload_failed', 'Could not save the profile image. Try again.'),
+		async (c) => {
+			return c.json(await removeUserProfileImage(c.var.deps, c.get('userId')));
+		}
+	);
