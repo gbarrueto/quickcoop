@@ -532,7 +532,10 @@ export const GAME_SORTS = ['library', 'name', 'rating', 'price', 'playtime'] as 
 export type GameSort = (typeof GAME_SORTS)[number];
 
 /** What each order compares, lowest first; games with a null value go last. */
-const SORT_VALUE: Record<Exclude<GameSort, 'library' | 'playtime'>, (game: GameCard) => number | null> = {
+const SORT_VALUE: Record<
+	Exclude<GameSort, 'library' | 'playtime'>,
+	(game: GameCard) => number | null
+> = {
 	name: () => 0,
 	rating: (game) => (game.rating === null ? null : -game.rating),
 	price: (game) => game.price?.final ?? null

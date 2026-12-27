@@ -5,7 +5,7 @@
 	import Sparkles from '@lucide/svelte/icons/sparkles';
 	import GameCover from '$lib/components/GameCover.svelte';
 	import Modal from '$lib/components/Modal.svelte';
-	import { mergeUniqueStrings } from '$lib/domain/matching';
+	import { gameMatchKey, mergeUniqueStrings } from '$lib/domain/matching';
 	import * as m from '$lib/paraglide/messages.js';
 	import { libraryStore } from '$lib/stores/library.svelte';
 	import { matchingStore } from '$lib/stores/matching.svelte';
@@ -21,6 +21,12 @@
 	}: {
 		open: boolean;
 	} = $props();
+
+	/** Without the games already shown as owned by most of the group. */
+	let recommended = $derived.by(() => {
+		const shown = new Set(matchingStore.almostOwnedGames.map(gameMatchKey));
+		return matchingStore.recommendedGames.filter((game) => !shown.has(gameMatchKey(game)));
+	});
 </script>
 
 {#snippet card(
@@ -40,14 +46,19 @@
 				sizes="(min-width: 640px) 360px, 100vw"
 				iconClass="h-7 w-7"
 				rating={game.rating}
-				{price}
+				price={overlay ? null : price}
 				priceHighlight={price === 'Owned'}
 			/>
 			{@render overlay?.()}
 		</div>
 
 		<div class="flex flex-1 flex-col gap-2 p-3.5">
-			<h3 class="text-sm font-semibold text-foreground">{game.name}</h3>
+			<div class="flex items-baseline justify-between gap-3">
+				<h3 class="text-sm font-semibold text-foreground">{game.name}</h3>
+				{#if overlay && price}
+					<span class="shrink-0 text-xs text-muted-foreground tabular-nums">{price}</span>
+				{/if}
+			</div>
 
 			{#if categories.length > 0}
 				<div class="flex flex-wrap gap-1">
@@ -120,7 +131,7 @@
 				<Loader2 class="h-6 w-6 animate-spin text-quaternary" />
 				<span class="text-xs">{m.recs_loading()}</span>
 			</div>
-		{:else if matchingStore.recommendedGames.length === 0}
+		{:else if recommended.length === 0 && matchingStore.almostOwnedGames.length === 0}
 			<div class="flex flex-col items-center justify-center gap-2 py-14 text-center">
 				<Gamepad2 class="h-7 w-7 text-muted-foreground/70" />
 				<p class="text-sm font-medium text-foreground">{m.recs_empty_title()}</p>
@@ -130,7 +141,7 @@
 			</div>
 		{:else}
 			<div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-				{#each matchingStore.recommendedGames as game (`${game.appId}-${game.name}`)}
+				{#each recommended as game (`${game.appId}-${game.name}`)}
 					{@render card(game, game.categories, storePricesStore.formattedPrice(game.steamAppId, game.price))}
 				{/each}
 			</div>
