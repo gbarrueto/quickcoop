@@ -1,6 +1,8 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
-	import { Gamepad2, Link2, Loader2 } from '@lucide/svelte';
+	import Gamepad2 from '@lucide/svelte/icons/gamepad-2';
+	import Link2 from '@lucide/svelte/icons/link-2';
+	import Loader2 from '@lucide/svelte/icons/loader-circle';
 	import Modal from '$lib/components/Modal.svelte';
 	import { api, unwrap, type PendingGuestConnections } from '$lib/api-client';
 	import { translateApiError } from '$lib/api-errors';

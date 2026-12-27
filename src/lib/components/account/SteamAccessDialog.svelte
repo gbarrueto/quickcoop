@@ -1,15 +1,13 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
-	import {
-		ArrowLeft,
-		CircleCheckBig,
-		Globe,
-		House,
-		LibraryBig,
-		Trash2,
-		Unplug,
-		Users
-	} from '@lucide/svelte';
+	import ArrowLeft from '@lucide/svelte/icons/arrow-left';
+	import CircleCheckBig from '@lucide/svelte/icons/circle-check-big';
+	import Globe from '@lucide/svelte/icons/globe';
+	import House from '@lucide/svelte/icons/house';
+	import LibraryBig from '@lucide/svelte/icons/library-big';
+	import Trash2 from '@lucide/svelte/icons/trash-2';
+	import Unplug from '@lucide/svelte/icons/unplug';
+	import Users from '@lucide/svelte/icons/users';
 	import { runAuthPopup } from '$lib/auth-popup';
 	import Avatar from '$lib/components/Avatar.svelte';
 	import IconButton from '$lib/components/IconButton.svelte';

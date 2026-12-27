@@ -1,5 +1,6 @@
 <script lang="ts">
-	import { Cpu, Save } from '@lucide/svelte';
+	import Cpu from '@lucide/svelte/icons/cpu';
+	import Save from '@lucide/svelte/icons/save';
 	import Modal from '$lib/components/Modal.svelte';
 	import SpecsFields from '$lib/components/matching/SpecsFields.svelte';
 	import { DEFAULT_PLAYER_SPECS } from '$lib/domain/specs';

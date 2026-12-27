@@ -1,5 +1,7 @@
 <script lang="ts">
-	import { Gamepad2, RefreshCw, Users } from '@lucide/svelte';
+	import Gamepad2 from '@lucide/svelte/icons/gamepad-2';
+	import RefreshCw from '@lucide/svelte/icons/refresh-cw';
+	import Users from '@lucide/svelte/icons/users';
 	import { formatDateTime, formatDayMonth, formatGameCount } from '$lib/format';
 	import * as m from '$lib/paraglide/messages.js';
 

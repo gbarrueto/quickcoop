@@ -1,5 +1,9 @@
 <script lang="ts">
-	import { Cpu, Gauge, HardDrive, MemoryStick, Monitor } from '@lucide/svelte';
+	import Cpu from '@lucide/svelte/icons/cpu';
+	import Gauge from '@lucide/svelte/icons/gauge';
+	import HardDrive from '@lucide/svelte/icons/hard-drive';
+	import MemoryStick from '@lucide/svelte/icons/memory-stick';
+	import Monitor from '@lucide/svelte/icons/monitor';
 	import Select from '$lib/components/Select.svelte';
 	import { HARDWARE_TIER_PRESETS, OS_OPTIONS, SPEC_LIMITS } from '$lib/domain/specs';
 	import * as m from '$lib/paraglide/messages.js';
