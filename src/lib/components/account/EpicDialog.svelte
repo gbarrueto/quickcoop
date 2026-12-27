@@ -37,7 +37,8 @@
 	} = $props();
 
 	let showSteps = $state(true);
-	let connectorReady = $state(false);
+	/** Undefined while the extension has not answered. */
+	let connectorReady = $state<boolean | undefined>(undefined);
 	let codeShown = $state(false);
 	let code = $state('');
 	/** Waiting for the extension to answer with the code, or reading the account. */
@@ -54,7 +55,6 @@
 		if (!open) return;
 		untrack(() => {
 			showSteps = loadLocalState().showSteamSteps;
-			connectorReady = false;
 			codeShown = false;
 			code = '';
 			busy = null;
@@ -81,7 +81,7 @@
 		if (games === null || at === null) return null;
 		return { games, friends: second ? null : libraryStore.epicFriendCount, at };
 	});
-	let manual = $derived(isHandheld || codeShown || !connectorReady);
+	let manual = $derived(isHandheld || codeShown || connectorReady === false);
 
 	function closePopup() {
 		popup?.cancel(true);
