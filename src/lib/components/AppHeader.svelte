@@ -122,7 +122,7 @@
 			{:else}
 				<button
 					type="button"
-					onclick={() => (sessionStore.activeDialog = 'auth')}
+					onclick={() => sessionStore.openAuth()}
 					aria-label={m.nav_sign_in()}
 					class="pill-btn h-9 font-medium sm:ml-2 {showPages ? 'max-sm:px-2.5' : ''}"
 				>

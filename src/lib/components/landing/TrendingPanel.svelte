@@ -5,7 +5,7 @@
 	import * as m from '$lib/paraglide/messages.js';
 	import { Rotation } from '$lib/rotation.svelte';
 
-	let { games }: { games: TrendingGame[] } = $props();
+	let { games, loading }: { games: TrendingGame[]; loading: boolean } = $props();
 
 	const rotation = new Rotation(() => games.length, 5000);
 </script>
@@ -14,7 +14,19 @@
 	<div class="relative h-full w-full">
 		<BackgroundGames {games} activeIndex={rotation.index} />
 
-		{#if games.length > 0}
+		{#if loading}
+			<div
+				aria-hidden="true"
+				class="skeleton-region pointer-events-none absolute inset-x-0 bottom-0 flex gap-2 overflow-hidden px-4 pb-4 lg:inset-y-0 lg:right-0 lg:left-auto lg:flex-col lg:justify-center lg:gap-5 lg:p-0"
+			>
+				{#each Array.from({ length: 8 }) as _, index (index)}
+					<span
+						class="skeleton h-12 w-20 shrink-0 rounded-md lg:-mr-10"
+						style:--i={index}
+					></span>
+				{/each}
+			</div>
+		{:else if games.length > 0}
 			<!-- Its box also covers the page's buttons, so only the list itself takes the pointer. -->
 			<aside
 				class="pointer-events-none absolute inset-x-0 bottom-0 z-20 flex items-center lg:top-0 lg:left-auto lg:h-full"
@@ -36,7 +48,7 @@
 						class="flex min-h-0 gap-2 overflow-x-auto px-4 pb-4 [scrollbar-width:none] lg:-mx-6 lg:block lg:space-y-1 lg:overflow-x-visible lg:overflow-y-auto lg:px-6 lg:pb-0 lg:[scrollbar-width:thin]"
 					>
 						{#each games as game, index (`${game.name}-${index}`)}
-							<li class="shrink-0">
+							<li class="reveal shrink-0" style:--i={index}>
 								<button
 									type="button"
 									onclick={() => (rotation.index = index)}

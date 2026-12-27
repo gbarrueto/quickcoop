@@ -3,12 +3,14 @@
 	import { page } from '$app/state';
 	import { createQuery } from '@tanstack/svelte-query';
 	import CircleCheckBig from '@lucide/svelte/icons/circle-check-big';
-	import Link2Off from '@lucide/svelte/icons/link-2-off';
+	import Plug from '@lucide/svelte/icons/plug';
 	import Upload from '@lucide/svelte/icons/upload';
 	import { api, unwrap } from '$lib/api-client';
 	import { sessionStore } from '$lib/stores/session.svelte';
 	import { STORES } from '$lib/platforms';
 	import * as m from '$lib/paraglide/messages.js';
+	import AccountCompare from '$lib/components/landing/AccountCompare.svelte';
+	import ConnectorBand from '$lib/components/landing/ConnectorBand.svelte';
 	import BackgroundEffects from '$lib/components/landing/BackgroundEffects.svelte';
 	import AppHeader from '$lib/components/AppHeader.svelte';
 	import SiteFooter from '$lib/components/landing/SiteFooter.svelte';
@@ -39,7 +41,7 @@
 	function storeButtonClass(connected: boolean) {
 		const state = connected
 			? 'bg-emerald-600 text-white'
-			: 'bg-primary/60 text-secondary/60 shadow-sm shadow-background hover:border-border hover:bg-primary/90 hover:text-secondary/80 active:inset-shadow-sm active:inset-shadow-background';
+			: 'bg-primary/70 text-foreground shadow-sm shadow-background hover:border-border hover:bg-primary active:inset-shadow-sm active:inset-shadow-background';
 		return `${STORE_BUTTON} ${state}`;
 	}
 
@@ -83,7 +85,7 @@
 
 	<main class="relative">
 		<section
-			class="relative min-h-[calc(100dvh-var(--app-header-h))] px-6 pt-10 pb-24 lg:h-[calc(100dvh-var(--app-header-h))] lg:px-12 lg:py-20"
+			class="relative min-h-[calc(100dvh-var(--app-header-h)-3rem)] px-6 pt-10 pb-24 lg:h-[calc(100dvh-var(--app-header-h)-5rem)] lg:px-12 lg:py-20"
 			aria-labelledby="hero-title"
 		>
 			<div class="mx-auto h-full max-w-7xl">
@@ -111,11 +113,12 @@
 											onclick={btn.onclick}
 											class={storeButtonClass(btn.connected)}
 										>
-											<img class="h-10 w-10" src={btn.store.icon} alt={btn.store.name} />
+											<img class="h-9 w-9 invert" src={btn.store.icon} alt="" />
+											<span class="text-base font-semibold max-sm:sr-only">{btn.store.shortName}</span>
 											{#if btn.connected}
 												<CircleCheckBig class="h-6 w-6" />
 											{:else}
-												<Link2Off class="h-6 w-6" />
+												<Plug class="h-5 w-5 text-foreground/60" />
 											{/if}
 										</button>
 									{/each}
@@ -123,10 +126,10 @@
 									<button
 										type="button"
 										onclick={() => (sessionStore.activeDialog = 'import')}
-										class="{STORE_BUTTON} bg-tertiary/80 text-secondary/90 shadow-sm shadow-background hover:border-border hover:bg-tertiary hover:text-secondary active:inset-shadow-sm active:inset-shadow-background"
+										class="{STORE_BUTTON} bg-tertiary/80 text-foreground shadow-sm shadow-background hover:border-border hover:bg-tertiary active:inset-shadow-sm active:inset-shadow-background"
 									>
-										<Upload class="h-8 w-8" />
-										<span>
+										<Upload class="h-6 w-6" />
+										<span class="text-base font-semibold">
 											{sessionStore.importedGames.length > 0
 												? m.common_edit_count({ count: sessionStore.importedGames.length })
 												: m.landing_import()}
@@ -160,8 +163,15 @@
 				</div>
 			</div>
 
-			<TrendingPanel games={trendingGames} />
+			<TrendingPanel games={trendingGames} loading={trendingQuery.isPending} />
 		</section>
+
+		<div class="relative z-10 flex flex-col gap-24 bg-background px-6 py-20 lg:px-12 lg:py-28">
+			{#if !sessionStore.user}
+				<AccountCompare />
+			{/if}
+			<ConnectorBand />
+		</div>
 	</main>
 
 	<SiteFooter />

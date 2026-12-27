@@ -36,6 +36,9 @@ class SessionStore {
 	/** The dialog currently shown from the root layout, or null when none is open. */
 	activeDialog = $state<GlobalDialog | null>(null);
 
+	/** The tab the account dialog opens on. */
+	authTab = $state<'signin' | 'signup'>('signin');
+
 	private hydratePromise: Promise<void> | null = null;
 	private saveSpecsTimer: ReturnType<typeof setTimeout> | null = null;
 	private logoutCleanups: Array<() => void> = [];
@@ -70,6 +73,11 @@ class SessionStore {
 
 	registerLogoutCleanup(fn: () => void): void {
 		this.logoutCleanups.push(fn);
+	}
+
+	openAuth(tab: 'signin' | 'signup' = 'signin'): void {
+		this.authTab = tab;
+		this.activeDialog = 'auth';
 	}
 
 	hydrate(): Promise<void> {
