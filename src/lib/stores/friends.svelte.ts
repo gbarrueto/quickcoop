@@ -264,6 +264,14 @@ class FriendsStore {
 		)
 	);
 
+	/** What the selected friend's loaded libraries say, with the hours Steam reports. */
+	gamesOf(profile: FriendProfile): LibraryResponse['games'] {
+		const keys = new Set(profile.identities.map(identityKey));
+		return this.#identityQueries.current.flatMap((res, i) =>
+			keys.has(this.selectedRequests[i]?.key) ? (res.data?.games ?? []) : []
+		);
+	}
+
 	private loadingFriendIds = $derived<Record<string, boolean>>(
 		mapQueryResults(
 			this.selectedRequests,

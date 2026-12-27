@@ -22,7 +22,8 @@ import {
 	type SourceLibrary
 } from '$lib/domain/matching';
 import { loadLocalState, saveLocalState } from '$lib/domain/local-state';
-import { buildUserRecommendations } from '$lib/domain/recommendations';
+import { sortGamesByGroupPlaytime } from '$lib/domain/playtime';
+import { almostOwnedPaidGames, buildUserRecommendations } from '$lib/domain/recommendations';
 import {
 	checkPlayTogether,
 	familyOf,
@@ -57,6 +58,8 @@ export type PartyMember = {
 };
 
 /** The games the party has in common, the filters on them and the picks to suggest. */
+const ALMOST_OWNED_LIMIT = 6;
+
 class MatchingStore {
 	selectedCategories = $state<string[]>([]);
 	categoryFilterMode = $state<CategoryFilterMode>('or');
@@ -277,11 +280,28 @@ class MatchingStore {
 			this.categoryFilterMode,
 			this.coopOnly
 		);
-		return sortGames(
-			filterGamesBySources(inCategories, this.activeSources, this.ownSources),
-			this.#sort
-		);
+		const filtered = filterGamesBySources(inCategories, this.activeSources, this.ownSources);
+		return this.#sort === 'playtime'
+			? sortGamesByGroupPlaytime(filtered, this.playedLibraries)
+			: sortGames(filtered, this.#sort);
 	}
+
+	/** Each party member's games with their hours. */
+	private playedLibraries = $derived([
+		libraryStore.allUserGames,
+		...friendsStore.selectedProfiles.map((profile) => friendsStore.gamesOf(profile))
+	]);
+
+	/** Paid games of the player that all but a few of the party can already play. */
+	almostOwnedGames = $derived.by<GameCard[]>(() => {
+		const unavailable = new Set(this.unavailableGames.map((entry) => entry.game));
+		return almostOwnedPaidGames(
+			this.playableGames.filter((game) => !unavailable.has(game)),
+			this.party.map(({ member, player }) => ({ id: member.id, player }))
+		)
+			.slice(0, ALMOST_OWNED_LIMIT)
+			.map((entry) => entry.game);
+	});
 
 	recommendedGames = $derived(
 		buildUserRecommendations(libraryStore.allUserGames, libraryStore.catalogCandidates)

@@ -3,7 +3,11 @@ import { count, eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApi } from '../src/lib/server/api';
 import { createServerDeps, type ServerDeps } from '../src/lib/server/deps';
-import { getCachedListings, upsertListings } from '../src/lib/server/db/catalog';
+import {
+	getCachedListings,
+	getCatalogRecommendations,
+	upsertListings
+} from '../src/lib/server/db/catalog';
 import {
 	listSecondaryAccounts,
 	saveEpicSnapshot,
@@ -261,6 +265,74 @@ describe('Turso/libSQL persistence & Hono API', () => {
 			'Deep Rock Galactic',
 			'Stardew Valley'
 		]);
+	});
+
+	it('getCatalogRecommendations finds older matching games beyond 150 recent rows, uses coopModes and ranked tag weights, and keeps Steam details across multi-store listings', async () => {
+		// Insert an older high-scoring multi-store game (Epic first without price, Steam second with price)
+		await upsertListings(deps, 'epic', [
+			makeListing('epic-old-gem', 'Old Co-op Gem', {
+				tags: ['FPS'],
+				coopModes: ['Online Co-op'],
+				rating: 90,
+				price: null
+			})
+		]);
+		await upsertListings(deps, 'steam', [
+			makeListing('620', 'Old Co-op Gem', {
+				tags: ['FPS'],
+				coopModes: ['Online Co-op'],
+				rating: 90,
+				price: {
+					currency: 'USD',
+					initial: 1999,
+					final: 1999,
+					discountPercent: 0,
+					formatted: '$19.99'
+				}
+			}),
+			makeListing('700', 'Higher Rank Tag Match', {
+				tags: ['Co-op'],
+				rating: 80
+			}),
+			makeListing('701', 'Lower Rank Tag Match', {
+				tags: ['Puzzle'],
+				rating: 80
+			}),
+			makeListing('702', 'Adult Co-op Game', {
+				tags: ['Co-op', 'FPS'],
+				rating: 99,
+				isNsfw: true
+			})
+		]);
+
+		// Make those games older than 160 newly updated unrelated games
+		await deps.db.update(games).set({ updatedAt: 1_000 });
+
+		const filler = Array.from({ length: 160 }, (_, i) =>
+			makeListing(String(50_000 + i), `Recent Unrelated ${i}`, {
+				tags: ['Singleplayer'],
+				rating: 50
+			})
+		);
+		await upsertListings(deps, 'steam', filler);
+
+		const recs = await getCatalogRecommendations(
+			deps,
+			['Co-op', 'FPS', 'Online Co-op', 'Puzzle'],
+			5
+		);
+		expect(recs.slice(0, 3).map((r) => r.name)).toEqual([
+			'Old Co-op Gem',
+			'Higher Rank Tag Match',
+			'Lower Rank Tag Match'
+		]);
+		expect(recs.some((r) => r.name === 'Adult Co-op Game')).toBe(false);
+		expect(recs[0]).toMatchObject({
+			appId: 620,
+			steamAppId: 620,
+			price: '$19.99'
+		});
+		expect(recs[0].categories).toEqual(expect.arrayContaining(['FPS', 'Online Co-op']));
 	});
 
 	it('sends the Epic sign-in to the client ID the server exchanges codes with', async () => {
