@@ -32,7 +32,7 @@
 <Modal
 	bind:open
 	maxWidthClass="max-w-xl"
-	title={m.specs_dialog_title({ name: m.specs_your_pc() })}
+	title={m.specs_your_pc()}
 	subtitle={m.specs_dialog_desc()}
 >
 	{#snippet icon()}
