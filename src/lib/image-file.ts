@@ -6,7 +6,9 @@ const JPEG_QUALITY = 0.9;
  * original goes out as it is when the browser cannot read it; the server decides either way.
  */
 export async function shrinkImage(file: File): Promise<File> {
-	const bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' }).catch(() => null);
+	const bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' }).catch(
+		() => null
+	);
 	if (!bitmap) return file;
 	const scale = Math.min(1, MAX_SIDE_PX / Math.min(bitmap.width, bitmap.height));
 	const canvas = document.createElement('canvas');
