@@ -185,6 +185,8 @@
 	"friends_link_accounts_aria": "{name}のアカウントを紐づける",
 	"friends_add_aria": "{name}を追加",
 	"friends_remove_aria": "{name}を外す",
+	"friends_invite_aria": "{name}さんの招待リンクをコピー",
+	"friends_invite_copy_error": "リンクをコピーできませんでした。",
 	"friends_store_accounts_count": "{store}（{count}アカウント）",
 	"friends_unlink": "紐づけ解除",
 	"friends_accounts_for": "{name}のアカウント",

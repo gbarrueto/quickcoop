@@ -5,6 +5,7 @@
 	import Loader2 from '@lucide/svelte/icons/loader-circle';
 	import Lock from '@lucide/svelte/icons/lock';
 	import Plus from '@lucide/svelte/icons/plus';
+	import Send from '@lucide/svelte/icons/send';
 	import UserPlus from '@lucide/svelte/icons/user-plus';
 	import Users from '@lucide/svelte/icons/users';
 	import X from '@lucide/svelte/icons/x';
@@ -41,6 +42,14 @@
 
 	const statusOf = (profile: FriendProfile) => friendsStore.friendStatuses.get(profile.profileId);
 
+	async function copyInviteLink() {
+		try {
+			await navigator.clipboard.writeText(new URL('/', location.origin).href);
+			friendsStore.mergeNotice = { text: m.notice_link_copied(), done: true };
+		} catch {
+			friendsStore.mergeNotice = { text: m.friends_invite_copy_error(), done: false };
+		}
+	}
 </script>
 
 <div class="flex min-h-0 flex-1 flex-col gap-3">
@@ -102,36 +111,52 @@
 			{#each filteredFriends as profile (profile.profileId)}
 				{@const name = getProfileDisplayName(profile)}
 				{@const state = statusOf(profile)}
+				{@const unlinked = state === 'unlinked'}
 				<div
-					class="flex items-center gap-3 rounded-2xl py-2 pr-1 pl-2 transition-colors hover:bg-foreground/5"
+					class="flex items-center gap-3 rounded-2xl py-2 pr-1 pl-2 transition-colors {unlinked
+						? ''
+						: 'hover:bg-foreground/5'}"
 				>
-					<FriendIdentity {profile}>
-						{#snippet status()}
-							{#if state === 'private'}
-								<span class="inline-flex items-center gap-1.5 text-xs text-amber-200">
-									<Lock class="h-2.75 w-2.75" />{m.friends_status_private()}
-								</span>
-							{:else if state === 'unlinked'}
-								<span class="inline-flex items-center gap-1.5 text-xs text-amber-200">
-									<UserPlus class="h-2.75 w-2.75" />{m.friends_status_unlinked()}
-								</span>
-							{/if}
-						{/snippet}
-					</FriendIdentity>
-					{#if friendsStore.friends.length > 1}
+					<div
+						class="flex min-w-0 flex-1 items-center gap-3 {unlinked ? 'opacity-55 grayscale' : ''}"
+					>
+						<FriendIdentity {profile}>
+							{#snippet status()}
+								{#if state === 'private'}
+									<span class="inline-flex items-center gap-1.5 text-xs text-amber-200">
+										<Lock class="h-2.75 w-2.75" />{m.friends_status_private()}
+									</span>
+								{:else if unlinked}
+									<span class="inline-flex items-center gap-1.5 text-xs">
+										<UserPlus class="h-2.75 w-2.75" />{m.friends_status_unlinked()}
+									</span>
+								{/if}
+							{/snippet}
+						</FriendIdentity>
+					</div>
+					{#if unlinked}
+						<IconButton
+							label={m.friends_invite_aria({ name })}
+							icon={Send}
+							onclick={copyInviteLink}
+						/>
+					{:else if friendsStore.friends.length > 1}
 						<IconButton
 							label={m.friends_link_accounts_aria({ name })}
 							icon={Link2}
 							onclick={() => (linkingKey = identityKey(profile.identities[0]))}
 						/>
 					{/if}
-					<IconButton
-						label={profile.selected ? m.friends_remove_aria({ name }) : m.friends_add_aria({ name })}
-						icon={profile.selected ? Check : Plus}
-						selected={profile.selected}
-						busy={profile.selected && state === 'loading'}
-						onclick={() => friendsStore.toggleFriend(profile.profileId)}
-					/>
+					<!-- A friend chosen before their account became unreadable can still be removed. -->
+					{#if !unlinked || profile.selected}
+						<IconButton
+							label={profile.selected ? m.friends_remove_aria({ name }) : m.friends_add_aria({ name })}
+							icon={profile.selected ? Check : Plus}
+							selected={profile.selected}
+							busy={profile.selected && state === 'loading'}
+							onclick={() => friendsStore.toggleFriend(profile.profileId)}
+						/>
+					{/if}
 				</div>
 			{/each}
 		{/if}
