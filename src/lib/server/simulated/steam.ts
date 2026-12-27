@@ -117,6 +117,20 @@ export function createSimulatedSteam(
 							}
 						: {}
 				});
+			case 'api.steampowered.com/IWishlistService/GetWishlist/v1': {
+				const items = canSee
+					? (account.wishlist ?? []).map((entry, idx) =>
+							typeof entry === 'number'
+								? { appid: entry, priority: 0, date_added: 1_700_000_000 + idx }
+								: {
+										appid: entry.appId,
+										priority: entry.priority ?? 0,
+										date_added: entry.dateAdded ?? 1_700_000_000 + idx
+									}
+						)
+					: [];
+				return Response.json({ response: items.length > 0 ? { items } : {} });
+			}
 			case 'api.steampowered.com/ISteamUser/GetFriendList/v1':
 				if (!canSee) return unauthorized();
 				return Response.json({

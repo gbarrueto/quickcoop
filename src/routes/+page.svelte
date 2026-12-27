@@ -83,7 +83,7 @@
 
 	<main class="relative">
 		<section
-			class="relative h-[calc(100dvh-var(--app-header-h))] px-6 py-12 lg:px-12 lg:py-20"
+			class="relative min-h-[calc(100dvh-var(--app-header-h))] px-6 pt-10 pb-24 lg:h-[calc(100dvh-var(--app-header-h))] lg:px-12 lg:py-20"
 			aria-labelledby="hero-title"
 		>
 			<div class="mx-auto h-full max-w-7xl">
@@ -100,7 +100,7 @@
 						</section>
 
 						<section class="w-full content-end" aria-label={m.landing_quick_start()}>
-							<div class="grid h-full grid-rows-2">
+							<div class="grid h-full lg:grid-rows-2">
 								<div class="flex flex-wrap items-center justify-center gap-4 p-4 text-tertiary sm:gap-6">
 									{#each storeButtons as btn (btn.store.name)}
 										<button

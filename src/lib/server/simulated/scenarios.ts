@@ -11,9 +11,14 @@ export type SimulatedGame = {
 	shareable?: boolean;
 };
 
+export type SimulatedWishlistEntry =
+	| number
+	| { appId: number; priority?: number; dateAdded?: number };
+
 export type SimulatedAccount = {
 	name: string;
 	games: number[];
+	wishlist?: SimulatedWishlistEntry[];
 	visibility?: SimulatedVisibility;
 };
 
@@ -36,11 +41,15 @@ export type Scenario = {
 const PORTAL = 620;
 const DEEP_ROCK = 548430;
 const DOTA = 570;
+const STARDEW = 413150;
+const VALHEIM = 892970;
 
 export const GAMES: Record<number, SimulatedGame> = {
 	[PORTAL]: { name: 'Portal 2', price: 999 },
 	[DEEP_ROCK]: { name: 'Deep Rock Galactic', price: 2999 },
-	[DOTA]: { name: 'Dota 2', price: 0 }
+	[DOTA]: { name: 'Dota 2', price: 0 },
+	[STARDEW]: { name: 'Stardew Valley', price: 1499 },
+	[VALHEIM]: { name: 'Valheim', price: 1999 }
 };
 
 /** Portal 2 belongs to both players in every scenario: if it is missing, the scenario did not load. */
@@ -94,5 +103,23 @@ export const SCENARIOS: Scenario[] = [
 		expected: 'Portal 2; Dota 2 en "Juegos gratis"',
 		main: { name: 'Ana', games: [PORTAL] },
 		friend: { name: 'Beto', games: [PORTAL, DEEP_ROCK, DOTA] }
+	},
+	{
+		title: 'Juegos en la lista de deseados del grupo',
+		expected:
+			'Portal 2; en recomendaciones por deseados, Stardew Valley (ambos) antes que Valheim (solo Beto)',
+		main: {
+			name: 'Ana',
+			games: [PORTAL],
+			wishlist: [{ appId: STARDEW, priority: 2 }, DOTA]
+		},
+		friend: {
+			name: 'Beto',
+			games: [PORTAL],
+			wishlist: [
+				{ appId: STARDEW, priority: 1 },
+				{ appId: VALHEIM, priority: 3 }
+			]
+		}
 	}
 ];

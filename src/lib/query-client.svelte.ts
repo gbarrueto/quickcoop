@@ -9,6 +9,11 @@ import {
 } from '@tanstack/svelte-query';
 import { untrack } from 'svelte';
 import { createSubscriber } from 'svelte/reactivity';
+import {
+	createIndexedDbStorage,
+	createPersistenceChannel,
+	createQueryPersistence
+} from '$lib/query-persistence';
 
 export const queryClient = new QueryClient({
 	defaultOptions: {
@@ -20,6 +25,11 @@ export const queryClient = new QueryClient({
 			refetchOnWindowFocus: false
 		}
 	}
+});
+
+export const libraryPersistence = createQueryPersistence(queryClient, {
+	storage: browser ? createIndexedDbStorage() : null,
+	channel: browser ? createPersistenceChannel() : null
 });
 
 export const queryKeys = {

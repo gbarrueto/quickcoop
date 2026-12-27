@@ -6,6 +6,7 @@
 	import LibraryBig from '@lucide/svelte/icons/library-big';
 	import type { SecondAccount } from '$lib/api-client';
 	import { errorMessage } from '$lib/api-errors';
+	import { isHandheld } from '$lib/device';
 	import Avatar from '$lib/components/Avatar.svelte';
 	import IconButton from '$lib/components/IconButton.svelte';
 	import Modal from '$lib/components/Modal.svelte';
@@ -233,18 +234,20 @@
 				<p role="status" class="px-1 text-sm text-muted-foreground">
 					{m.access_confirm_switch_hint()}
 				</p>
-			{:else if step === 'full' || full}
+			{:else if (step === 'full' || full) && !isHandheld}
 				<p class="px-1 text-sm text-muted-foreground">
 					{account ? m.second_session_of({ name }) : m.second_session_other()}
 				</p>
 			{/if}
 
-			<label
-				class="flex cursor-pointer items-center gap-2.5 border-t border-border/60 pt-4 text-sm text-muted-foreground"
-			>
-				<Switch checked={showSteps} label={m.access_show_steps()} onchange={toggleSteps} />
-				<span aria-hidden="true">{m.access_show_steps()}</span>
-			</label>
+			{#if !(isHandheld && (step === 'full' || full))}
+				<label
+					class="flex cursor-pointer items-center gap-2.5 border-t border-border/60 pt-4 text-sm text-muted-foreground"
+				>
+					<Switch checked={showSteps} label={m.access_show_steps()} onchange={toggleSteps} />
+					<span aria-hidden="true">{m.access_show_steps()}</span>
+				</label>
+			{/if}
 		</div>
 	{/if}
 </Modal>

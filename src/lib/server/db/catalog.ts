@@ -1,7 +1,8 @@
 import { hasRequirementDetails } from '$lib/domain/specs';
 import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
-import { hashIdFromString, normalizeGameName } from '$lib/domain/matching';
+import { hashIdFromString, mergeUniqueStrings, normalizeGameName } from '$lib/domain/matching';
+import { buildTagWeights, scoreRecommendationCandidate } from '$lib/domain/recommendations';
 import type { ServerDeps } from '../deps';
 import { chunk } from './chunk';
 import { gameListings, games, secondaryAccountGames, userGames } from './schema';
@@ -416,6 +417,8 @@ export async function getEpicOwnedListings(deps: ServerDeps, owner: EpicLibraryO
 	}));
 }
 
+const MAX_SQL_RECOMMENDATION_TAGS = 12;
+
 export async function getCatalogRecommendations(
 	deps: ServerDeps,
 	tags: string[],
@@ -424,43 +427,119 @@ export async function getCatalogRecommendations(
 	await deps.ready();
 	const db = deps.db;
 
-	const rows = await db
+	const weights = buildTagWeights(tags);
+	const sqlTagEntries = [...weights.entries()].slice(0, MAX_SQL_RECOMMENDATION_TAGS);
+	const poolLimit = limit * 3;
+
+	const ratingBonusSql = sql`CASE WHEN ${games.rating} IS NOT NULL THEN (min(100, max(0, ${games.rating})) / 100.0) * 2.0 ELSE 0 END`;
+	const scoreSql =
+		sqlTagEntries.length > 0
+			? sql`(${sql.join(
+					sqlTagEntries.map(
+						([tag, weight]) =>
+							sql`CASE WHEN (json_valid(${games.tagsJson}) AND EXISTS (SELECT 1 FROM json_each(${games.tagsJson}) WHERE lower(value) = ${tag})) OR (json_valid(${games.coopModesJson}) AND EXISTS (SELECT 1 FROM json_each(${games.coopModesJson}) WHERE lower(value) = ${tag})) THEN ${weight} ELSE 0 END`
+					),
+					sql` + `
+				)} + ${ratingBonusSql})`
+			: ratingBonusSql;
+
+	// Rank directly on `games` before loading listings so multi-store games do not consume extra
+	// limit slots and older high-scoring titles are not hidden behind recently updated rows.
+	const candidateGames = await db
 		.select({
-			game: games,
-			listing: gameListings
+			id: games.id,
+			name: games.name,
+			description: games.description,
+			primaryImageUrl: games.primaryImageUrl,
+			tagsJson: games.tagsJson,
+			coopModesJson: games.coopModesJson,
+			rating: games.rating
 		})
 		.from(games)
-		.leftJoin(gameListings, eq(gameListings.gameId, games.id))
 		.where(and(eq(games.kind, 'game'), eq(games.isNsfw, false)))
-		.orderBy(desc(games.updatedAt))
-		.limit(150);
+		.orderBy(desc(scoreSql), desc(sql`COALESCE(${games.rating}, -1)`), desc(games.updatedAt))
+		.limit(poolLimit);
 
-	const normalizedTargets = new Set(tags.map((t) => t.toLowerCase()));
-	const byGameId = new Map<string, RecommendedGame & { score: number }>();
+	if (candidateGames.length === 0) return [];
 
-	for (const { game, listing } of rows) {
-		if (byGameId.has(game.id)) continue;
-		const gameTags = safeParse<string[]>(game.tagsJson, []);
-		const matched = gameTags.filter((t) => normalizedTargets.has(t.toLowerCase()));
-		const price = safeParse<GamePrice | null>(listing?.priceJson, null);
+	const scored = candidateGames
+		.map((game) => {
+			const allLabels = mergeUniqueStrings(
+				safeParse<string[]>(game.tagsJson, []),
+				safeParse<string[]>(game.coopModesJson, [])
+			);
+			const matched = allLabels.filter((label) => weights.has(label.toLowerCase()));
+			return {
+				game,
+				categories: mergeUniqueStrings(matched, allLabels),
+				score: scoreRecommendationCandidate(allLabels, weights, game.rating)
+			};
+		})
+		.toSorted(
+			(a, b) =>
+				b.score - a.score ||
+				(b.game.rating ?? -1) - (a.game.rating ?? -1) ||
+				a.game.name.localeCompare(b.game.name, 'en')
+		)
+		.slice(0, limit);
 
-		byGameId.set(game.id, {
-			appId: Number(listing?.storeGameId) || hashIdFromString(game.name),
-			steamAppId: listing?.provider === 'steam' ? Number(listing.storeGameId) || null : null,
-			name: game.name,
-			imageUrl: game.primaryImageUrl ?? '',
-			categories: matched.length > 0 ? matched.slice(0, 3) : gameTags.slice(0, 2),
-			rating: game.rating,
-			description: game.description ?? listing?.description ?? '',
-			price: price?.formatted ?? '',
-			score: matched.length
-		});
+	type ListingPick = {
+		gameId: string;
+		provider: string;
+		storeGameId: string;
+		description: string | null;
+		priceJson: string | null;
+	};
+	const listingsByGameId = new Map<string, ListingPick[]>();
+	for (const batch of chunk(scored.map((entry) => entry.game.id))) {
+		const rows = await db
+			.select({
+				gameId: gameListings.gameId,
+				provider: gameListings.provider,
+				storeGameId: gameListings.storeGameId,
+				description: gameListings.description,
+				priceJson: gameListings.priceJson
+			})
+			.from(gameListings)
+			.where(inArray(gameListings.gameId, batch));
+
+		for (const row of rows) {
+			const list = listingsByGameId.get(row.gameId);
+			if (list) list.push(row);
+			else listingsByGameId.set(row.gameId, [row]);
+		}
 	}
 
-	return [...byGameId.values()]
-		.toSorted((a, b) => b.score - a.score || (b.rating ?? 0) - (a.rating ?? 0))
-		.slice(0, limit)
-		.map(({ score: _score, ...rec }) => rec);
+	return scored.map(({ game, categories }) => {
+		const listings = listingsByGameId.get(game.id) ?? [];
+		const steamListing = listings.find((l) => l.provider === 'steam');
+		const primaryListing = steamListing ?? listings[0];
+		const steamAppId = steamListing ? Number(steamListing.storeGameId) || null : null;
+		const appId =
+			steamAppId ?? (Number(primaryListing?.storeGameId) || hashIdFromString(game.name));
+		const price =
+			safeParse<GamePrice | null>(steamListing?.priceJson, null) ??
+			listings
+				.map((l) => safeParse<GamePrice | null>(l.priceJson, null))
+				.find((p): p is GamePrice => p !== null) ??
+			null;
+		const description =
+			game.description ??
+			primaryListing?.description ??
+			listings.find((l) => l.description)?.description ??
+			'';
+
+		return {
+			appId,
+			steamAppId,
+			name: game.name,
+			imageUrl: game.primaryImageUrl ?? '',
+			categories,
+			rating: game.rating,
+			description,
+			price: price?.formatted ?? ''
+		};
+	});
 }
 
 type CurationMissingField = 'price' | 'rating' | 'tags' | 'image' | 'description';

@@ -1,20 +1,95 @@
 <script lang="ts">
+	import type { Snippet } from 'svelte';
 	import Gamepad2 from '@lucide/svelte/icons/gamepad-2';
 	import Loader2 from '@lucide/svelte/icons/loader-circle';
 	import Sparkles from '@lucide/svelte/icons/sparkles';
 	import GameCover from '$lib/components/GameCover.svelte';
 	import Modal from '$lib/components/Modal.svelte';
+	import { gameMatchKey, mergeUniqueStrings } from '$lib/domain/matching';
 	import * as m from '$lib/paraglide/messages.js';
 	import { libraryStore } from '$lib/stores/library.svelte';
 	import { matchingStore } from '$lib/stores/matching.svelte';
 	import { storePricesStore } from '$lib/stores/store-prices.svelte';
+	import type { RecommendedGame } from '$lib/types';
+	import OwnershipBar from './OwnershipBar.svelte';
+	import PartyLegend from './PartyLegend.svelte';
+	import WishedChip from './WishedChip.svelte';
+
+	let highlighted = $state<string | null>(null);
 
 	let {
 		open = $bindable(false)
 	}: {
 		open: boolean;
 	} = $props();
+
+	let memberNames = $derived(
+		new Map(matchingStore.partyMembers.map((member) => [member.id, member.name]))
+	);
+
+	/** Without the games already shown in the sections about the group. */
+	let recommended = $derived.by(() => {
+		const shown = new Set(
+			[
+				...matchingStore.almostOwnedGames,
+				...matchingStore.wishedGames.map((entry) => entry.game)
+			].map(gameMatchKey)
+		);
+		return matchingStore.recommendedGames.filter((game) => !shown.has(gameMatchKey(game)));
+	});
 </script>
+
+{#snippet card(
+	game: Pick<RecommendedGame, 'name' | 'imageUrl' | 'rating'> & { description?: string | null },
+	categories: string[],
+	price: string | null,
+	overlay?: Snippet
+)}
+	<article
+		class="flex flex-col overflow-hidden rounded-xl border border-border/70 bg-background/55 transition-colors hover:border-quaternary/60"
+	>
+		<div class="relative aspect-[16/9] w-full overflow-hidden bg-muted/40">
+			<GameCover
+				url={game.imageUrl}
+				alt={game.name}
+				width={480}
+				sizes="(min-width: 640px) 360px, 100vw"
+				iconClass="h-7 w-7"
+				rating={game.rating}
+				price={overlay ? null : price}
+				priceHighlight={price === 'Owned'}
+			/>
+			{@render overlay?.()}
+		</div>
+
+		<div class="flex flex-1 flex-col gap-2 p-3.5">
+			<div class="flex items-baseline justify-between gap-3">
+				<h3 class="text-sm font-semibold text-foreground">{game.name}</h3>
+				{#if overlay && price}
+					<span class="shrink-0 text-xs text-muted-foreground tabular-nums">{price}</span>
+				{/if}
+			</div>
+
+			{#if categories.length > 0}
+				<div class="flex flex-wrap gap-1">
+					{#each categories.slice(0, 4) as category (category)}
+						<span
+							class="rounded-md border border-border/60 bg-muted/45 px-1.5 py-0.5 text-[10px] text-muted-foreground"
+						>
+							{category}
+						</span>
+					{/each}
+				</div>
+			{/if}
+
+			{#if game.description}
+				<p class="line-clamp-3 text-xs leading-relaxed text-muted-foreground">
+					{game.description}
+				</p>
+			{/if}
+		</div>
+	</article>
+{/snippet}
 
 <Modal
 	bind:open
@@ -27,12 +102,69 @@
 	{/snippet}
 
 	<div class="p-5 pt-4 sm:p-6 sm:pt-4">
+		{#if matchingStore.almostOwnedGames.length > 0}
+			<section
+				aria-labelledby="almost-owned-title"
+				class="mb-5 flex flex-col gap-3 border-b border-border/60 pb-5"
+			>
+				<div class="flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
+					<h3 id="almost-owned-title" class="text-sm font-semibold">{m.recs_almost_owned()}</h3>
+					<PartyLegend bind:highlighted />
+				</div>
+				<div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+					{#each matchingStore.almostOwnedGames as game (`${game.platform}:${game.appId}`)}
+						{#snippet owners()}
+							<OwnershipBar {game} />
+						{/snippet}
+						<div
+							class="grid transition-opacity {highlighted &&
+							matchingStore.partyFor(game).some(({ member, has }) => has && member.id === highlighted)
+								? 'opacity-25'
+								: ''}"
+						>
+							{@render card(
+								game,
+								mergeUniqueStrings(game.tags, game.coopModes),
+								storePricesStore.formattedPrice(
+									game.platform === 'steam' ? game.appId : null,
+									game.price
+								),
+								owners
+							)}
+						</div>
+					{/each}
+				</div>
+			</section>
+		{/if}
+		{#if matchingStore.wishedGames.length > 0}
+			<section
+				aria-labelledby="wished-title"
+				class="mb-5 flex flex-col gap-3 border-b border-border/60 pb-5"
+			>
+				<h3 id="wished-title" class="text-sm font-semibold">{m.recs_wished()}</h3>
+				<div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+					{#each matchingStore.wishedGames as { game, interestedMemberIds } (game.appId)}
+						{#snippet wishedBy()}
+							<WishedChip
+								names={interestedMemberIds.flatMap((id) => memberNames.get(id) ?? [])}
+							/>
+						{/snippet}
+						{@render card(
+							game,
+							mergeUniqueStrings(game.tags, game.coopModes),
+							storePricesStore.formattedPrice(game.appId, game.price),
+							wishedBy
+						)}
+					{/each}
+				</div>
+			</section>
+		{/if}
 		{#if libraryStore.loadingRecommendations && matchingStore.recommendedGames.length === 0}
 			<div class="flex flex-col items-center justify-center gap-2 py-14 text-muted-foreground">
 				<Loader2 class="h-6 w-6 animate-spin text-quaternary" />
 				<span class="text-xs">{m.recs_loading()}</span>
 			</div>
-		{:else if matchingStore.recommendedGames.length === 0}
+		{:else if recommended.length === 0 && matchingStore.almostOwnedGames.length === 0 && matchingStore.wishedGames.length === 0}
 			<div class="flex flex-col items-center justify-center gap-2 py-14 text-center">
 				<Gamepad2 class="h-7 w-7 text-muted-foreground/70" />
 				<p class="text-sm font-medium text-foreground">{m.recs_empty_title()}</p>
@@ -42,45 +174,8 @@
 			</div>
 		{:else}
 			<div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-				{#each matchingStore.recommendedGames as game (`${game.appId}-${game.name}`)}
-					<article
-						class="flex flex-col overflow-hidden rounded-xl border border-border/70 bg-background/55 transition-colors hover:border-quaternary/60"
-					>
-						<div class="relative aspect-[16/9] w-full overflow-hidden bg-muted/40">
-							<GameCover
-								url={game.imageUrl}
-								alt={game.name}
-								width={480}
-								sizes="(min-width: 640px) 360px, 100vw"
-								iconClass="h-7 w-7"
-								rating={game.rating}
-								price={storePricesStore.formattedPrice(game.steamAppId, game.price)}
-								priceHighlight={game.price === 'Owned'}
-							/>
-						</div>
-
-						<div class="flex flex-1 flex-col gap-2 p-3.5">
-							<h3 class="text-sm font-semibold text-foreground">{game.name}</h3>
-
-							{#if game.categories.length > 0}
-								<div class="flex flex-wrap gap-1">
-									{#each game.categories.slice(0, 4) as category (category)}
-										<span
-											class="rounded-md border border-border/60 bg-muted/45 px-1.5 py-0.5 text-[10px] text-muted-foreground"
-										>
-											{category}
-										</span>
-									{/each}
-								</div>
-							{/if}
-
-							{#if game.description}
-								<p class="line-clamp-3 text-xs leading-relaxed text-muted-foreground">
-									{game.description}
-								</p>
-							{/if}
-						</div>
-					</article>
+				{#each recommended as game (`${game.appId}-${game.name}`)}
+					{@render card(game, game.categories, storePricesStore.formattedPrice(game.steamAppId, game.price))}
 				{/each}
 			</div>
 		{/if}

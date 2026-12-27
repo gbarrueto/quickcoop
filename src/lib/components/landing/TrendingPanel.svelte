@@ -15,15 +15,16 @@
 		<BackgroundGames {games} activeIndex={rotation.index} />
 
 		{#if games.length > 0}
+			<!-- Its box also covers the page's buttons, so only the list itself takes the pointer. -->
 			<aside
-				class="absolute top-0 right-0 z-20 flex h-full items-center"
+				class="pointer-events-none absolute inset-x-0 bottom-0 z-20 flex items-center lg:top-0 lg:left-auto lg:h-full"
 				aria-labelledby="matched-games-title"
 			>
 				<div
-					class="group relative flex max-h-full translate-x-[80%] flex-col rounded-2xl bg-card/0 p-6 transition-all duration-300 ease-in-out hover:translate-x-0 hover:bg-card/50 hover:backdrop-blur-md"
+					class="group pointer-events-auto relative flex max-h-full min-w-0 flex-col transition-all duration-300 ease-in-out max-lg:w-full lg:translate-x-[80%] lg:rounded-2xl lg:bg-card/0 lg:p-6 lg:hover:translate-x-0 lg:hover:bg-card/50 lg:hover:backdrop-blur-md"
 				>
 					<div
-						class="flex items-center justify-between gap-4 pb-6 opacity-0 transition-all duration-300 ease-in-out group-hover:opacity-100"
+						class="flex items-center justify-between gap-4 pb-6 opacity-0 transition-all duration-300 ease-in-out group-hover:opacity-100 max-lg:sr-only"
 					>
 						<h2 id="matched-games-title" class="text-base font-semibold">
 							{m.landing_trending_title()}
@@ -31,16 +32,18 @@
 					</div>
 
 					<!-- The margins let the active game shift left without being clipped by the scroll area. -->
-					<ul class="-mx-6 min-h-0 space-y-1 overflow-y-auto px-6 [scrollbar-width:thin]">
+					<ul
+						class="flex min-h-0 gap-2 overflow-x-auto px-4 pb-4 [scrollbar-width:none] lg:-mx-6 lg:block lg:space-y-1 lg:overflow-x-visible lg:overflow-y-auto lg:px-6 lg:pb-0 lg:[scrollbar-width:thin]"
+					>
 						{#each games as game, index (`${game.name}-${index}`)}
-							<li>
+							<li class="shrink-0">
 								<button
 									type="button"
 									onclick={() => (rotation.index = index)}
-									class="flex w-full cursor-pointer items-center justify-between rounded-xl p-2 text-left transition-all duration-300 ease-in-out hover:bg-primary {index ===
+									class="flex w-full cursor-pointer items-center justify-between rounded-xl text-left transition-all duration-300 ease-in-out lg:p-2 lg:hover:bg-primary {index ===
 									rotation.index
-										? '-translate-x-6'
-										: ''}"
+										? 'lg:-translate-x-6'
+										: 'max-lg:opacity-60'}"
 									aria-current={index === rotation.index ? 'true' : 'false'}
 									aria-label={m.landing_trending_slide({ index: index + 1, name: game.name })}
 								>
@@ -50,7 +53,7 @@
 										>
 											<GameCover url={game.imageUrl} alt="" width={80} iconClass="h-5 w-5" />
 										</div>
-										<p class="max-w-44 truncate text-sm font-medium">{game.name}</p>
+										<p class="max-w-44 truncate text-sm font-medium max-lg:hidden">{game.name}</p>
 									</article>
 								</button>
 							</li>

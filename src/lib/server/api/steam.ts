@@ -3,12 +3,14 @@ import { deleteCookie } from 'hono/cookie';
 import { z } from 'zod';
 import { parseSteamCurrency, type SteamCurrency } from '$lib/domain/currency';
 import { isFreePrice } from '$lib/domain/matching';
+import { STEAM_WISHLIST_MAX_ACCOUNTS } from '$lib/domain/wishlists';
 import type { GameCard, GamePrice } from '$lib/types';
 import { findFreeSteamApps, getCachedListings } from '../db/catalog';
 import { deleteExternalAccount, getLinkedAccountId, saveExternalAccount } from '../db/accounts';
 import {
 	applyGameVisibility,
 	applyOwnerVisibility,
+	applyVisibilityBySteamAccount,
 	getSteamAccountVisibility,
 	type GameVisibility
 } from '../db/game-visibility';
@@ -26,12 +28,14 @@ import {
 	fetchSteamFriends,
 	fetchSteamOwnedGames,
 	fetchSteamRegionalPrices,
+	fetchSteamWishlist,
 	getSteamGameRequirements,
 	searchSteamGames,
 	steamHeaderImageUrl,
-	type SteamFriend
+	type SteamFriend,
+	type SteamWishlistItem
 } from '../providers/steam';
-import { isSteamId64 } from '../providers/utils';
+import { isSteamId64, mapWithConcurrency } from '../providers/utils';
 import {
 	PUBLIC_CACHE_CONTROL,
 	STEAM_PROOF_COOKIE,
@@ -52,6 +56,7 @@ import {
 import { canSeeSteamLibrary, viewerSteamIds } from './steam-access';
 
 const STEAM_LIBRARY_MAX_NEW = 30;
+const STEAM_WISHLIST_MAX_NEW = 20;
 const FREE_GAMES_MAX_APPS = 10_000;
 const STEAM_CALLBACK_PATH = '/api/steam/callback';
 
@@ -172,6 +177,9 @@ const pricesQuerySchema = z.object({
 });
 const freeGamesSchema = z.object({
 	appIds: z.array(z.number().int().positive()).max(FREE_GAMES_MAX_APPS)
+});
+const wishlistsBodySchema = z.object({
+	steamIds: z.array(z.string().trim().refine(isSteamId64)).min(1).max(STEAM_WISHLIST_MAX_ACCOUNTS)
 });
 const searchQuerySchema = z.object({
 	term: z.string().trim().optional(),
@@ -333,6 +341,89 @@ export const steam = mountSteamPopupRoutes(new Hono<ApiEnv>(), {
 			});
 			const games = cards.filter((game) => isFreePrice(game.price));
 			return c.json({ games: await applyOwnerVisibility(deps, userId, games) });
+		}
+	)
+	.post(
+		'/wishlists',
+		onFailure(502, 'steam_wishlists_failed', 'Failed to load Steam wishlists'),
+		zodJson(wishlistsBodySchema, {
+			error: `Send between 1 and ${STEAM_WISHLIST_MAX_ACCOUNTS} Steam accounts.`
+		}),
+		async (c) => {
+			c.header('Cache-Control', 'private, no-store');
+			const deps = c.var.deps;
+			const userId = c.get('userId');
+			const viewer = await viewerSteamIds(c);
+			if (!userId && viewer.length === 0) return steamAccessDenied(c, false);
+
+			const uniqueIds = [...new Set(c.req.valid('json').steamIds)];
+			const allowedIds = (
+				await mapWithConcurrency(uniqueIds, 4, async (steamId) =>
+					(await canSeeSteamLibrary(c, steamId)) ? steamId : null
+				)
+			).filter((id): id is string => id !== null);
+			if (allowedIds.length === 0) return steamAccessDenied(c, true);
+
+			const fetched = await mapWithConcurrency(allowedIds, 4, async (steamId) => ({
+				steamId,
+				items: await fetchSteamWishlist(deps, steamId)
+			}));
+
+			const appDemand = new Map<number, { count: number; bestPriority: number }>();
+			for (const { items } of fetched) {
+				for (const item of items) {
+					const rank = item.priority > 0 ? item.priority : Number.POSITIVE_INFINITY;
+					const prev = appDemand.get(item.appId);
+					if (prev) {
+						prev.count += 1;
+						if (rank < prev.bestPriority) prev.bestPriority = rank;
+					} else {
+						appDemand.set(item.appId, { count: 1, bestPriority: rank });
+					}
+				}
+			}
+			if (appDemand.size === 0) {
+				return c.json({
+					games: [] as GameCard[],
+					wishlists: {} as Record<string, SteamWishlistItem[]>
+				});
+			}
+
+			const orderedAppIds = [...appDemand.entries()]
+				.toSorted(([idA, a], [idB, b]) => {
+					const priorityCmp =
+						a.bestPriority === b.bestPriority ? 0 : a.bestPriority < b.bestPriority ? -1 : 1;
+					return b.count - a.count || priorityCmp || idA - idB;
+				})
+				.map(([appId]) => appId);
+
+			const catalogCards = await buildSteamGameDetails(deps, orderedAppIds, {
+				maxNew: STEAM_WISHLIST_MAX_NEW
+			});
+			const viewerCards = await applyOwnerVisibility(deps, userId, catalogCards);
+			const cardByAppId = new Map(viewerCards.map((card) => [card.appId, card]));
+
+			const namedByAccount = new Map<string, Array<SteamWishlistItem & { name: string }>>();
+			for (const { steamId, items } of fetched) {
+				const named = items.flatMap((item) => {
+					const card = cardByAppId.get(item.appId);
+					return card ? [{ ...item, name: card.name }] : [];
+				});
+				if (named.length > 0) namedByAccount.set(steamId, named);
+			}
+
+			const visibleByAccount = await applyVisibilityBySteamAccount(deps, namedByAccount);
+			const wishlists: Record<string, SteamWishlistItem[]> = {};
+			const referencedAppIds = new Set<number>();
+			for (const [steamId, items] of visibleByAccount) {
+				if (items.length === 0) continue;
+				wishlists[steamId] = items.map(({ appId, priority, dateAdded }) => {
+					referencedAppIds.add(appId);
+					return { appId, priority, dateAdded };
+				});
+			}
+			const games = viewerCards.filter((card) => referencedAppIds.has(card.appId));
+			return c.json({ games, wishlists });
 		}
 	)
 	.get(

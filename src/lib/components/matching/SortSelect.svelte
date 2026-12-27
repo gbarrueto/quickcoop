@@ -1,6 +1,7 @@
 <script lang="ts">
 	import ArrowDownAZ from '@lucide/svelte/icons/arrow-down-a-z';
 	import ArrowUpDown from '@lucide/svelte/icons/arrow-up-down';
+	import Clock from '@lucide/svelte/icons/clock';
 	import Star from '@lucide/svelte/icons/star';
 	import Tag from '@lucide/svelte/icons/tag';
 	import Select from '$lib/components/Select.svelte';
@@ -13,7 +14,8 @@
 		library: { label: m.library_sort_default, icon: ArrowUpDown },
 		name: { label: m.library_sort_name, icon: ArrowDownAZ },
 		rating: { label: m.library_sort_rating, icon: Star },
-		price: { label: m.library_sort_price, icon: Tag }
+		price: { label: m.library_sort_price, icon: Tag },
+		playtime: { label: m.library_sort_playtime, icon: Clock }
 	};
 
 	let current = $derived(SORTS[matchingStore.sort]);

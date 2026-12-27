@@ -55,6 +55,12 @@ export type RecommendedGame = {
 	price: string;
 };
 
+export type WishedGame = {
+	game: GameCard;
+	/** Party member ids ('self' or friend profileId) who have this game on their Steam wishlist. */
+	interestedMemberIds: string[];
+};
+
 export type TrendingGame = {
 	name: string;
 	stores: string[];

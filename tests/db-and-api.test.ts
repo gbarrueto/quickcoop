@@ -1,9 +1,14 @@
 import { createClient, type Client } from '@libsql/client';
 import { count, eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { getAuth } from '../src/lib/server/auth';
 import { createApi } from '../src/lib/server/api';
 import { createServerDeps, type ServerDeps } from '../src/lib/server/deps';
-import { getCachedListings, upsertListings } from '../src/lib/server/db/catalog';
+import {
+	getCachedListings,
+	getCatalogRecommendations,
+	upsertListings
+} from '../src/lib/server/db/catalog';
 import {
 	listSecondaryAccounts,
 	saveEpicSnapshot,
@@ -263,6 +268,74 @@ describe('Turso/libSQL persistence & Hono API', () => {
 		]);
 	});
 
+	it('getCatalogRecommendations finds older matching games beyond 150 recent rows, uses coopModes and ranked tag weights, and keeps Steam details across multi-store listings', async () => {
+		// Insert an older high-scoring multi-store game (Epic first without price, Steam second with price)
+		await upsertListings(deps, 'epic', [
+			makeListing('epic-old-gem', 'Old Co-op Gem', {
+				tags: ['FPS'],
+				coopModes: ['Online Co-op'],
+				rating: 90,
+				price: null
+			})
+		]);
+		await upsertListings(deps, 'steam', [
+			makeListing('620', 'Old Co-op Gem', {
+				tags: ['FPS'],
+				coopModes: ['Online Co-op'],
+				rating: 90,
+				price: {
+					currency: 'USD',
+					initial: 1999,
+					final: 1999,
+					discountPercent: 0,
+					formatted: '$19.99'
+				}
+			}),
+			makeListing('700', 'Higher Rank Tag Match', {
+				tags: ['Co-op'],
+				rating: 80
+			}),
+			makeListing('701', 'Lower Rank Tag Match', {
+				tags: ['Puzzle'],
+				rating: 80
+			}),
+			makeListing('702', 'Adult Co-op Game', {
+				tags: ['Co-op', 'FPS'],
+				rating: 99,
+				isNsfw: true
+			})
+		]);
+
+		// Make those games older than 160 newly updated unrelated games
+		await deps.db.update(games).set({ updatedAt: 1_000 });
+
+		const filler = Array.from({ length: 160 }, (_, i) =>
+			makeListing(String(50_000 + i), `Recent Unrelated ${i}`, {
+				tags: ['Singleplayer'],
+				rating: 50
+			})
+		);
+		await upsertListings(deps, 'steam', filler);
+
+		const recs = await getCatalogRecommendations(
+			deps,
+			['Co-op', 'FPS', 'Online Co-op', 'Puzzle'],
+			5
+		);
+		expect(recs.slice(0, 3).map((r) => r.name)).toEqual([
+			'Old Co-op Gem',
+			'Higher Rank Tag Match',
+			'Lower Rank Tag Match'
+		]);
+		expect(recs.some((r) => r.name === 'Adult Co-op Game')).toBe(false);
+		expect(recs[0]).toMatchObject({
+			appId: 620,
+			steamAppId: 620,
+			price: '$19.99'
+		});
+		expect(recs[0].categories).toEqual(expect.arrayContaining(['FPS', 'Online Co-op']));
+	});
+
 	it('sends the Epic sign-in to the client ID the server exchanges codes with', async () => {
 		vi.stubEnv('EPIC_CLIENT_ID', 'custom-client-id');
 		const res = await req('/api/epic/auth/login');
@@ -371,6 +444,16 @@ describe('Turso/libSQL persistence & Hono API', () => {
 				missingFields: ['image']
 			})
 		]);
+	});
+
+	it('trusts the branch address of a preview, not only the one of its deployment', async () => {
+		vi.stubEnv('VERCEL_URL', 'app-abc123.vercel.app');
+		vi.stubEnv('VERCEL_BRANCH_URL', 'app-git-development.vercel.app');
+		// Better Auth skips its origin check under test, so this asks it directly.
+		const context = await getAuth(deps).$context;
+		expect(context.isTrustedOrigin('https://app-git-development.vercel.app')).toBe(true);
+		expect(context.isTrustedOrigin('https://app-abc123.vercel.app')).toBe(true);
+		expect(context.isTrustedOrigin('https://elsewhere.vercel.app')).toBe(false);
 	});
 
 	it('resolves Better Auth sign-in sessions and guards unverified Steam link and anonymous Epic friend library', async () => {
@@ -2198,5 +2281,218 @@ describe('Server-Timing, batched DB mutations and CDN Cache-Control', () => {
 		expect(meRes.headers.get('cache-control') ?? '').not.toContain('public');
 		const visRes = await req('/api/me/game-visibility', { cookie: owner.cookie });
 		expect(visRes.headers.get('cache-control') ?? '').not.toContain('public');
+	});
+
+	it('POST /api/steam/wishlists checks permission per SteamID, never queries or reveals strangers, and never persists wishlists', async () => {
+		const SELF = '76561198000000101';
+		const FRIEND = '76561198000000102';
+		const STRANGER = '76561198000000103';
+
+		const ana = await signUpAndGetCookie('Ana', 'ana-wish@example.com');
+		await saveExternalAccount(deps, ana.userId, 'steam', SELF);
+
+		await upsertListings(deps, 'steam', [
+			makeListing('413150', 'Stardew Valley', {
+				tags: ['Farming', 'Online Co-op'],
+				coopModes: ['Online Co-op'],
+				rating: 96,
+				price: {
+					currency: 'USD',
+					initial: 1499,
+					final: 1499,
+					discountPercent: 0,
+					formatted: '$14.99'
+				}
+			}),
+			makeListing('892970', 'Valheim', {
+				tags: ['Survival', 'Online Co-op'],
+				coopModes: ['Online Co-op'],
+				rating: 92,
+				price: {
+					currency: 'USD',
+					initial: 1999,
+					final: 1999,
+					discountPercent: 0,
+					formatted: '$19.99'
+				}
+			})
+		]);
+
+		const askedWishlists: string[] = [];
+		fakeFetch = mockSteamApi({
+			friendList: (_, of) =>
+				Response.json({
+					friendslist: {
+						friends: of === SELF ? [{ steamid: FRIEND }] : of === FRIEND ? [{ steamid: SELF }] : []
+					}
+				}),
+			fallback: (rawUrl) => {
+				if (rawUrl.includes('IWishlistService/GetWishlist')) {
+					const steamId = new URL(rawUrl).searchParams.get('steamid') ?? '';
+					askedWishlists.push(steamId);
+					if (steamId === SELF) {
+						return Response.json({
+							response: { items: [{ appid: 413150, priority: 1, date_added: 1_700_000_001 }] }
+						});
+					}
+					if (steamId === FRIEND) {
+						return Response.json({
+							response: { items: [{ appid: 892970, priority: 2, date_added: 1_700_000_002 }] }
+						});
+					}
+					return Response.json({
+						response: { items: [{ appid: 413150, priority: 1, date_added: 1_700_000_003 }] }
+					});
+				}
+			}
+		});
+
+		// Anonymous caller without Steam proof is rejected before touching Steam.
+		expect(
+			(await req('/api/steam/wishlists', { method: 'POST', body: { steamIds: [SELF] } })).status
+		).toBe(401);
+
+		// Invalid input returns 400 and does not echo the malformed id.
+		const bad = await reqJson('/api/steam/wishlists', {
+			method: 'POST',
+			cookie: ana.cookie,
+			body: { steamIds: ['not-a-valid-steamid'] }
+		});
+		expect(bad.res.status).toBe(400);
+		expect(JSON.stringify(bad.body)).not.toContain('not-a-valid-steamid');
+
+		// Asking only for a stranger fails with 403 and never calls GetWishlist.
+		const denied = await reqJson('/api/steam/wishlists', {
+			method: 'POST',
+			cookie: ana.cookie,
+			body: { steamIds: [STRANGER] }
+		});
+		expect(denied.res.status).toBe(403);
+		expect(askedWishlists).toEqual([]);
+		expect(JSON.stringify(denied.body)).not.toContain(STRANGER);
+
+		// Mixed batch reads only permitted accounts and silently omits the stranger.
+		const ok = await reqJson('/api/steam/wishlists', {
+			method: 'POST',
+			cookie: ana.cookie,
+			body: { steamIds: [SELF, FRIEND, STRANGER] }
+		});
+		expect(ok.res.status).toBe(200);
+		expect(ok.res.headers.get('cache-control')).toContain('private');
+		expect(ok.res.headers.get('cache-control')).not.toContain('public');
+		expect(askedWishlists.toSorted()).toEqual([SELF, FRIEND]);
+		expect(Object.keys(ok.body.wishlists).toSorted()).toEqual([SELF, FRIEND]);
+		expect(ok.body.wishlists[STRANGER]).toBeUndefined();
+		expect(ok.body.games.map((g: { appId: number }) => g.appId).toSorted()).toEqual([
+			413150, 892970
+		]);
+
+		// Wishlists are never persisted to kv_cache or any non-catalog table.
+		expect(await deps.db.select().from(kvCache)).toEqual([]);
+	});
+
+	it('POST /api/steam/wishlists enforces both viewer and owner adult/hidden visibility and omits uncataloged apps', async () => {
+		const VIEWER_STEAM = '76561198000000201';
+		const FRIEND_STEAM = '76561198000000202';
+
+		const viewer = await signUpAndGetCookie('Viewer', 'viewer-wish@example.com');
+		const friend = await signUpAndGetCookie('Friend', 'friend-wish@example.com');
+		await saveExternalAccount(deps, viewer.userId, 'steam', VIEWER_STEAM);
+		await saveExternalAccount(deps, friend.userId, 'steam', FRIEND_STEAM);
+
+		await upsertListings(deps, 'steam', [
+			makeListing('413150', 'Safe Co-op', {
+				tags: ['Online Co-op'],
+				coopModes: ['Online Co-op']
+			}),
+			makeListing('666001', 'Adult Co-op', {
+				tags: ['Online Co-op'],
+				coopModes: ['Online Co-op'],
+				isNsfw: true,
+				providerMeta: { appId: 666001, isNsfw: true, contentDescriptorIds: [3] }
+			}),
+			makeListing('666002', 'Owner Hidden Co-op', {
+				tags: ['Online Co-op'],
+				coopModes: ['Online Co-op']
+			}),
+			makeListing('666003', 'Viewer Hidden Co-op', {
+				tags: ['Online Co-op'],
+				coopModes: ['Online Co-op']
+			})
+		]);
+
+		// Friend hides 666002; viewer hides 666003.
+		await req('/api/me/hidden-games', {
+			method: 'POST',
+			cookie: friend.cookie,
+			body: { name: 'Owner Hidden Co-op' }
+		});
+		await req('/api/me/hidden-games', {
+			method: 'POST',
+			cookie: viewer.cookie,
+			body: { name: 'Viewer Hidden Co-op' }
+		});
+
+		fakeFetch = mockSteamApi({
+			friendList: (_, of) =>
+				Response.json({
+					friendslist: {
+						friends: [{ steamid: of === VIEWER_STEAM ? FRIEND_STEAM : VIEWER_STEAM }]
+					}
+				}),
+			appDetails: (_, appIds) =>
+				Response.json({
+					[appIds]: { success: false }
+				}),
+			fallback: (rawUrl) => {
+				if (rawUrl.includes('IWishlistService/GetWishlist')) {
+					return Response.json({
+						response: {
+							items: [
+								{ appid: 413150, priority: 1, date_added: 1_700_000_001 },
+								{ appid: 666001, priority: 2, date_added: 1_700_000_002 },
+								{ appid: 666002, priority: 3, date_added: 1_700_000_003 },
+								{ appid: 666003, priority: 4, date_added: 1_700_000_004 },
+								{ appid: 999888, priority: 5, date_added: 1_700_000_005 }
+							]
+						}
+					});
+				}
+			}
+		});
+
+		const loadFriendWishlist = async () => {
+			const { res, body } = await reqJson('/api/steam/wishlists', {
+				method: 'POST',
+				cookie: viewer.cookie,
+				body: { steamIds: [FRIEND_STEAM] }
+			});
+			expect(res.status).toBe(200);
+			return body.games.map((g: { appId: number }) => g.appId).toSorted();
+		};
+
+		// Viewer turns adult games ON, while friend keeps adult games OFF -> adult game still hidden.
+		await req('/api/me/game-visibility', {
+			method: 'PATCH',
+			cookie: viewer.cookie,
+			body: { showAdultGames: true }
+		});
+		expect(await loadFriendWishlist()).toEqual([413150]);
+
+		// Friend turns adult games ON too -> adult game appears; hidden games & uncataloged 999888 stay out.
+		await req('/api/me/game-visibility', {
+			method: 'PATCH',
+			cookie: friend.cookie,
+			body: { showAdultGames: true }
+		});
+		expect(await loadFriendWishlist()).toEqual([413150, 666001]);
+
+		// Viewer turns adult games OFF -> adult game disappears again even though friend allows it.
+		await req('/api/me/game-visibility', {
+			method: 'PATCH',
+			cookie: viewer.cookie,
+			body: { showAdultGames: false }
+		});
+		expect(await loadFriendWishlist()).toEqual([413150]);
 	});
 });
