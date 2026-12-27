@@ -157,6 +157,9 @@
 				: m.account_not_set_up(),
 			familyAction
 		)}
+		{#if familyStore.error}
+			<p role="alert" class="pl-10.5 text-[13px] text-red-300">{familyStore.error}</p>
+		{/if}
 		<SecondAccountRows store="steam" />
 	{/if}
 {/snippet}

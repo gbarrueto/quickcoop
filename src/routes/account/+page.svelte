@@ -1,6 +1,5 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
-	import { createMutation } from '@tanstack/svelte-query';
 	import Settings2 from '@lucide/svelte/icons/settings-2';
 	import IconButton from '$lib/components/IconButton.svelte';
 	import AppHeader from '$lib/components/AppHeader.svelte';
@@ -11,17 +10,12 @@
 	import GamesSection from '$lib/components/account/GamesSection.svelte';
 	import ProfileSection from '$lib/components/account/ProfileSection.svelte';
 	import StoresSection from '$lib/components/account/StoresSection.svelte';
-	import type { SteamCurrency } from '$lib/domain/currency';
 	import { DEFAULT_PLAYER_SPECS } from '$lib/domain/specs';
 	import * as m from '$lib/paraglide/messages.js';
 	import { sessionStore } from '$lib/stores/session.svelte';
 
 	let specs = $derived(sessionStore.playerSpecs ?? DEFAULT_PLAYER_SPECS);
 	let deleteDialogOpen = $state(false);
-
-	const currencyMutation = createMutation(() => ({
-		mutationFn: (currency: SteamCurrency | null) => sessionStore.setPreferredCurrency(currency)
-	}));
 
 	// Only a server answer counts: a failed request is not a sign-out.
 	$effect(() => {
@@ -63,12 +57,11 @@
 					<CurrencySelect
 						id="preferred-currency"
 						value={sessionStore.preferredCurrency}
-						onchange={(currency) => currencyMutation.mutate(currency)}
-						disabled={currencyMutation.isPending}
+						onchange={(currency) => void sessionStore.setPreferredCurrency(currency)}
 						class="w-full max-w-sm"
 					/>
-					{#if currencyMutation.isError}
-						<p role="alert" class="text-[13px] text-red-300">{m.account_currency_error()}</p>
+					{#if sessionStore.preferredCurrencyError}
+						<p role="alert" class="text-[13px] text-red-300">{sessionStore.preferredCurrencyError}</p>
 					{/if}
 				</AccountSection>
 
@@ -81,6 +74,9 @@
 						<span>{specs.os}</span>
 						<span>{m.account_pc_gpu_tier({ tier: specs.gpuTier })}</span>
 						<span>{specs.ramGb} GB RAM</span>
+						{#if sessionStore.specsError}
+							<span role="alert" class="w-full text-[13px] text-red-300">{sessionStore.specsError}</span>
+						{/if}
 					</span>
 					<IconButton
 						label={m.specs_edit()}
