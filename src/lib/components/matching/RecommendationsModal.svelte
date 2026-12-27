@@ -13,6 +13,7 @@
 	import type { RecommendedGame } from '$lib/types';
 	import OwnershipBar from './OwnershipBar.svelte';
 	import PartyLegend from './PartyLegend.svelte';
+	import WishedChip from './WishedChip.svelte';
 
 	let highlighted = $state<string | null>(null);
 
@@ -22,9 +23,18 @@
 		open: boolean;
 	} = $props();
 
-	/** Without the games already shown as owned by most of the group. */
+	let memberNames = $derived(
+		new Map(matchingStore.partyMembers.map((member) => [member.id, member.name]))
+	);
+
+	/** Without the games already shown in the sections about the group. */
 	let recommended = $derived.by(() => {
-		const shown = new Set(matchingStore.almostOwnedGames.map(gameMatchKey));
+		const shown = new Set(
+			[
+				...matchingStore.almostOwnedGames,
+				...matchingStore.wishedGames.map((entry) => entry.game)
+			].map(gameMatchKey)
+		);
 		return matchingStore.recommendedGames.filter((game) => !shown.has(gameMatchKey(game)));
 	});
 </script>
@@ -126,12 +136,35 @@
 				</div>
 			</section>
 		{/if}
+		{#if matchingStore.wishedGames.length > 0}
+			<section
+				aria-labelledby="wished-title"
+				class="mb-5 flex flex-col gap-3 border-b border-border/60 pb-5"
+			>
+				<h3 id="wished-title" class="text-sm font-semibold">{m.recs_wished()}</h3>
+				<div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+					{#each matchingStore.wishedGames as { game, interestedMemberIds } (game.appId)}
+						{#snippet wishedBy()}
+							<WishedChip
+								names={interestedMemberIds.flatMap((id) => memberNames.get(id) ?? [])}
+							/>
+						{/snippet}
+						{@render card(
+							game,
+							mergeUniqueStrings(game.tags, game.coopModes),
+							storePricesStore.formattedPrice(game.appId, game.price),
+							wishedBy
+						)}
+					{/each}
+				</div>
+			</section>
+		{/if}
 		{#if libraryStore.loadingRecommendations && matchingStore.recommendedGames.length === 0}
 			<div class="flex flex-col items-center justify-center gap-2 py-14 text-muted-foreground">
 				<Loader2 class="h-6 w-6 animate-spin text-quaternary" />
 				<span class="text-xs">{m.recs_loading()}</span>
 			</div>
-		{:else if recommended.length === 0 && matchingStore.almostOwnedGames.length === 0}
+		{:else if recommended.length === 0 && matchingStore.almostOwnedGames.length === 0 && matchingStore.wishedGames.length === 0}
 			<div class="flex flex-col items-center justify-center gap-2 py-14 text-center">
 				<Gamepad2 class="h-7 w-7 text-muted-foreground/70" />
 				<p class="text-sm font-medium text-foreground">{m.recs_empty_title()}</p>
