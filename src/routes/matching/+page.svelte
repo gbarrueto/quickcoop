@@ -1,7 +1,11 @@
 <script lang="ts">
 	import type { ComponentProps, Snippet } from 'svelte';
 	import { goto } from '$app/navigation';
-	import { Filter, Loader2, Sparkles, Users, X } from '@lucide/svelte';
+	import Filter from '@lucide/svelte/icons/funnel';
+	import Loader2 from '@lucide/svelte/icons/loader-circle';
+	import Sparkles from '@lucide/svelte/icons/sparkles';
+	import Users from '@lucide/svelte/icons/users';
+	import X from '@lucide/svelte/icons/x';
 	import AppHeader from '$lib/components/AppHeader.svelte';
 	import BackgroundGames from '$lib/components/BackgroundGames.svelte';
 	import GameCover from '$lib/components/GameCover.svelte';
@@ -70,6 +74,22 @@
 		}
 	});
 
+	// A string, so that a library that finishes loading does not count as a new choice.
+	let viewKey = $derived(
+		JSON.stringify([
+			matchingStore.sort,
+			matchingStore.activeSources,
+			matchingStore.selectedCategories,
+			matchingStore.categoryFilterMode,
+			matchingStore.coopOnly
+		])
+	);
+	$effect(() => {
+		void viewKey;
+		tracker.release();
+		scrollEl?.scrollTo({ top: 0 });
+	});
+
 	/** With a player highlighted, only the games they lack keep their full strength. */
 	function hiddenByHighlight(game: GameCard): boolean {
 		if (!highlightedMember) return false;
@@ -117,6 +137,7 @@
 )}
 	<aside
 		aria-label={ariaLabel}
+		inert={!open}
 		class="absolute top-0 z-30 flex h-full w-full flex-col border-border/80 bg-card/95 shadow-2xl backdrop-blur-xl transition-transform duration-300 ease-out {side ===
 		'left'
 			? 'left-0 max-w-xs rounded-l-2xl border-r'

@@ -2,9 +2,7 @@ import { Hono } from 'hono';
 import { getCatalogRecommendations } from '../db/catalog';
 import { fetchGamePassCatalog } from '../providers/gamepass';
 import { fetchTrendingMultiplayer } from '../providers/steam';
-import { onFailure, type ApiEnv } from './shared';
-
-const PUBLIC_CACHE_CONTROL = 'public, max-age=300, s-maxage=3600, stale-while-revalidate=86400';
+import { PUBLIC_CACHE_CONTROL, onFailure, type ApiEnv } from './shared';
 
 export const catalog = new Hono<ApiEnv>()
 	.get(
@@ -31,5 +29,6 @@ export const catalog = new Hono<ApiEnv>()
 			.map((t) => t.trim())
 			.filter(Boolean);
 		const candidates = await getCatalogRecommendations(c.var.deps, tags, 20);
+		if (candidates.length > 0) c.header('Cache-Control', PUBLIC_CACHE_CONTROL);
 		return c.json({ candidates });
 	});

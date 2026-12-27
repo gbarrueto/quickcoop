@@ -1,7 +1,9 @@
 <script lang="ts">
 	import Switch from '$lib/components/Switch.svelte';
 	import AccountSection from '$lib/components/account/AccountSection.svelte';
-	import { ChevronDown, ChevronUp, Eye } from '@lucide/svelte';
+	import ChevronDown from '@lucide/svelte/icons/chevron-down';
+	import ChevronUp from '@lucide/svelte/icons/chevron-up';
+	import Eye from '@lucide/svelte/icons/eye';
 	import IconButton from '$lib/components/IconButton.svelte';
 	import * as m from '$lib/paraglide/messages.js';
 	import { gameVisibilityStore } from '$lib/stores/game-visibility.svelte';

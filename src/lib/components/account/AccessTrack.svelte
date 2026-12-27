@@ -1,5 +1,6 @@
 <script lang="ts" module>
-	import { Check, Lock } from '@lucide/svelte';
+	import Check from '@lucide/svelte/icons/check';
+	import Lock from '@lucide/svelte/icons/lock';
 
 	export { node };
 </script>

@@ -8,7 +8,6 @@ import { sanitizePlayerSpecs } from '$lib/domain/specs';
 import type { PlayerSystemSpecs } from '$lib/types';
 import type { ServerDeps } from '../deps';
 import { safeParse } from '../db/catalog';
-import { getGameVisibility } from '../db/game-visibility';
 import { externalAccounts, hiddenGames, user as userTable } from '../db/schema';
 import {
 	EPIC_GUEST_MIGRATE_MAX_AGE_MS,
@@ -37,14 +36,29 @@ const hiddenGameBodySchema = z
 	.object({ name: z.string().trim().min(1).max(300) })
 	.refine((data) => Boolean(gameMatchKey(data)));
 
-async function gameVisibilityPayload(deps: ServerDeps, userId: string) {
-	await deps.ready();
-	const [visibility, hiddenRows] = await Promise.all([
-		getGameVisibility(deps, userId),
-		deps.db.select().from(hiddenGames).where(eq(hiddenGames.userId, userId))
-	]);
+function visibilityQueries(deps: ServerDeps, userId: string) {
+	return [
+		deps.db
+			.select({ showAdult: userTable.showAdultGames })
+			.from(userTable)
+			.where(eq(userTable.id, userId)),
+		deps.db
+			.select({
+				matchKey: hiddenGames.matchKey,
+				name: hiddenGames.name,
+				createdAt: hiddenGames.createdAt
+			})
+			.from(hiddenGames)
+			.where(eq(hiddenGames.userId, userId))
+	] as const;
+}
+
+function formatGameVisibility(
+	userRows: Array<{ showAdult: boolean }>,
+	hiddenRows: Array<{ matchKey: string; name: string; createdAt: number }>
+) {
 	return {
-		showAdultGames: visibility.showAdult,
+		showAdultGames: userRows[0]?.showAdult ?? false,
 		hiddenGames: hiddenRows
 			.map((row) => ({ matchKey: row.matchKey, name: row.name, hiddenAt: row.createdAt }))
 			.toSorted((a, b) => a.name.localeCompare(b.name))
@@ -65,13 +79,25 @@ export const me = new Hono<ApiEnv>()
 		let playerSpecs: PlayerSystemSpecs | null = null;
 		let preferredCurrency: SteamCurrency | null = null;
 
-		if (currentUser) {
-			await deps.ready();
-			const [extRows, userRow] = await Promise.all([
-				deps.db.select().from(externalAccounts).where(eq(externalAccounts.userId, currentUser.id)),
-				deps.db.select().from(userTable).where(eq(userTable.id, currentUser.id)).get()
-			]);
+		const guestSessionId = getCookie(c, EPIC_SESSION_COOKIE);
+		const [accountData, guestEpic] = await Promise.all([
+			currentUser
+				? (async () => {
+						await deps.ready();
+						return deps.db.batch([
+							deps.db
+								.select()
+								.from(externalAccounts)
+								.where(eq(externalAccounts.userId, currentUser.id)),
+							deps.db.select().from(userTable).where(eq(userTable.id, currentUser.id))
+						]);
+					})()
+				: null,
+			readGuestEpicSnapshot(deps, guestSessionId)
+		]);
 
+		if (accountData) {
+			const [extRows, [userRow]] = accountData;
 			for (const row of extRows) {
 				if (row.provider === 'steam') accounts.steamId = row.providerAccountId;
 				if (row.provider === 'epic') {
@@ -88,7 +114,6 @@ export const me = new Hono<ApiEnv>()
 		const linkedSteamId = accounts.steamId;
 		const linkedEpicId = accounts.epicAccountId;
 		const proofSteamId = readSteamProof(c, STEAM_PROOF_LINK_MAX_AGE_SECONDS);
-		const guestEpic = await readGuestEpicSnapshot(deps, getCookie(c, EPIC_SESSION_COOKIE));
 
 		if (!currentUser && guestEpic) {
 			accounts.epicAccountId = guestEpic.accountId;
@@ -149,9 +174,12 @@ export const me = new Hono<ApiEnv>()
 			return c.json({ preferredCurrency });
 		}
 	)
-	.get('/game-visibility', requireVisibilityUser, async (c) =>
-		c.json(await gameVisibilityPayload(c.var.deps, c.get('userId')))
-	)
+	.get('/game-visibility', requireVisibilityUser, async (c) => {
+		const deps = c.var.deps;
+		await deps.ready();
+		const [userRows, hiddenRows] = await deps.db.batch(visibilityQueries(deps, c.get('userId')));
+		return c.json(formatGameVisibility(userRows, hiddenRows));
+	})
 	.patch(
 		'/game-visibility',
 		requireVisibilityUser,
@@ -162,11 +190,14 @@ export const me = new Hono<ApiEnv>()
 			const deps = c.var.deps;
 			const userId = c.get('userId');
 			await deps.ready();
-			await deps.db
-				.update(userTable)
-				.set({ showAdultGames: c.req.valid('json').showAdultGames })
-				.where(eq(userTable.id, userId));
-			return c.json(await gameVisibilityPayload(deps, userId));
+			const [, userRows, hiddenRows] = await deps.db.batch([
+				deps.db
+					.update(userTable)
+					.set({ showAdultGames: c.req.valid('json').showAdultGames })
+					.where(eq(userTable.id, userId)),
+				...visibilityQueries(deps, userId)
+			]);
+			return c.json(formatGameVisibility(userRows, hiddenRows));
 		}
 	)
 	.post(
@@ -178,21 +209,27 @@ export const me = new Hono<ApiEnv>()
 			const userId = c.get('userId');
 			const name = c.req.valid('json').name.trim();
 			await deps.ready();
-			await deps.db
-				.insert(hiddenGames)
-				.values({ userId, matchKey: gameMatchKey({ name }), name, createdAt: Date.now() })
-				.onConflictDoNothing();
-			return c.json(await gameVisibilityPayload(deps, userId));
+			const [, userRows, hiddenRows] = await deps.db.batch([
+				deps.db
+					.insert(hiddenGames)
+					.values({ userId, matchKey: gameMatchKey({ name }), name, createdAt: Date.now() })
+					.onConflictDoNothing(),
+				...visibilityQueries(deps, userId)
+			]);
+			return c.json(formatGameVisibility(userRows, hiddenRows));
 		}
 	)
 	.delete('/hidden-games/:matchKey', requireVisibilityUser, async (c) => {
 		const deps = c.var.deps;
 		const userId = c.get('userId');
 		await deps.ready();
-		await deps.db
-			.delete(hiddenGames)
-			.where(
-				and(eq(hiddenGames.userId, userId), eq(hiddenGames.matchKey, c.req.param('matchKey')))
-			);
-		return c.json(await gameVisibilityPayload(deps, userId));
+		const [, userRows, hiddenRows] = await deps.db.batch([
+			deps.db
+				.delete(hiddenGames)
+				.where(
+					and(eq(hiddenGames.userId, userId), eq(hiddenGames.matchKey, c.req.param('matchKey')))
+				),
+			...visibilityQueries(deps, userId)
+		]);
+		return c.json(formatGameVisibility(userRows, hiddenRows));
 	});

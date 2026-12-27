@@ -1,9 +1,10 @@
-import { Hono } from 'hono';
+import { Hono, type Context } from 'hono';
 import { deleteCookie } from 'hono/cookie';
 import { HTTPException } from 'hono/http-exception';
 import { getAuth } from '../auth';
 import type { ServerDeps } from '../deps';
 import { DomainError } from '../errors';
+import { createRequestTiming, runWithRequestTiming, type RequestTiming } from '../timing';
 import { admin } from './admin';
 import { catalog } from './catalog';
 import { epic } from './epic';
@@ -30,6 +31,23 @@ const PUBLIC_API_PREFIXES = [
 	'/api/admin/'
 ];
 
+function attachServerTiming(c: Context<ApiEnv>, timing: RequestTiming): void {
+	if (!c.finalized) return;
+	try {
+		const contentType = c.res.headers.get('content-type') ?? '';
+		const streaming = contentType.includes('application/x-ndjson');
+		const header = timing.format({ streaming });
+		timing.freeze();
+		try {
+			c.res.headers.set('Server-Timing', header);
+		} catch {
+			c.header('Server-Timing', header);
+		}
+	} catch {
+		// Timing must never break or alter a response.
+	}
+}
+
 /** Builds the app's HTTP API on the given dependencies. */
 export function createApi(deps: ServerDeps) {
 	return new Hono<ApiEnv>()
@@ -52,29 +70,38 @@ export function createApi(deps: ServerDeps) {
 			return c.json({ error: 'Internal Server Error' }, 500);
 		})
 		.use('*', async (c, next) => {
-			c.set('deps', deps);
-			c.set('userId', null);
-			c.set('user', null);
-
-			const cookieHeader = c.req.header('cookie') ?? '';
-			const isPublic = PUBLIC_API_PREFIXES.some((prefix) => c.req.path.startsWith(prefix));
-			if (!isPublic && cookieHeader.includes('better-auth.session_token')) {
+			const timing = createRequestTiming();
+			return runWithRequestTiming(timing, async () => {
 				try {
-					await deps.ready();
-					const session = await getAuth(deps).api.getSession({ headers: c.req.raw.headers });
-					if (session?.user) {
-						c.set('userId', session.user.id);
-						c.set('user', {
-							id: session.user.id,
-							email: session.user.email,
-							name: session.user.name
-						});
+					c.set('deps', deps);
+					c.set('userId', null);
+					c.set('user', null);
+
+					const cookieHeader = c.req.header('cookie') ?? '';
+					const isPublic = PUBLIC_API_PREFIXES.some((prefix) => c.req.path.startsWith(prefix));
+					if (!isPublic && cookieHeader.includes('better-auth.session_token')) {
+						try {
+							await deps.ready();
+							const session = await timing.track('session', () =>
+								getAuth(deps).api.getSession({ headers: c.req.raw.headers })
+							);
+							if (session?.user) {
+								c.set('userId', session.user.id);
+								c.set('user', {
+									id: session.user.id,
+									email: session.user.email,
+									name: session.user.name
+								});
+							}
+						} catch {
+							// Invalid or expired session cookie leaves the request anonymous.
+						}
 					}
-				} catch {
-					// Invalid or expired session cookie leaves the request anonymous.
+					await next();
+				} finally {
+					attachServerTiming(c, timing);
 				}
-			}
-			await next();
+			});
 		})
 		.post('/auth/discard-guest', async (c) => {
 			deleteCookie(c, STEAM_PROOF_COOKIE, { path: '/' });

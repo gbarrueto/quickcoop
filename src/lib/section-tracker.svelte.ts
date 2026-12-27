@@ -22,7 +22,7 @@ export class SectionTracker {
 		this.#ids = ids;
 		if (this.#chosen && !ids.includes(this.#chosen)) this.#chosen = null;
 		const update = () => this.#update();
-		const release = () => (this.#chosen = null);
+		const release = () => this.release();
 		scroller.addEventListener('scroll', update, { passive: true });
 		for (const type of ['wheel', 'touchmove', 'pointerdown', 'keydown']) {
 			scroller.addEventListener(type, release, { passive: true });
@@ -38,6 +38,11 @@ export class SectionTracker {
 				scroller.removeEventListener(type, release);
 			}
 		};
+	}
+
+	/** Forgets the section the player asked for, so the one on screen is active. */
+	release(): void {
+		this.#chosen = null;
 	}
 
 	async goTo(id: string): Promise<void> {

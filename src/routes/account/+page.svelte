@@ -1,7 +1,8 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
 	import { createMutation } from '@tanstack/svelte-query';
-	import { Loader2, Settings2 } from '@lucide/svelte';
+	import Loader2 from '@lucide/svelte/icons/loader-circle';
+	import Settings2 from '@lucide/svelte/icons/settings-2';
 	import IconButton from '$lib/components/IconButton.svelte';
 	import AppHeader from '$lib/components/AppHeader.svelte';
 	import AccountSection from '$lib/components/account/AccountSection.svelte';

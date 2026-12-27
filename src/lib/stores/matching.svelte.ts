@@ -11,12 +11,17 @@ import {
 	countGamesBySource,
 	dedupeGameCards,
 	filterGamesByCategories,
+	filterGamesBySources,
 	freeGamesNotShared,
+	gameSources,
 	rankGameLabels,
+	sortGames,
 	toLibrarySnapshot,
+	type GameSort,
 	type LibrarySource,
 	type SourceLibrary
 } from '$lib/domain/matching';
+import { loadLocalState, saveLocalState } from '$lib/domain/local-state';
 import { buildUserRecommendations } from '$lib/domain/recommendations';
 import {
 	checkPlayTogether,
@@ -28,6 +33,7 @@ import {
 	type SteamFamily
 } from '$lib/domain/steam-family';
 import * as m from '$lib/paraglide/messages.js';
+import { SOURCE_META, type StoreId } from '$lib/platforms';
 import { reactiveQuery } from '$lib/query-client.svelte';
 import { familyStore } from '$lib/stores/family.svelte';
 import { friendsStore } from '$lib/stores/friends.svelte';
@@ -55,12 +61,16 @@ class MatchingStore {
 	selectedCategories = $state<string[]>([]);
 	categoryFilterMode = $state<CategoryFilterMode>('or');
 	coopOnly = $state(false);
+	private selectedSources = $state<LibrarySource[]>([]);
+	#sort = $state<GameSort>(browser ? loadLocalState().gameSort : 'library');
 
 	constructor() {
 		sessionStore.registerLogoutCleanup(() => {
 			this.selectedCategories = [];
 			this.categoryFilterMode = 'or';
 			this.coopOnly = false;
+			this.selectedSources = [];
+			this.#sort = 'library';
 		});
 	}
 
@@ -195,17 +205,51 @@ class MatchingStore {
 
 	private unavailableGames = $derived(gamesLackingCopies(this.playableGames, this.players));
 
+	/** The player's own libraries, by where the games come from. */
+	private ownSources = $derived<SourceLibrary[]>([
+		{ source: 'steam', library: toLibrarySnapshot(libraryStore.ownedGames.steam) },
+		{ source: 'family', library: toLibrarySnapshot(familyStore.lendableGames) },
+		{ source: 'epic', library: toLibrarySnapshot(libraryStore.ownedGames.epic) },
+		{ source: 'import', library: toLibrarySnapshot(libraryStore.importedGameCards) },
+		{ source: 'gamepass', library: this.gamePassSnapshot }
+	]);
+
+	/** The stores, besides the one on its card, where the player has the game too. */
+	otherStoresOf(game: GameCard): StoreId[] {
+		const stores = gameSources(game, this.ownSources).flatMap((source) => {
+			if (source === 'import') return [];
+			if (source === 'gamepass') return ['xbox' as const];
+			return [source === 'family' ? ('steam' as const) : source];
+		});
+		return [...new Set<StoreId>(stores)].filter((store) => store !== game.platform);
+	}
+
+	/** The sources to filter by; empty when every game comes from the same one. */
+	availableSources = $derived.by<LibrarySource[]>(() => {
+		const found = new Set(
+			[
+				...this.sharedGames,
+				...this.freeGames,
+				...this.unavailableGames.map((entry) => entry.game)
+			].flatMap((game) => gameSources(game, this.ownSources))
+		);
+		if (found.size < 2) return [];
+		return (Object.keys(SOURCE_META) as LibrarySource[]).filter((source) => found.has(source));
+	});
+
+	/** The chosen sources that are still on offer. */
+	activeSources = $derived(
+		this.availableSources.filter((source) => this.selectedSources.includes(source))
+	);
+
+	hasActiveFilters = $derived(
+		this.selectedCategories.length > 0 || this.activeSources.length > 0 || this.coopOnly
+	);
+
 	/** How each party member owns the shared games, keyed by profileId ('self' for the user). */
 	partySourceCounts = $derived.by<Record<string, Partial<Record<LibrarySource, number>>>>(() => {
-		const own: SourceLibrary[] = [
-			{ source: 'steam', library: toLibrarySnapshot(libraryStore.ownedGames.steam) },
-			{ source: 'family', library: toLibrarySnapshot(familyStore.lendableGames) },
-			{ source: 'epic', library: toLibrarySnapshot(libraryStore.ownedGames.epic) },
-			{ source: 'import', library: toLibrarySnapshot(libraryStore.importedGameCards) },
-			{ source: 'gamepass', library: this.gamePassSnapshot }
-		];
 		const counts: Record<string, Partial<Record<LibrarySource, number>>> = {
-			self: countGamesBySource(this.sharedGames, own)
+			self: countGamesBySource(this.sharedGames, this.ownSources)
 		};
 		for (const profile of friendsStore.selectedProfiles) {
 			const family = this.familyOfFriend(profile);
@@ -222,16 +266,20 @@ class MatchingStore {
 	visibleGames = $derived(this.applyFilters(this.sharedGames));
 	visibleFreeGames = $derived(this.applyFilters(this.freeGames));
 	visibleUnavailableGames = $derived.by(() => {
-		const visible = new Set(this.applyFilters(this.unavailableGames.map((entry) => entry.game)));
-		return this.unavailableGames.filter((entry) => visible.has(entry.game));
+		const entries = new Map(this.unavailableGames.map((entry) => [entry.game, entry]));
+		return this.applyFilters([...entries.keys()]).map((game) => entries.get(game)!);
 	});
 
 	private applyFilters(games: GameCard[]): GameCard[] {
-		return filterGamesByCategories(
+		const inCategories = filterGamesByCategories(
 			games,
 			this.selectedCategories,
 			this.categoryFilterMode,
 			this.coopOnly
+		);
+		return sortGames(
+			filterGamesBySources(inCategories, this.activeSources, this.ownSources),
+			this.#sort
 		);
 	}
 
@@ -251,8 +299,24 @@ class MatchingStore {
 		}
 	}
 
-	clearCategoryFilters(): void {
+	get sort(): GameSort {
+		return this.#sort;
+	}
+
+	set sort(sort: GameSort) {
+		this.#sort = sort;
+		saveLocalState({ gameSort: sort });
+	}
+
+	toggleSource(source: LibrarySource): void {
+		this.selectedSources = this.activeSources.includes(source)
+			? this.activeSources.filter((active) => active !== source)
+			: [...this.activeSources, source];
+	}
+
+	clearFilters(): void {
 		this.selectedCategories = [];
+		this.selectedSources = [];
 		this.coopOnly = false;
 	}
 }

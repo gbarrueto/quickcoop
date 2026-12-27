@@ -5,6 +5,7 @@ import { chunk } from './chunk';
 import { externalAccounts, games, hiddenGames, secondaryAccounts, user } from './schema';
 
 const QUERY_CHUNK = 400;
+const BATCH_CHUNK = 40;
 
 /** Which games a library owner lets count as theirs. */
 export type GameVisibility = {
@@ -16,18 +17,33 @@ export type GameVisibility = {
 
 const DEFAULT_GAME_VISIBILITY: GameVisibility = { showAdult: false, hiddenKeys: new Set() };
 
-async function ownersOfSteamAccounts(
+async function getSteamAccountVisibilities(
 	deps: ServerDeps,
 	accountIds: string[]
-): Promise<Map<string, string>> {
-	const owners = new Map<string, string>();
-	if (accountIds.length === 0) return owners;
+): Promise<Map<string, GameVisibility>> {
+	const visibilities = new Map<string, GameVisibility>();
+	const unique = [...new Set(accountIds)];
+	if (unique.length === 0) return visibilities;
 	await deps.ready();
-	for (const batch of chunk(accountIds, QUERY_CHUNK)) {
-		const [main, additional] = await Promise.all([
+	for (const batch of chunk(unique, QUERY_CHUNK)) {
+		const [mainUsers, mainHidden, secUsers, secHidden] = await deps.db.batch([
 			deps.db
-				.select({ accountId: externalAccounts.providerAccountId, userId: externalAccounts.userId })
+				.select({ accountId: externalAccounts.providerAccountId, showAdult: user.showAdultGames })
 				.from(externalAccounts)
+				.innerJoin(user, eq(externalAccounts.userId, user.id))
+				.where(
+					and(
+						eq(externalAccounts.provider, 'steam'),
+						inArray(externalAccounts.providerAccountId, batch)
+					)
+				),
+			deps.db
+				.select({
+					accountId: externalAccounts.providerAccountId,
+					matchKey: hiddenGames.matchKey
+				})
+				.from(externalAccounts)
+				.innerJoin(hiddenGames, eq(externalAccounts.userId, hiddenGames.userId))
 				.where(
 					and(
 						eq(externalAccounts.provider, 'steam'),
@@ -37,9 +53,23 @@ async function ownersOfSteamAccounts(
 			deps.db
 				.select({
 					accountId: secondaryAccounts.providerAccountId,
-					userId: secondaryAccounts.userId
+					showAdult: user.showAdultGames
 				})
 				.from(secondaryAccounts)
+				.innerJoin(user, eq(secondaryAccounts.userId, user.id))
+				.where(
+					and(
+						eq(secondaryAccounts.provider, 'steam'),
+						inArray(secondaryAccounts.providerAccountId, batch)
+					)
+				),
+			deps.db
+				.select({
+					accountId: secondaryAccounts.providerAccountId,
+					matchKey: hiddenGames.matchKey
+				})
+				.from(secondaryAccounts)
+				.innerJoin(hiddenGames, eq(secondaryAccounts.userId, hiddenGames.userId))
 				.where(
 					and(
 						eq(secondaryAccounts.provider, 'steam'),
@@ -47,10 +77,24 @@ async function ownersOfSteamAccounts(
 					)
 				)
 		]);
-		for (const row of additional) owners.set(row.accountId, row.userId);
-		for (const row of main) owners.set(row.accountId, row.userId);
+		for (const row of secUsers) {
+			visibilities.set(row.accountId, { showAdult: row.showAdult, hiddenKeys: new Set() });
+		}
+		for (const row of secHidden) visibilities.get(row.accountId)?.hiddenKeys.add(row.matchKey);
+
+		// A primary link wins over a secondary link if both ever exist for the same account id.
+		const mainIds = new Set<string>();
+		for (const row of mainUsers) {
+			mainIds.add(row.accountId);
+			visibilities.set(row.accountId, { showAdult: row.showAdult, hiddenKeys: new Set() });
+		}
+		for (const row of mainHidden) {
+			if (mainIds.has(row.accountId)) {
+				visibilities.get(row.accountId)?.hiddenKeys.add(row.matchKey);
+			}
+		}
 	}
-	return owners;
+	return visibilities;
 }
 
 async function getGameVisibilities(
@@ -62,7 +106,7 @@ async function getGameVisibilities(
 	if (unique.length === 0) return visibilities;
 	await deps.ready();
 	for (const batch of chunk(unique, QUERY_CHUNK)) {
-		const [settings, hidden] = await Promise.all([
+		const [settings, hidden] = await deps.db.batch([
 			deps.db
 				.select({ id: user.id, showAdult: user.showAdultGames })
 				.from(user)
@@ -93,8 +137,16 @@ export async function getSteamAccountVisibility(
 	deps: ServerDeps,
 	steamId: string
 ): Promise<GameVisibility> {
-	const owner = (await ownersOfSteamAccounts(deps, [steamId])).get(steamId) ?? null;
-	return getGameVisibility(deps, owner);
+	return (
+		(await getSteamAccountVisibilities(deps, [steamId])).get(steamId) ?? DEFAULT_GAME_VISIBILITY
+	);
+}
+
+function adultMatchKeyQuery(deps: ServerDeps, batch: string[]) {
+	return deps.db
+		.select({ normalizedName: games.normalizedName })
+		.from(games)
+		.where(and(inArray(games.normalizedName, batch), eq(games.isNsfw, true)));
 }
 
 /** The match keys, among `keys`, of catalog games with sexual content. */
@@ -103,12 +155,17 @@ async function adultMatchKeys(deps: ServerDeps, keys: string[]): Promise<Set<str
 	const adult = new Set<string>();
 	if (unique.length === 0) return adult;
 	await deps.ready();
-	for (const batch of chunk(unique, QUERY_CHUNK)) {
-		const rows = await deps.db
-			.select({ normalizedName: games.normalizedName })
-			.from(games)
-			.where(and(inArray(games.normalizedName, batch), eq(games.isNsfw, true)));
-		for (const row of rows) adult.add(row.normalizedName);
+	const chunks = chunk(unique, QUERY_CHUNK);
+	if (chunks.length === 1) {
+		for (const row of await adultMatchKeyQuery(deps, chunks[0])) adult.add(row.normalizedName);
+		return adult;
+	}
+	for (const group of chunk(chunks, BATCH_CHUNK)) {
+		const queries = group.map((batch) => adultMatchKeyQuery(deps, batch));
+		const resultSets = await deps.db.batch(queries as [(typeof queries)[0], ...typeof queries]);
+		for (const rows of resultSets) {
+			for (const row of rows) adult.add(row.normalizedName);
+		}
 	}
 	return adult;
 }
@@ -131,6 +188,7 @@ export async function applyGameVisibility<T extends { name: string }>(
 	visibility: GameVisibility,
 	list: T[]
 ): Promise<T[]> {
+	if (list.length === 0) return [];
 	const keyed = list.map((game) => ({ game, key: gameMatchKey(game) }));
 	const adult = visibility.showAdult
 		? new Set<string>()
@@ -147,7 +205,35 @@ export async function applyOwnerVisibility<T extends { name: string }>(
 	ownerUserId: string | null,
 	list: T[]
 ): Promise<T[]> {
-	return applyGameVisibility(deps, await getGameVisibility(deps, ownerUserId), list);
+	if (list.length === 0) return [];
+	if (!ownerUserId) return applyGameVisibility(deps, DEFAULT_GAME_VISIBILITY, list);
+
+	const keyed = list.map((game) => ({ game, key: gameMatchKey(game) }));
+	const uniqueKeys = [...new Set(keyed.map((entry) => entry.key))].filter(Boolean);
+	if (uniqueKeys.length === 0) {
+		return filterVisible(keyed, await getGameVisibility(deps, ownerUserId), new Set());
+	}
+	if (uniqueKeys.length <= QUERY_CHUNK) {
+		await deps.ready();
+		const [settings, hidden, adultRows] = await deps.db.batch([
+			deps.db.select({ showAdult: user.showAdultGames }).from(user).where(eq(user.id, ownerUserId)),
+			deps.db
+				.select({ matchKey: hiddenGames.matchKey })
+				.from(hiddenGames)
+				.where(eq(hiddenGames.userId, ownerUserId)),
+			adultMatchKeyQuery(deps, uniqueKeys)
+		]);
+		const visibility: GameVisibility = settings[0]
+			? { showAdult: settings[0].showAdult, hiddenKeys: new Set(hidden.map((r) => r.matchKey)) }
+			: DEFAULT_GAME_VISIBILITY;
+		return filterVisible(keyed, visibility, new Set(adultRows.map((r) => r.normalizedName)));
+	}
+
+	const [visibility, adult] = await Promise.all([
+		getGameVisibility(deps, ownerUserId),
+		adultMatchKeys(deps, uniqueKeys)
+	]);
+	return filterVisible(keyed, visibility, adult);
 }
 
 /**
@@ -161,24 +247,21 @@ export async function applyVisibilityBySteamAccount<T extends { name: string }>(
 	const accountIds = [...libraries.keys()];
 	if (accountIds.length === 0) return new Map();
 
-	const owners = await ownersOfSteamAccounts(deps, accountIds);
-	const visibilities = await getGameVisibilities(deps, [...owners.values()]);
-
 	const keyed = new Map(
 		[...libraries].map(([accountId, list]) => [
 			accountId,
 			list.map((game) => ({ game, key: gameMatchKey(game) }))
 		])
 	);
-	const adult = await adultMatchKeys(
-		deps,
-		[...keyed.values()].flatMap((list) => list.map((entry) => entry.key))
-	);
+	const allKeys = [...keyed.values()].flatMap((list) => list.map((entry) => entry.key));
+	const [visibilities, adult] = await Promise.all([
+		getSteamAccountVisibilities(deps, accountIds),
+		adultMatchKeys(deps, allKeys)
+	]);
 
 	const result = new Map<string, T[]>();
 	for (const [accountId, list] of keyed) {
-		const owner = owners.get(accountId);
-		const visibility = (owner && visibilities.get(owner)) || DEFAULT_GAME_VISIBILITY;
+		const visibility = visibilities.get(accountId) ?? DEFAULT_GAME_VISIBILITY;
 		result.set(accountId, filterVisible(list, visibility, adult));
 	}
 	return result;

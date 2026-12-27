@@ -33,6 +33,7 @@ import {
 } from '../providers/steam';
 import { isSteamId64 } from '../providers/utils';
 import {
+	PUBLIC_CACHE_CONTROL,
 	STEAM_PROOF_COOKIE,
 	STEAM_PROOF_LINK_MAX_AGE_SECONDS,
 	STEAM_PROOF_TTL_SECONDS,
@@ -361,6 +362,7 @@ export const steam = mountSteamPopupRoutes(new Hono<ApiEnv>(), {
 					404
 				);
 			}
+			c.header('Cache-Control', PUBLIC_CACHE_CONTROL);
 			return c.json({ appId, requirements });
 		}
 	)
@@ -383,6 +385,8 @@ export const steam = mountSteamPopupRoutes(new Hono<ApiEnv>(), {
 		async (c) => {
 			const { term, limit } = c.req.valid('query');
 			if (!term) return c.json({ results: [] });
-			return c.json({ results: await searchSteamGames(c.var.deps, term, limit) });
+			const results = await searchSteamGames(c.var.deps, term, limit);
+			if (results.length > 0) c.header('Cache-Control', PUBLIC_CACHE_CONTROL);
+			return c.json({ results });
 		}
 	);

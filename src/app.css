@@ -169,13 +169,13 @@
 			}
 		}
 		&.is-icon.is-selected {
-			@apply bg-secondary text-background;
+			@apply bg-(--selected-color,var(--color-secondary)) text-background;
 
 			&:hover:not(:disabled) {
-				@apply bg-secondary text-background brightness-110;
+				@apply bg-(--selected-color,var(--color-secondary)) text-background brightness-110;
 			}
 			&:active:not(:disabled) {
-				@apply bg-secondary brightness-95;
+				@apply bg-(--selected-color,var(--color-secondary)) brightness-95;
 			}
 		}
 		&.is-icon.is-danger {

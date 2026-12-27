@@ -1,16 +1,14 @@
 <script lang="ts">
 	import type { Component } from 'svelte';
-	import {
-		Cookie,
-		EyeOff,
-		Globe,
-		HardDrive,
-		KeyRound,
-		Layers,
-		Puzzle,
-		UserRound,
-		Users
-	} from '@lucide/svelte';
+	import Cookie from '@lucide/svelte/icons/cookie';
+	import EyeOff from '@lucide/svelte/icons/eye-off';
+	import Globe from '@lucide/svelte/icons/globe';
+	import HardDrive from '@lucide/svelte/icons/hard-drive';
+	import KeyRound from '@lucide/svelte/icons/key-round';
+	import Layers from '@lucide/svelte/icons/layers';
+	import Puzzle from '@lucide/svelte/icons/puzzle';
+	import UserRound from '@lucide/svelte/icons/user-round';
+	import Users from '@lucide/svelte/icons/users';
 	import * as m from '$lib/paraglide/messages.js';
 	import { MAX_SECONDARY_ACCOUNTS, STORES } from '$lib/platforms';
 
