@@ -28,6 +28,8 @@ export const EPIC_GUEST_MIGRATE_MAX_AGE_MS = 60 * 60 * 1000;
 export const STEAM_PROOF_COOKIE = 'qcoop_steam_proof';
 export const STEAM_PROOF_TTL_SECONDS = 30 * 24 * 60 * 60;
 export const STEAM_PROOF_LINK_MAX_AGE_SECONDS = 24 * 60 * 60;
+export const PUBLIC_CACHE_CONTROL =
+	'public, max-age=300, s-maxage=3600, stale-while-revalidate=86400';
 const EPIC_LIBRARY_MAX_NEW = 35;
 
 export type EpicGuestSnapshot = {
