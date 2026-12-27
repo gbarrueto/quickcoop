@@ -137,9 +137,7 @@
 								<div class="flex flex-col items-center gap-3">
 									{#if sessionStore.hasGamePass && !sessionStore.steamId && !sessionStore.epicAccountId}
 										<p class="text-center text-xs text-muted-foreground">
-											{m.landing_gamepass_only_prefix()}
-											<strong class="hl">{m.landing_gamepass_only_hl()}</strong>
-											{m.landing_gamepass_only_suffix()}
+											{m.landing_gamepass_only()}
 										</p>
 									{:else if !sessionStore.canBeginMatching}
 										<p class="text-center text-xs text-muted-foreground">

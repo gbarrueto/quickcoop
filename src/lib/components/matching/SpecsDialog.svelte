@@ -55,7 +55,7 @@
 				class="inline-flex items-center gap-1.5 rounded-lg bg-primary px-4 py-2 text-xs font-semibold text-foreground transition-colors hover:bg-primary/85"
 			>
 				<Save class="h-3.5 w-3.5" />
-				{m.specs_save()}
+				{m.common_save()}
 			</button>
 		</footer>
 	</form>

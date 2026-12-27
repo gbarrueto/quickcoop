@@ -45,7 +45,7 @@
 										? 'lg:-translate-x-6'
 										: 'max-lg:opacity-60'}"
 									aria-current={index === rotation.index ? 'true' : 'false'}
-									aria-label={m.landing_trending_slide({ index: index + 1, name: game.name })}
+									aria-label={game.name}
 								>
 									<article class="flex w-full items-center gap-4">
 										<div

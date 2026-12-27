@@ -323,7 +323,6 @@
 										<p class="text-sm font-medium text-foreground">
 											{m.library_loading_friends_title()}
 										</p>
-										<p class="text-xs">{m.library_loading_friends_desc()}</p>
 									</div>
 								{:else}
 									<div class="flex min-h-full flex-col gap-4">

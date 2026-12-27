@@ -186,8 +186,7 @@
 
 		{#if !isPrimary && !showEpicConnected}
 			<p class="text-sm text-muted-foreground">
-				{m.second_desc_prefix()}
-				<strong class="hl-safe">{m.second_desc_hl()}</strong>.
+				{m.second_desc()}
 			</p>
 			<p class="text-sm text-muted-foreground">
 				<strong class="hl-caution">{m.second_browser_warn({ store: storeName })}</strong>

@@ -30,7 +30,6 @@
 			class="h-20 w-20 text-2xl"
 		/>
 		<p class="text-base font-semibold">{account.name}</p>
-		<p class="text-sm text-muted-foreground">{m.access_confirm_desc()}</p>
 	</div>
 	{#if error}
 		<p role="alert" class="text-[13px] text-red-300">{error}</p>

@@ -95,7 +95,6 @@
 	bind:open
 	maxWidthClass="max-w-3xl"
 	title={m.recs_title()}
-	subtitle={m.recs_subtitle()}
 >
 	{#snippet icon()}
 		<Sparkles class="h-5 w-5 text-quaternary" />
@@ -168,9 +167,6 @@
 			<div class="flex flex-col items-center justify-center gap-2 py-14 text-center">
 				<Gamepad2 class="h-7 w-7 text-muted-foreground/70" />
 				<p class="text-sm font-medium text-foreground">{m.recs_empty_title()}</p>
-				<p class="max-w-sm text-xs text-muted-foreground">
-					{m.recs_empty_desc()}
-				</p>
 			</div>
 		{:else}
 			<div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
