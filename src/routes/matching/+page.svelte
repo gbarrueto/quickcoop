@@ -37,6 +37,22 @@
 	let recommendationsOpen = $state(false);
 	/** The games of someone just added are on their way: what is on screen stays, dimmed. */
 	let refreshing = $derived(friendsStore.isLoadingAnySelectedFriend);
+	/** What the grids show: without the libraries still loading, the new lists would be wrong. */
+	let settled: {
+		shared: GameCard[];
+		free: GameCard[];
+		unavailable: typeof matchingStore.visibleUnavailableGames;
+	} = { shared: [], free: [], unavailable: [] };
+	let shown = $derived.by(() => {
+		if (!refreshing) {
+			settled = {
+				shared: matchingStore.visibleGames,
+				free: matchingStore.visibleFreeGames,
+				unavailable: matchingStore.visibleUnavailableGames
+			};
+		}
+		return settled;
+	});
 	let selectedGame = $state.raw<GameCard | null>(null);
 	let freeOpen = $state(true);
 	let unavailableOpen = $state(false);
@@ -47,7 +63,7 @@
 	);
 	let highlightedMember = $state<string | null>(null);
 	let unavailable = $derived(
-		new Map(matchingStore.visibleUnavailableGames.map((entry) => [entry.game, entry]))
+		new Map(shown.unavailable.map((entry) => [entry.game, entry]))
 	);
 
 	const SHARED_ID = 'matching-shared';
@@ -60,7 +76,7 @@
 			? []
 			: [
 					{ id: SHARED_ID, label: m.matching_shared_title() },
-					...(matchingStore.visibleFreeGames.length > 0
+					...(shown.free.length > 0
 						? [{ id: FREE_ID, label: m.matching_free_title() }]
 						: []),
 					...(unavailable.size > 0
@@ -319,7 +335,7 @@
 							<div bind:this={scrollEl} class="min-h-0 flex-1 overflow-y-auto p-4 sm:p-5">
 								{#if libraryStore.loadingLibraries}
 									<GameGridSkeleton label={m.library_loading()} />
-								{:else if refreshing && matchingStore.visibleGames.length === 0}
+								{:else if refreshing && shown.shared.length === 0}
 									<GameGridSkeleton label={m.library_loading_friends_title()} />
 								{:else}
 									<div
@@ -328,24 +344,24 @@
 											? 'opacity-40'
 											: ''}"
 									>
-										{#if matchingStore.visibleGames.length === 0}
+										{#if shown.shared.length === 0}
 											<div id={SHARED_ID} class="flex flex-1 flex-col"><LibraryEmptyState /></div>
 										{:else}
-											<div id={SHARED_ID}>{@render gameGrid(matchingStore.visibleGames)}</div>
+											<div id={SHARED_ID}>{@render gameGrid(shown.shared)}</div>
 										{/if}
 
-										{#if matchingStore.visibleFreeGames.length > 0}
+										{#if shown.free.length > 0}
 											<LibrarySection
 												id={FREE_ID}
 												title={m.matching_free_title()}
-												count={matchingStore.visibleFreeGames.length}
+												count={shown.free.length}
 												description={m.matching_free_desc()}
 												bind:open={freeOpen}
 											>
 												{#snippet aside()}
 													<PartyLegend bind:highlighted={highlightedMember} />
 												{/snippet}
-												{@render gameGrid(matchingStore.visibleFreeGames, {
+												{@render gameGrid(shown.free, {
 													overlay: ownership,
 													showPrice: false,
 													isDimmed: hiddenByHighlight

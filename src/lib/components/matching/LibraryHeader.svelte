@@ -32,10 +32,8 @@
 	const BTN_BASE =
 		'inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors sm:text-sm';
 
+	let loading = $derived(libraryStore.loadingLibraries || friendsStore.isLoadingAnySelectedFriend);
 	let countSubtitle = $derived.by(() => {
-		if (libraryStore.loadingLibraries) {
-			return m.library_loading();
-		}
 		const visible = matchingStore.visibleGames.length;
 		const shared = matchingStore.sharedGames.length;
 		const total = matchingStore.playableGames.length;
@@ -86,7 +84,11 @@
 			<h2 class="text-lg font-semibold tracking-tight text-foreground sm:text-xl">
 				{m.library_title()}
 			</h2>
-			<p class="truncate text-xs text-muted-foreground sm:text-sm">{countSubtitle}</p>
+			{#if loading}
+				<span aria-hidden="true" class="skeleton my-0.5 h-3 w-48 sm:my-0.75 sm:h-3.5"></span>
+			{:else}
+				<p class="truncate text-xs text-muted-foreground sm:text-sm">{countSubtitle}</p>
+			{/if}
 		</div>
 	</div>
 
