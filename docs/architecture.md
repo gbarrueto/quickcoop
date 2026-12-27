@@ -8,15 +8,15 @@ Referencia de cómo está hecho QuickCoop: qué datos obtiene, dónde viven, qui
 
 ## 1. Stack y despliegue
 
-| Pieza         | Elección                                                                                                                 |
-| ------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| Interfaz      | SvelteKit con Svelte 5 (runes), Tailwind CSS v4, íconos `@lucide/svelte`, i18n con Paraglide JS (`es`, `en`, `pt`, `ja`) |
-| Datos cliente | TanStack Query (`src/lib/query-client.svelte.ts`): `staleTime` 5 min, `gcTime` 30 min, sin persistencia                  |
-| API           | Una app Hono (`createApi(deps)`) montada en `src/routes/api/[...paths]/+server.ts`                                       |
-| Base de datos | Turso (libSQL) con Drizzle ORM; en local `file:local.db`                                                                 |
-| Autenticación | Better Auth con email y contraseña (`src/lib/server/auth.ts`)                                                            |
-| Despliegue    | Vercel con Node 24.x en `iad1`; solo despliegan `main` y `development` (`vercel.json`)                                   |
-| CI            | GitHub Actions en PR y push a `development` y `main`: formato, lint, `svelte-check`, tests, build                        |
+| Pieza         | Elección                                                                                                                                                                                             |
+| ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Interfaz      | SvelteKit con Svelte 5 (runes), Tailwind CSS v4, íconos `@lucide/svelte`, i18n con Paraglide JS (`es`, `en`, `pt`, `ja`)                                                                             |
+| Datos cliente | TanStack Query (`src/lib/query-client.svelte.ts`): `staleTime` 5 min, `gcTime` 30 min; bibliotecas propias persistidas en IndexedDB (`src/lib/query-persistence.ts`) con revalidación en cada visita |
+| API           | Una app Hono (`createApi(deps)`) montada en `src/routes/api/[...paths]/+server.ts`                                                                                                                   |
+| Base de datos | Turso (libSQL) con Drizzle ORM; en local `file:local.db`                                                                                                                                             |
+| Autenticación | Better Auth con email y contraseña (`src/lib/server/auth.ts`)                                                                                                                                        |
+| Despliegue    | Vercel con Node 24.x en `iad1`; solo despliegan `main` y `development` (`vercel.json`)                                                                                                               |
+| CI            | GitHub Actions en PR y push a `development` y `main`: formato, lint, `svelte-check`, tests, build                                                                                                    |
 
 Flujo de ramas: cada cambio sale de `development` en su propia rama, entra por PR a `development`, y `development` pasa a `main` con una PR de release. Cada despliegue migra su propia base antes de construir (sección 10).
 
@@ -179,6 +179,7 @@ Garantías del catálogo (`db/catalog.ts`): los juegos base se guardan antes que
 
 - `localStorage` `qcoop:local-state:v2` (`src/lib/domain/local-state.ts`): `steamId`, `epicAccountId`, `hasGamePass`, `importedGames`, `playerSpecs`, `mergedFriendGroups`, `showSteamSteps`, `gameSort`. Cerrar sesión lo limpia.
 - Caché de TanStack Query, en memoria.
+- IndexedDB `quickcoop-query-cache`, almacén `libraries` (`src/lib/query-persistence.ts`), versión 1 (formato `PERSIST_FORMAT_VERSION = 1`, vencimiento `PERSIST_MAX_AGE_MS` de 7 días): guarda por dueño (`user:<id>` o `guest`) solo las consultas de bibliotecas propias marcadas con `meta` (`steam`, `epic`, `gamepass`, `second-steam`, `second-epic`). Se lee recién cuando `/api/me` confirma el dueño, limpia registros de otros dueños, hidrata como invalidado para revalidar siempre contra el servidor en la visita (sin pisar respuestas ya llegadas) y agrupa escrituras (`PERSIST_WRITE_DEBOUNCE_MS`). Desconectar una tienda, quitar una cuenta adicional o desactivar Game Pass borran su parte; cerrar sesión o borrar la cuenta vacían todo el almacén y avisan a otras pestañas por `BroadcastChannel` (`quickcoop-query-cache`). No guarda bibliotecas ni listas de amigos, familia, sesión, visibilidad, recomendaciones ni errores.
 - IndexedDB `quickcoop`, almacén `steamReads` (`src/lib/steam-read-cache.ts`), versión 2: un registro por lector, `user:<id>` con cuenta o `steam:<SteamID>` sin cuenta, con la hora de la lectura, los juegos de cada amigo por SteamID (`appId`, nombre, horas jugadas) y, solo sin cuenta, los juegos propios (tarjetas completas) y la lista de amigos. Cada lectura con acceso a Steam reemplaza el registro de su lector; con cuenta solo si trae la lista de amigos. "Forget saved games and friends" y desconectar Steam borran el del lector, y cerrar sesión borra todos. Al abrir la versión 2 se borra el almacén `steamFriendGames` de la versión 1.
 
 ---
@@ -521,6 +522,7 @@ Extensión MV3 publicada en Chrome Web Store (mismo id que la antigua extensión
 | 2026-12-26 | `Server-Timing` en la API para elegir qué optimizar con datos. Ocultar un juego y cambiar la visibilidad hacen un solo viaje a la base (`db.batch`), y la visibilidad del dueño se lee junto con los juegos para adultos. Búsqueda, requisitos y recomendaciones pasan por la CDN. Sin caché de sesión en cookie: retrasaría un cierre de sesión remoto | `perf/api-latency` |
 | 2026-12-26 | `/matching` se filtra también por origen y se ordena por nombre, nota o precio; se recuerda el orden y no los filtros, porque un filtro olvidado escondería juegos. Las portadas ya vistas no vuelven a mostrar el bloque de carga | `feat/matching-v2` |
 | 2026-12-26 | Cada ícono se importa de `@lucide/svelte/icons/<nombre>`: el índice completo hacía que Vite compilara los más de 1.600 íconos en la primera petición de cada arranque local (unos 30 s contra 5 s). Lo exige `no-restricted-imports` en Oxlint | `feat/matching-v2` |
+| 2026-12-27 | Caché persistente en IndexedDB (`quickcoop-query-cache`) solo para bibliotecas propias (Steam, Epic, Game Pass y cuentas adicionales) marcadas explícitamente por `meta`, separadas por dueño (`user:<id>` o `guest`) tras confirmar `/api/me`; se restauran invalidadas para mostrarlas al abrir y revalidar siempre contra el servidor, sin guardar datos de amigos ni errores | `feat/persist-library-cache` |
 
 ### Pendiente conocido
 

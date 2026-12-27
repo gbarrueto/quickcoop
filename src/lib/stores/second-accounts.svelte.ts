@@ -1,4 +1,5 @@
 import { browser } from '$app/environment';
+import { tick } from 'svelte';
 import { api, steamLibrary, unwrap, type SecondAccount } from '$lib/api-client';
 import { errorMessage } from '$lib/api-errors';
 import { runAuthPopup, type RunningAuthPopup } from '$lib/auth-popup';
@@ -6,12 +7,14 @@ import type { ConnectorSessionFailure } from '$lib/qcoop-connector';
 import type { AccountStore } from '$lib/platforms';
 import * as m from '$lib/paraglide/messages.js';
 import {
+	libraryPersistence,
 	mapQueryResults,
 	queryClient,
 	queryKeys,
 	reactiveQueries,
 	reactiveQuery
 } from '$lib/query-client.svelte';
+import { ownLibraryMeta } from '$lib/query-persistence';
 import { sessionStore } from '$lib/stores/session.svelte';
 import {
 	connectorFailureMessage,
@@ -56,7 +59,8 @@ class SecondAccountsStore {
 						queryKey: queryKeys.steamLibrary(account.accountId),
 						queryFn: () => steamLibrary(account.accountId),
 						staleTime: 10 * 60_000,
-						enabled: browser
+						enabled: browser,
+						meta: ownLibraryMeta('second-steam')
 					}
 				: {
 						queryKey: ['epic', 'second-library', account.id, account.lastSyncedAt],
@@ -67,7 +71,8 @@ class SecondAccountsStore {
 								})
 							) as Promise<{ games: GameCard[] }>,
 						staleTime: 10 * 60_000,
-						enabled: browser
+						enabled: browser,
+						meta: ownLibraryMeta('second-epic')
 					}
 		)
 	);
@@ -261,6 +266,7 @@ class SecondAccountsStore {
 	async remove(id: string): Promise<void> {
 		const userId = sessionStore.user?.id;
 		if (!userId) return;
+		const removed = this.accounts.find((a) => a.id === id);
 		this.actionError = null;
 		this.lastAdded = null;
 		this.busy = id;
@@ -270,6 +276,14 @@ class SecondAccountsStore {
 			);
 			const next = this.accounts.filter((a) => a.id !== id);
 			queryClient.setQueryData(secondAccountsKey(userId), next);
+			if (removed) {
+				const key =
+					removed.store === 'steam'
+						? queryKeys.steamLibrary(removed.accountId)
+						: (['epic', 'second-library', removed.id, removed.lastSyncedAt] as const);
+				void libraryPersistence.clearQuery(key);
+				void tick().then(() => queryClient.removeQueries({ queryKey: key, exact: true }));
+			}
 		} catch (err: unknown) {
 			this.actionError = errorMessage(err, m.store_err_second_remove());
 		} finally {
