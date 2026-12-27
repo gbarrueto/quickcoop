@@ -3,6 +3,7 @@
 	import ChevronDown from '@lucide/svelte/icons/chevron-down';
 	import Plug from '@lucide/svelte/icons/plug';
 	import RefreshCw from '@lucide/svelte/icons/refresh-cw';
+	import LoadingRegion from '$lib/components/LoadingRegion.svelte';
 	import IconButton from '$lib/components/IconButton.svelte';
 	import Switch from '$lib/components/Switch.svelte';
 	import FriendList from '$lib/components/friends/FriendList.svelte';
@@ -22,32 +23,38 @@
 		return { text: m.lobby_store_read({ games: formatGameCount(games), date: formatDayMonth(at) }) };
 	}
 
-	let steamState = $derived.by<StoreState>(() => {
+	/** Null while the store's first load is running. */
+	let steamState = $derived.by<StoreState | null>(() => {
 		if (!sessionStore.steamId) return { text: m.account_not_connected() };
 		const saved = steamAccess.access;
 		if (saved) return readState(saved.gameCount, saved.syncedAt);
 		const own = libraryStore.ownSteamRead;
-		if (!own) return { text: m.lobby_connected() };
+		if (!own) return libraryStore.steamLoading ? null : { text: m.lobby_connected() };
 		return own.hidden
 			? { text: m.account_steam_hidden(), warning: true }
 			: readState(own.gameCount, own.readAt);
 	});
-	let epicState = $derived.by<StoreState>(() => {
+	let epicState = $derived.by<StoreState | null>(() => {
 		if (!sessionStore.epicAccountId) return { text: m.account_not_connected() };
 		if (sessionStore.epicNeedsResync) return { text: m.lobby_needs_update(), warning: true };
 		const games = libraryStore.epicGameCount;
 		const at = sessionStore.epicLastSyncedAt;
-		return games === null || at === null ? { text: m.lobby_connected() } : readState(games, at);
+		if (games !== null && at !== null) return readState(games, at);
+		return libraryStore.epicLoading ? null : { text: m.lobby_connected() };
 	});
 </script>
 
-{#snippet storeRow(icon: string, label: string, control: Snippet, state?: StoreState)}
+{#snippet storeRow(icon: string, label: string, control: Snippet, state?: StoreState | null)}
 	<div class="flex min-h-11 items-center justify-between gap-3 px-1">
 		<span class="flex min-w-0 items-center gap-3">
 			<img src={icon} alt="" class="h-5.5 w-5.5 invert" />
 			<span class="flex min-w-0 flex-col">
 				<span class="text-sm font-medium">{label}</span>
-				{#if state}
+				{#if state === null}
+					<LoadingRegion label={m.party_loading_library_aria()} class="py-0.5">
+						<span class="skeleton h-3 w-26"></span>
+					</LoadingRegion>
+				{:else if state}
 					<span
 						class="truncate text-xs {state.warning ? 'text-amber-200' : 'text-muted-foreground'}"
 					>
@@ -92,7 +99,7 @@
 						<img src={STORES.xbox.icon} alt="" class="h-3.5 w-3.5 invert" />
 					{/if}
 				</span>
-				{#if (steamState.warning || epicState.warning) && !accountsExpanded}
+				{#if (steamState?.warning || epicState?.warning) && !accountsExpanded}
 					<span class="h-1.5 w-1.5 rounded-full bg-amber-200" aria-hidden="true"></span>
 				{/if}
 				<ChevronDown

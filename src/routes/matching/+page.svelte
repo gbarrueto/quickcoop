@@ -3,7 +3,6 @@
 	import { goto } from '$app/navigation';
 	import Filter from '@lucide/svelte/icons/funnel';
 	import Cpu from '@lucide/svelte/icons/cpu';
-	import Loader2 from '@lucide/svelte/icons/loader-circle';
 	import Sparkles from '@lucide/svelte/icons/sparkles';
 	import Users from '@lucide/svelte/icons/users';
 	import X from '@lucide/svelte/icons/x';
@@ -15,6 +14,8 @@
 	import CopiesChip from '$lib/components/matching/CopiesChip.svelte';
 	import OwnershipBar from '$lib/components/matching/OwnershipBar.svelte';
 	import PartyLegend from '$lib/components/matching/PartyLegend.svelte';
+	import GameGridSkeleton from '$lib/components/matching/GameGridSkeleton.svelte';
+	import MatchingSkeleton from '$lib/components/matching/MatchingSkeleton.svelte';
 	import LibraryEmptyState from '$lib/components/matching/LibraryEmptyState.svelte';
 	import LibraryHeader from '$lib/components/matching/LibraryHeader.svelte';
 	import LibrarySection from '$lib/components/matching/LibrarySection.svelte';
@@ -34,6 +35,8 @@
 
 	let activeDrawer = $state<'categories' | 'friends' | null>(null);
 	let recommendationsOpen = $state(false);
+	/** The games of someone just added are on their way: what is on screen stays, dimmed. */
+	let refreshing = $derived(friendsStore.isLoadingAnySelectedFriend);
 	let selectedGame = $state.raw<GameCard | null>(null);
 	let freeOpen = $state(true);
 	let unavailableOpen = $state(false);
@@ -277,12 +280,7 @@
 		>
 			<div class="min-h-0 flex-1">
 				{#if !sessionStore.localReady || !sessionStore.canBeginMatching}
-					<div
-						class="flex h-full flex-col items-center justify-center gap-3 rounded-2xl border border-border/70 bg-card/55 backdrop-blur-md"
-					>
-						<Loader2 class="h-7 w-7 animate-spin text-primary" />
-						<p class="text-sm text-muted-foreground">{m.matching_restoring_libraries()}</p>
-					</div>
+					<MatchingSkeleton />
 				{:else}
 					<div class="relative h-full w-full overflow-hidden rounded-2xl">
 						<section
@@ -308,24 +306,28 @@
 								</div>
 							{/if}
 
+							<div class="relative flex min-h-0 flex-1 flex-col">
+							{#if refreshing}
+								<div class="refresh-sweep" aria-hidden="true"></div>
+								<p
+									role="status"
+									class="skeleton-region pointer-events-none absolute inset-x-0 top-4 z-20 mx-auto w-fit rounded-full bg-popover px-4 py-2 text-sm font-medium shadow-panel"
+								>
+									{m.library_loading_friends_title()}
+								</p>
+							{/if}
 							<div bind:this={scrollEl} class="min-h-0 flex-1 overflow-y-auto p-4 sm:p-5">
 								{#if libraryStore.loadingLibraries}
-									<div class="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
-										{#each Array.from({ length: 10 }) as _, idx (idx)}
-											<div class="h-48 animate-pulse rounded-xl border border-border/50 bg-muted/35"></div>
-										{/each}
-									</div>
-								{:else if friendsStore.isLoadingAnySelectedFriend}
-									<div
-										class="flex h-full min-h-48 flex-col items-center justify-center gap-2 text-muted-foreground"
-									>
-										<Loader2 class="h-7 w-7 animate-spin text-primary" />
-										<p class="text-sm font-medium text-foreground">
-											{m.library_loading_friends_title()}
-										</p>
-									</div>
+									<GameGridSkeleton label={m.library_loading()} />
+								{:else if refreshing && matchingStore.visibleGames.length === 0}
+									<GameGridSkeleton label={m.library_loading_friends_title()} />
 								{:else}
-									<div class="flex min-h-full flex-col gap-4">
+									<div
+										inert={refreshing}
+										class="flex min-h-full flex-col gap-4 transition-opacity duration-300 {refreshing
+											? 'opacity-40'
+											: ''}"
+									>
 										{#if matchingStore.visibleGames.length === 0}
 											<div id={SHARED_ID} class="flex flex-1 flex-col"><LibraryEmptyState /></div>
 										{:else}
@@ -364,6 +366,7 @@
 										{/if}
 									</div>
 								{/if}
+							</div>
 							</div>
 						</section>
 

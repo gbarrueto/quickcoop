@@ -1,10 +1,10 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
 	import { createMutation } from '@tanstack/svelte-query';
-	import Loader2 from '@lucide/svelte/icons/loader-circle';
 	import Settings2 from '@lucide/svelte/icons/settings-2';
 	import IconButton from '$lib/components/IconButton.svelte';
 	import AppHeader from '$lib/components/AppHeader.svelte';
+	import AccountSkeleton from '$lib/components/account/AccountSkeleton.svelte';
 	import AccountSection from '$lib/components/account/AccountSection.svelte';
 	import CurrencySelect from '$lib/components/account/CurrencySelect.svelte';
 	import DeleteAccountDialog from '$lib/components/account/DeleteAccountDialog.svelte';
@@ -116,10 +116,7 @@
 					</button>
 				</p>
 			{:else}
-				<Loader2
-					class="h-5 w-5 animate-spin text-muted-foreground motion-reduce:animate-none"
-					aria-label={m.account_loading_aria()}
-				/>
+				<AccountSkeleton />
 			{/if}
 		</div>
 	</div>

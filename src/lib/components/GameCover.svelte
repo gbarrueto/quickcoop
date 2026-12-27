@@ -47,7 +47,7 @@
 </script>
 
 {#if url && showImage}
-	<div class="h-full w-full bg-muted/60">
+	<div class="h-full w-full {loaded || deferred ? 'bg-muted/60' : 'skeleton rounded-none'}">
 		{#if loaded || !deferred}
 			<!-- An image seen before is decoded with the card, or it would blink when the card remounts. -->
 			<img
