@@ -545,6 +545,7 @@ Extensión MV3 publicada en Chrome Web Store (mismo id que la antigua extensión
 | 2026-12-27 | "Tus cuentas" del lobby muestra el estado de cada tienda y su forma de conectarla o sincronizarla; no se pueden excluir tiendas de la comparación. La familia de Steam se configura solo en `/account` | `feat/lobby-stores` |
 | 2026-12-27 | El encabezado enlaza a `/lobby` ("Lobby") y `/matching` ("Matching") en todas las páginas, solo con algo conectado, porque sin eso las dos redirigen a `/` | `feat/header-navigation` |
 | 2026-12-27 | Esqueletos con la forma del contenido en vez de íconos giratorios, y contenido conservado mientras se actualiza | `feat/loading-states` |
+| 2026-12-27 | La portada compara lo que hay con y sin cuenta (`AccountCompare`, oculta con sesión iniciada) y presenta QCoop Connector con sus permisos (`ConnectorBand`). El inicio de sesión se abre con `sessionStore.openAuth(pestaña)` | `feat/landing-redesign` |
 
 ### Pendiente conocido
 
