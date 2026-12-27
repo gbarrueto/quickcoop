@@ -185,6 +185,8 @@
 	"friends_link_accounts_aria": "Link accounts for {name}",
 	"friends_add_aria": "Add {name}",
 	"friends_remove_aria": "Remove {name}",
+	"friends_invite_aria": "Copy link to invite {name}",
+	"friends_invite_copy_error": "The link could not be copied.",
 	"friends_store_accounts_count": "{store}, {count} accounts",
 	"friends_unlink": "Unlink",
 	"friends_accounts_for": "Accounts for {name}",

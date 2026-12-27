@@ -521,6 +521,7 @@ Extensión MV3 publicada en Chrome Web Store (mismo id que la antigua extensión
 | 2026-12-26 | `Server-Timing` en la API para elegir qué optimizar con datos. Ocultar un juego y cambiar la visibilidad hacen un solo viaje a la base (`db.batch`), y la visibilidad del dueño se lee junto con los juegos para adultos. Búsqueda, requisitos y recomendaciones pasan por la CDN. Sin caché de sesión en cookie: retrasaría un cierre de sesión remoto | `perf/api-latency` |
 | 2026-12-26 | `/matching` se filtra también por origen y se ordena por nombre, nota o precio; se recuerda el orden y no los filtros, porque un filtro olvidado escondería juegos. Las portadas ya vistas no vuelven a mostrar el bloque de carga | `feat/matching-v2` |
 | 2026-12-26 | Cada ícono se importa de `@lucide/svelte/icons/<nombre>`: el índice completo hacía que Vite compilara los más de 1.600 íconos en la primera petición de cada arranque local (unos 30 s contra 5 s). Lo exige `no-restricted-imports` en Oxlint | `feat/matching-v2` |
+| 2026-12-27 | Un amigo de Epic sin cuenta en QuickCoop no se puede agregar ni vincular desde la lista de amigos: su biblioteca no se puede leer. En su lugar se copia un enlace a la página de inicio, sin datos de nadie | `feat/epic-friend-invite` |
 
 ### Pendiente conocido
 

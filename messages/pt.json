@@ -185,6 +185,8 @@
 	"friends_link_accounts_aria": "Vincular contas de {name}",
 	"friends_add_aria": "Adicionar {name}",
 	"friends_remove_aria": "Remover {name}",
+	"friends_invite_aria": "Copiar link para convidar {name}",
+	"friends_invite_copy_error": "Não foi possível copiar o link.",
 	"friends_store_accounts_count": "{store}, {count} contas",
 	"friends_unlink": "Desvincular",
 	"friends_accounts_for": "Contas de {name}",
