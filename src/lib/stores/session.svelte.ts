@@ -11,7 +11,8 @@ import { getAuthClient } from '$lib/auth-client';
 import { clearLocalState, loadLocalState, saveLocalState } from '$lib/domain/local-state';
 import { formatDateTime } from '$lib/format';
 import * as m from '$lib/paraglide/messages.js';
-import { queryClient } from '$lib/query-client.svelte';
+import { libraryPersistence, queryClient, queryKeys } from '$lib/query-client.svelte';
+import { persistenceOwner } from '$lib/query-persistence';
 import type { AuthUser, ImportedGame, PlayerSystemSpecs } from '$lib/types';
 
 export type GlobalDialog = 'auth' | 'epic' | 'import' | 'family' | 'steam-access' | 'specs';
@@ -44,8 +45,12 @@ class SessionStore {
 	private saveSpecsTimer: ReturnType<typeof setTimeout> | null = null;
 	private logoutCleanups: Array<() => void> = [];
 	private pendingGuest: PendingGuestConnections | null = null;
+	private activeOwner: string | null = null;
 
 	constructor() {
+		this.registerLogoutCleanup(() => {
+			void libraryPersistence.clearAll('guest');
+		});
 		if (browser) {
 			this.initLocal();
 		}
@@ -83,6 +88,10 @@ class SessionStore {
 	}
 
 	private applyMe(me: InferResponseType<typeof api.me.$get, 200>): void {
+		const prevSteamId = this.steamId;
+		const nextOwner = persistenceOwner(me.user?.id ?? null);
+		const ownerChanged = this.activeOwner !== null && this.activeOwner !== nextOwner;
+
 		this.user = me.user;
 		this.serverAnswered = true;
 		// Server is the source of truth for Epic synced snapshots.
@@ -100,6 +109,15 @@ class SessionStore {
 			epicAccountId: this.epicAccountId,
 			playerSpecs: this.playerSpecs
 		});
+
+		if (ownerChanged) {
+			queryClient.clear();
+		} else if (me.user && prevSteamId && prevSteamId !== this.steamId) {
+			queryClient.removeQueries({ queryKey: queryKeys.steamLibrary(prevSteamId), exact: true });
+		}
+
+		this.activeOwner = nextOwner;
+		void libraryPersistence.setOwner(nextOwner);
 	}
 
 	private async runHydrate(): Promise<void> {
@@ -115,8 +133,12 @@ class SessionStore {
 	}
 
 	setSteamId(id: string | null): void {
+		const prev = this.steamId;
 		this.steamId = id;
 		saveLocalState({ steamId: id });
+		if (prev && prev !== id) {
+			void libraryPersistence.clearScope('steam');
+		}
 		// After the flush, queries keyed by the old account are disabled and are not fetched again.
 		void tick().then(() => queryClient.invalidateQueries({ queryKey: ['steam'] }));
 	}
@@ -153,6 +175,9 @@ class SessionStore {
 	toggleGamePass(): void {
 		this.hasGamePass = !this.hasGamePass;
 		saveLocalState({ hasGamePass: this.hasGamePass });
+		if (!this.hasGamePass) {
+			void libraryPersistence.clearScope('gamepass');
+		}
 	}
 
 	setImportedGames(games: ImportedGame[]): void {
@@ -216,24 +241,35 @@ class SessionStore {
 	}
 
 	async disconnectSteam(): Promise<void> {
-		const reader = steamReader(this.user?.id ?? null, this.steamId);
+		const prevSteamId = this.steamId;
+		const reader = steamReader(this.user?.id ?? null, prevSteamId);
 		try {
 			await unwrap(api.steam.disconnect.$post());
 		} finally {
 			if (reader) await clearSteamReads(reader);
 			this.setSteamId(null);
+			await libraryPersistence.clearScope('steam');
 			// Removing a query still on screen would fetch it again, so its view lets go of it first.
 			await tick();
 			queryClient.removeQueries({ queryKey: ['me', 'steam-access'] });
+			if (prevSteamId) {
+				queryClient.removeQueries({ queryKey: queryKeys.steamLibrary(prevSteamId), exact: true });
+			}
 		}
 	}
 
 	async disconnectEpic(): Promise<void> {
+		const prevEpicId = this.epicAccountId;
 		try {
 			await unwrap(api.epic.auth.disconnect.$post());
 		} finally {
 			this.clearEpicState();
 			saveLocalState({ epicAccountId: null });
+			await libraryPersistence.clearScope('epic');
+			await tick();
+			if (prevEpicId) {
+				queryClient.removeQueries({ queryKey: ['epic', 'library', prevEpicId], exact: true });
+			}
 			void queryClient.invalidateQueries({ queryKey: ['epic'] });
 		}
 	}
@@ -252,6 +288,7 @@ class SessionStore {
 		this.friendSpecs = {};
 		this.preferredCurrency = null;
 		this.pendingGuest = null;
+		this.activeOwner = 'guest';
 		clearLocalState();
 		void clearSteamReads();
 		for (const cleanup of this.logoutCleanups) {
@@ -289,6 +326,7 @@ class SessionStore {
 		if (pendingSteam || pendingEpic) {
 			this.user = me.user;
 			this.pendingGuest = { steamId: pendingSteam, epic: pendingEpic };
+			void libraryPersistence.setOwner(null);
 			return this.pendingGuest;
 		}
 
