@@ -41,18 +41,18 @@ Ambas bases están en el grupo `us-east` de Turso (`aws-us-east-1`, Virginia), l
 
 ### Variables de entorno
 
-| Variable                                 | Uso                                                                                                         |
-| ---------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN` | Base del entorno (tabla de arriba). Sin ellas se usa `file:local.db`, salvo en Vercel, donde el build falla |
-| `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`  | Sesiones. `TOKEN_ENCRYPTION_KEY` sirve de respaldo solo para firmar la prueba de Steam                      |
-| `PUBLIC_APP_URL`, `VERCEL_URL`           | Origen público para OpenID y para el `postMessage` de los popups                                            |
-| `VERCEL_BRANCH_URL`                      | La define Vercel. Dirección de la rama en una vista previa; se acepta para iniciar sesión                   |
-| `STEAM_API_KEY`                          | Clave de la Web API de Steam (ver [sección 6.1](#61-la-clave-de-la-web-api))                                |
-| `EPIC_CLIENT_ID`, `EPIC_CLIENT_SECRET`   | Cliente OAuth público del Epic Games Launcher (valores por defecto en el código)                            |
-| `IGDB_CLIENT_ID`, `IGDB_CLIENT_SECRET`   | Enriquecimiento opcional con IGDB                                                                           |
-| `ITAD_API_KEY`                           | Precios opcionales con IsThereAnyDeal                                                                       |
-| `BLOB_STORE_ID`, `BLOB_READ_WRITE_TOKEN`  | Imágenes de perfil en Vercel Blob. En Vercel basta la primera, que agrega el almacén conectado: la credencial es la identidad del despliegue. Fuera de Vercel hace falta la segunda. Sin ninguna, la app funciona y no ofrece subir |
-| `CURATION_SECRET`                        | Protege `/api/admin/curate`                                                                                 |
+| Variable                                 | Uso                                                                                                                                                                                                                                 |
+| ---------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN` | Base del entorno (tabla de arriba). Sin ellas se usa `file:local.db`, salvo en Vercel, donde el build falla                                                                                                                         |
+| `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`  | Sesiones. `TOKEN_ENCRYPTION_KEY` sirve de respaldo solo para firmar la prueba de Steam                                                                                                                                              |
+| `PUBLIC_APP_URL`, `VERCEL_URL`           | Origen público para OpenID y para el `postMessage` de los popups                                                                                                                                                                    |
+| `VERCEL_BRANCH_URL`                      | La define Vercel. Dirección de la rama en una vista previa; se acepta para iniciar sesión                                                                                                                                           |
+| `STEAM_API_KEY`                          | Clave de la Web API de Steam (ver [sección 6.1](#61-la-clave-de-la-web-api))                                                                                                                                                        |
+| `EPIC_CLIENT_ID`, `EPIC_CLIENT_SECRET`   | Cliente OAuth público del Epic Games Launcher (valores por defecto en el código)                                                                                                                                                    |
+| `IGDB_CLIENT_ID`, `IGDB_CLIENT_SECRET`   | Enriquecimiento opcional con IGDB                                                                                                                                                                                                   |
+| `ITAD_API_KEY`                           | Precios opcionales con IsThereAnyDeal                                                                                                                                                                                               |
+| `BLOB_STORE_ID`, `BLOB_READ_WRITE_TOKEN` | Imágenes de perfil en Vercel Blob. En Vercel basta la primera, que agrega el almacén conectado: la credencial es la identidad del despliegue. Fuera de Vercel hace falta la segunda. Sin ninguna, la app funciona y no ofrece subir |
+| `CURATION_SECRET`                        | Protege `/api/admin/curate`                                                                                                                                                                                                         |
 
 ---
 
