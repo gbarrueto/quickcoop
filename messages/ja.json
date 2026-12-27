@@ -343,7 +343,6 @@
 	"account_profile_title": "プロフィール",
 	"account_profile_desc": "QuickCoopでフレンドに表示される名前です。",
 	"account_display_name": "表示名",
-	"account_saving": "保存中",
 	"account_name_save_error": "表示名を保存できませんでした。",
 	"account_find_by_name": "名前検索に表示",
 	"account_soon": "近日対応",

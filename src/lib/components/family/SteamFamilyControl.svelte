@@ -17,7 +17,6 @@
 	{#if familyStore.own}
 		<Switch
 			checked={familyStore.own.enabled}
-			disabled={familyStore.saving}
 			label={m.lobby_include_family_aria()}
 			onchange={() => familyStore.own && void familyStore.setEnabled(!familyStore.own.enabled)}
 		/>

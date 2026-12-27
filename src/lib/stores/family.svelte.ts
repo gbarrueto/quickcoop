@@ -7,6 +7,7 @@ import {
 	type SteamFamilyResponse
 } from '$lib/api-client';
 import { errorMessage } from '$lib/api-errors';
+import { OptimisticTracker } from '$lib/domain/optimistic';
 import {
 	buildSteamFamily,
 	familyLendableGames,
@@ -36,18 +37,36 @@ const ownFamilyKey = (userId: string, steamId: string) =>
 
 class FamilyStore {
 	private hasAccount = $derived(Boolean(sessionStore.user && sessionStore.steamId));
+	private optimistic = new OptimisticTracker<{ enabled: boolean }>();
+	private pending = $state<ReadonlyMap<'enabled', boolean>>(new Map());
+	private scopeSeq = 0;
 
 	#ownQuery = reactiveQuery<SteamFamilyResponse | null>(() => {
 		const userId = sessionStore.user?.id ?? null;
 		const steamId = sessionStore.steamId;
 		return {
 			queryKey: ownFamilyKey(userId ?? '', steamId ?? ''),
-			queryFn: async () => (await unwrap(api.steam.family.$get())).family,
+			queryFn: async () => {
+				const key = ownFamilyKey(userId ?? '', steamId ?? '');
+				const read = this.optimistic.beginRead();
+				const data = (await unwrap(api.steam.family.$get())).family;
+				if (!this.optimistic.canApplyRead(read)) {
+					const cached = queryClient.getQueryData<SteamFamilyResponse | null>(key);
+					if (cached !== undefined) return cached;
+				}
+				return data;
+			},
 			enabled: browser && Boolean(userId && steamId)
 		};
 	});
 
-	own = $derived(this.hasAccount ? (this.#ownQuery.current.data ?? null) : null);
+	own = $derived.by<SteamFamilyResponse | null>(() => {
+		if (!this.hasAccount) return null;
+		const base = this.#ownQuery.current.data ?? null;
+		if (!base) return null;
+		const pendingEnabled = this.pending.get('enabled');
+		return pendingEnabled === undefined ? base : { ...base, enabled: pendingEnabled };
+	});
 	loadingOwn = $derived(this.hasAccount && this.#ownQuery.current.isLoading);
 
 	private manualMemberIds = $derived(
@@ -115,10 +134,16 @@ class FamilyStore {
 	);
 
 	constructor() {
-		sessionStore.registerLogoutCleanup(() => {
-			this.saving = false;
-			this.mutationError = null;
-		});
+		sessionStore.registerUserChangeCleanup(() => this.resetMutations());
+		sessionStore.registerSteamChangeCleanup(() => this.resetMutations());
+	}
+
+	private resetMutations(): void {
+		this.scopeSeq += 1;
+		this.optimistic.reset();
+		this.pending = this.optimistic.snapshot();
+		this.saving = false;
+		this.mutationError = null;
 	}
 
 	ownFamily = $derived.by<SteamFamily | null>(() => {
@@ -183,6 +208,8 @@ class FamilyStore {
 	applyOwn(family: SteamFamilyResponse | null): void {
 		const userId = sessionStore.user?.id;
 		const steamId = sessionStore.steamId;
+		this.optimistic.reset();
+		this.pending = this.optimistic.snapshot();
 		if (userId && steamId) {
 			queryClient.setQueryData(ownFamilyKey(userId, steamId), family);
 		}
@@ -190,41 +217,64 @@ class FamilyStore {
 
 	/** Saves who is in the family. The player's own Steam account is always a member. */
 	async save(memberSteamIds: string[]): Promise<boolean> {
+		const seq = this.scopeSeq;
 		return this.mutate(async () => {
 			const { family } = await unwrap(api.steam.family.$put({ json: { memberSteamIds } }));
-			this.applyOwn(family);
+			if (seq === this.scopeSeq) this.applyOwn(family);
 		}, m.store_err_family_save());
 	}
 
+	/** Enables or disables the Steam family optimistically; rolls back and sets `error` on failure. */
 	async setEnabled(enabled: boolean): Promise<boolean> {
-		const previous = this.own;
-		if (!previous) return false;
-		this.applyOwn({ ...previous, enabled });
-		const ok = await this.mutate(async () => {
-			await unwrap(api.steam.family.$patch({ json: { enabled } }));
-		}, m.store_err_family_change());
-		if (!ok) this.applyOwn(previous);
-		return ok;
+		const userId = sessionStore.user?.id;
+		const steamId = sessionStore.steamId;
+		if (!userId || !steamId || !this.own) return false;
+		const key = ownFamilyKey(userId, steamId);
+		void queryClient.cancelQueries({ queryKey: key });
+		const op = this.optimistic.begin('enabled', enabled);
+		this.pending = this.optimistic.snapshot();
+		this.error = null;
+		try {
+			await this.optimistic.send(op, () => unwrap(api.steam.family.$patch({ json: { enabled } })));
+			if (sessionStore.user?.id !== userId || sessionStore.steamId !== steamId) return false;
+			const outcome = this.optimistic.commit(op, enabled);
+			this.pending = this.optimistic.snapshot();
+			if (outcome.applied) {
+				queryClient.setQueryData<SteamFamilyResponse | null>(key, (current) =>
+					current ? { ...current, enabled: outcome.value } : current
+				);
+			}
+			return true;
+		} catch (err: unknown) {
+			if (sessionStore.user?.id !== userId || sessionStore.steamId !== steamId) return false;
+			if (!this.optimistic.rollback(op)) return false;
+			this.pending = this.optimistic.snapshot();
+			this.mutationError = errorMessage(err, m.store_err_family_change());
+			return false;
+		}
 	}
 
 	async remove(): Promise<boolean> {
+		const seq = this.scopeSeq;
 		return this.mutate(async () => {
 			await unwrap(api.steam.family.$delete());
-			this.applyOwn(null);
+			if (seq === this.scopeSeq) this.applyOwn(null);
 		}, m.store_err_family_remove());
 	}
 
 	private async mutate(run: () => Promise<void>, fallback: string): Promise<boolean> {
+		const seq = this.scopeSeq;
 		this.saving = true;
 		this.error = null;
 		try {
 			await run();
-			return true;
+			return seq === this.scopeSeq;
 		} catch (err: unknown) {
+			if (seq !== this.scopeSeq) return false;
 			this.mutationError = errorMessage(err, fallback);
 			return false;
 		} finally {
-			this.saving = false;
+			if (seq === this.scopeSeq) this.saving = false;
 		}
 	}
 }
