@@ -25,6 +25,11 @@ import { loadLocalState, saveLocalState } from '$lib/domain/local-state';
 import { sortGamesByGroupPlaytime } from '$lib/domain/playtime';
 import { almostOwnedPaidGames, buildUserRecommendations } from '$lib/domain/recommendations';
 import {
+	buildWishlistRecommendations,
+	STEAM_WISHLIST_MAX_ACCOUNTS,
+	type WishlistEntry
+} from '$lib/domain/wishlists';
+import {
 	checkPlayTogether,
 	familyOf,
 	filterPlayableTogether,
@@ -46,7 +51,8 @@ import type {
 	CategoryFilterMode,
 	FriendLibrarySnapshot,
 	FriendProfile,
-	GameCard
+	GameCard,
+	WishedGame
 } from '$lib/types';
 
 /** Someone in the party, as shown next to a game. */
@@ -59,6 +65,7 @@ export type PartyMember = {
 
 /** The games the party has in common, the filters on them and the picks to suggest. */
 const ALMOST_OWNED_LIMIT = 6;
+const WISHED_GAMES_LIMIT = 6;
 
 class MatchingStore {
 	selectedCategories = $state<string[]>([]);
@@ -117,8 +124,10 @@ class MatchingStore {
 	);
 
 	/** The player and the selected friends whose library can be read. */
-	private party = $derived.by<Array<{ member: PartyMember; player: MatchPlayer }>>(() => {
-		const party: Array<{ member: PartyMember; player: MatchPlayer }> = [
+	private party = $derived.by<
+		Array<{ member: PartyMember; player: MatchPlayer; steamIds: string[] }>
+	>(() => {
+		const party: Array<{ member: PartyMember; player: MatchPlayer; steamIds: string[] }> = [
 			{
 				member: {
 					id: 'self',
@@ -130,7 +139,8 @@ class MatchingStore {
 					library: libraryStore.ownLibrarySnapshot,
 					outsideFamily: this.ownOutsideFamily,
 					family: familyStore.ownFamily ?? undefined
-				}
+				},
+				steamIds: sessionStore.steamId ? [sessionStore.steamId] : []
 			}
 		];
 		for (const profile of friendsStore.selectedProfiles) {
@@ -149,7 +159,8 @@ class MatchingStore {
 					initials: getInitials(name),
 					avatar: getProfileAvatar(profile)
 				},
-				player
+				player,
+				steamIds: friendsStore.steamIdsOf(profile)
 			});
 		}
 		return party;
@@ -301,6 +312,58 @@ class MatchingStore {
 		)
 			.slice(0, ALMOST_OWNED_LIMIT)
 			.map((entry) => entry.game);
+	});
+
+	private wishlistSteamIds = $derived.by<string[]>(() => {
+		if (
+			friendsStore.selectedProfiles.length === 0 ||
+			friendsStore.isLoadingAnySelectedFriend ||
+			this.party.length < 2 ||
+			(!sessionStore.user && !sessionStore.steamId)
+		) {
+			return [];
+		}
+		const ids = new Set<string>();
+		for (const entry of this.party) {
+			for (const steamId of entry.steamIds) ids.add(steamId);
+		}
+		return [...ids].toSorted().slice(0, STEAM_WISHLIST_MAX_ACCOUNTS);
+	});
+
+	#wishlistsQuery = reactiveQuery<{
+		games: GameCard[];
+		wishlists: Record<string, WishlistEntry[]>;
+	}>(() => {
+		const steamIds = this.wishlistSteamIds;
+		return {
+			queryKey: [
+				'steam',
+				'wishlists',
+				sessionStore.user?.id ?? null,
+				sessionStore.steamId ?? null,
+				steamIds
+			],
+			queryFn: () => unwrap(api.steam.wishlists.$post({ json: { steamIds } })),
+			staleTime: 10 * 60_000,
+			enabled: browser && steamIds.length > 0
+		};
+	});
+
+	/** Co-op games on the Steam wishlists of people in the party, excluding already shown picks. */
+	wishedGames = $derived.by<WishedGame[]>(() => {
+		if (this.wishlistSteamIds.length === 0) return [];
+		const data = this.#wishlistsQuery.current.data;
+		if (!data) return [];
+		return buildWishlistRecommendations({
+			games: data.games.filter((game) => gameVisibilityStore.isVisible(game)),
+			wishlistsBySteamId: data.wishlists,
+			party: this.party.map(({ member, player, steamIds }) => ({
+				id: member.id,
+				player,
+				steamIds
+			})),
+			excludedGames: [...this.almostOwnedGames, ...this.unavailableGames.map((entry) => entry.game)]
+		}).slice(0, WISHED_GAMES_LIMIT);
 	});
 
 	recommendedGames = $derived(

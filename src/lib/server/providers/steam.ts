@@ -57,6 +57,16 @@ export type SteamProfile = {
 
 export type SteamFriend = SteamProfile;
 
+export type SteamWishlistItem = {
+	appId: number;
+	priority: number;
+	dateAdded: number;
+};
+
+const WISHLIST_TTL_SECONDS = 5 * 60;
+/** Maximum wishlist items kept per Steam account. */
+export const STEAM_WISHLIST_MAX_ITEMS = 200;
+
 type SteamPlayerSummary = {
 	steamid: string;
 	personaname?: string;
@@ -283,6 +293,87 @@ export async function fetchSteamOwnedGames(
 	const gamesHidden = response?.games === undefined && response?.game_count === undefined;
 
 	return { games: [], isPrivate: Boolean(profile?.isPrivate) || gamesHidden };
+}
+
+const steamWishlistItemSchema = z.object({
+	appid: z.number().int().positive(),
+	priority: z.number().int().min(0).optional().catch(0),
+	date_added: z.number().int().min(0).optional().catch(0)
+});
+
+const steamWishlistResponseSchema = z.object({
+	response: z
+		.object({
+			items: z.array(z.unknown()).optional()
+		})
+		.optional()
+});
+
+function parseSteamWishlist(raw: unknown): SteamWishlistItem[] {
+	const parsed = steamWishlistResponseSchema.safeParse(raw);
+	if (!parsed.success || !Array.isArray(parsed.data.response?.items)) return [];
+
+	const byAppId = new Map<number, SteamWishlistItem>();
+	for (const entry of parsed.data.response.items) {
+		const item = steamWishlistItemSchema.safeParse(entry);
+		if (!item.success) continue;
+		const next: SteamWishlistItem = {
+			appId: item.data.appid,
+			priority: item.data.priority ?? 0,
+			dateAdded: item.data.date_added ?? 0
+		};
+		const prev = byAppId.get(next.appId);
+		if (!prev) {
+			byAppId.set(next.appId, next);
+		} else {
+			const nextRank = next.priority > 0 ? next.priority : Number.POSITIVE_INFINITY;
+			const prevRank = prev.priority > 0 ? prev.priority : Number.POSITIVE_INFINITY;
+			if (nextRank < prevRank) byAppId.set(next.appId, next);
+		}
+	}
+
+	return [...byAppId.values()]
+		.toSorted((a, b) => {
+			const rankA = a.priority > 0 ? a.priority : Number.POSITIVE_INFINITY;
+			const rankB = b.priority > 0 ? b.priority : Number.POSITIVE_INFINITY;
+			const priorityCmp = rankA === rankB ? 0 : rankA < rankB ? -1 : 1;
+			return priorityCmp || b.dateAdded - a.dateAdded || a.appId - b.appId;
+		})
+		.slice(0, STEAM_WISHLIST_MAX_ITEMS);
+}
+
+async function requestSteamWishlist(
+	deps: ServerDeps,
+	steamId: string
+): Promise<SteamWishlistItem[] | null> {
+	const raw = await callSteamApi<unknown>(
+		deps,
+		'IWishlistService/GetWishlist/v1',
+		{ steamid: steamId },
+		{ auth: 'server', onUnauthorized: 'null', optional: true }
+	);
+	return raw === null ? null : parseSteamWishlist(raw);
+}
+
+/**
+ * The Steam wishlist items of `steamId`, capped at `STEAM_WISHLIST_MAX_ITEMS` with ranked and
+ * newest items kept first. Empty when the wishlist is empty, private or unavailable.
+ */
+export async function fetchSteamWishlist(
+	deps: ServerDeps,
+	steamId: string
+): Promise<SteamWishlistItem[]> {
+	const { value } = await getOrFetchCached<SteamWishlistItem[]>(
+		deps,
+		`steam:wishlist:${steamId}`,
+		async () => (await requestSteamWishlist(deps, steamId)) ?? [],
+		{
+			ttlSeconds: WISHLIST_TTL_SECONDS,
+			memoryOnly: true,
+			isValid: (items) => items.length > 0
+		}
+	);
+	return value;
 }
 
 const FRIEND_IDS_TTL_SECONDS = 5 * 60;

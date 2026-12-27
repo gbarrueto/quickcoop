@@ -86,6 +86,28 @@ it('finds the free games in a list of Steam apps, for a signed-in or connected p
 	expect(guest.status).toBe(401);
 });
 
+it('simulated Steam serves public wishlists for the wishlist scenario and hides friends-only wishlists from the server key', async () => {
+	const wishIndex = SCENARIOS.length - 1;
+	const callWish = await signIn(wishIndex);
+	const mainId = simulatedSteamId(wishIndex, 'main');
+	const friendId = simulatedSteamId(wishIndex, 'friend');
+
+	const res = await callWish('/api/steam/wishlists', { steamIds: [mainId, friendId] });
+	expect(names(res.games)).toEqual(['Dota 2', 'Stardew Valley', 'Valheim']);
+	expect(res.wishlists[mainId].map((item: { appId: number }) => item.appId)).toEqual([413150, 570]);
+	expect(res.wishlists[friendId].map((item: { appId: number }) => item.appId)).toEqual([
+		413150, 892970
+	]);
+
+	const friendsOnlyIndex = SCENARIOS.findIndex(
+		(scenario) => scenario.friend.visibility === 'friends'
+	);
+	const hiddenRes = await deps.fetch(
+		`https://api.steampowered.com/IWishlistService/GetWishlist/v1/?key=simulated&steamid=${simulatedSteamId(friendsOnlyIndex, 'friend')}`
+	);
+	expect(await hiddenRes.json()).toEqual({ response: {} });
+});
+
 it('simulated requests never reach the network', async () => {
 	const network = vi.spyOn(globalThis, 'fetch');
 	vi.spyOn(console, 'warn').mockImplementation(() => {});

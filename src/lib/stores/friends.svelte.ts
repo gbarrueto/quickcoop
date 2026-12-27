@@ -16,6 +16,7 @@ import {
 	getFriendStatus,
 	hasLocalLinks,
 	identityKey,
+	isIdentityReadable,
 	profileOwner,
 	toLibrarySnapshot,
 	type FriendStatus,
@@ -270,6 +271,17 @@ class FriendsStore {
 		return this.#identityQueries.current.flatMap((res, i) =>
 			keys.has(this.selectedRequests[i]?.key) ? (res.data?.games ?? []) : []
 		);
+	}
+
+	/** Readable Steam account ids linked to `profile`, deduplicated. */
+	steamIdsOf(profile: FriendProfile): string[] {
+		const ids = new Set<string>();
+		for (const identity of profile.identities) {
+			if (identity.platform === 'steam' && isIdentityReadable(identity, this.identityLibraries)) {
+				ids.add(identity.accountId);
+			}
+		}
+		return [...ids];
 	}
 
 	private loadingFriendIds = $derived<Record<string, boolean>>(
