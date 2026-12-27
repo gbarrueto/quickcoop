@@ -528,11 +528,11 @@ export function filterGamesBySources(
 }
 
 /** `library` keeps the order the games come in. */
-export const GAME_SORTS = ['library', 'name', 'rating', 'price'] as const;
+export const GAME_SORTS = ['library', 'name', 'rating', 'price', 'playtime'] as const;
 export type GameSort = (typeof GAME_SORTS)[number];
 
 /** What each order compares, lowest first; games with a null value go last. */
-const SORT_VALUE: Record<Exclude<GameSort, 'library'>, (game: GameCard) => number | null> = {
+const SORT_VALUE: Record<Exclude<GameSort, 'library' | 'playtime'>, (game: GameCard) => number | null> = {
 	name: () => 0,
 	rating: (game) => (game.rating === null ? null : -game.rating),
 	price: (game) => game.price?.final ?? null
@@ -540,8 +540,8 @@ const SORT_VALUE: Record<Exclude<GameSort, 'library'>, (game: GameCard) => numbe
 
 const nameCollator = new Intl.Collator(undefined, { numeric: true });
 
-/** The games in the given order; ties go by name. */
-export function sortGames(games: GameCard[], sort: GameSort): GameCard[] {
+/** The games in the given order; ties go by name. `sortGamesByGroupPlaytime` does `playtime`. */
+export function sortGames(games: GameCard[], sort: Exclude<GameSort, 'playtime'>): GameCard[] {
 	if (sort === 'library') return games;
 	const valueOf = SORT_VALUE[sort];
 	return games.toSorted((a, b) => {
@@ -551,7 +551,7 @@ export function sortGames(games: GameCard[], sort: GameSort): GameCard[] {
 	});
 }
 
-function isCoopOrMultiplayerGame(game: Pick<GameCard, 'tags' | 'coopModes'>): boolean {
+export function isCoopOrMultiplayerGame(game: Pick<GameCard, 'tags' | 'coopModes'>): boolean {
 	const labels = [...game.tags, ...(game.coopModes ?? [])];
 	return labels.some(isCoopOrMultiplayerLabel);
 }

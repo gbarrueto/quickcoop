@@ -3,7 +3,7 @@ import {
 	dedupeGameCards,
 	formatGamePrice,
 	gameMatchKey,
-	isCoopOrMultiplayerLabel,
+	isCoopOrMultiplayerGame,
 	isFreePrice,
 	libraryHasGame,
 	mergeUniqueStrings,
@@ -27,11 +27,6 @@ function isPaidPrice(price: GamePrice | null | undefined): boolean {
 	if (!Number.isFinite(price.initial) || !Number.isFinite(price.final)) return false;
 	if (price.initial < 0 || price.final < 0) return false;
 	return !isFreePrice(price) && (price.final > 0 || price.initial > 0);
-}
-
-function isCoopOrMultiplayerGame(game: Pick<GameCard, 'tags' | 'coopModes'>): boolean {
-	const labels = [...game.tags, ...(game.coopModes ?? [])];
-	return labels.some(isCoopOrMultiplayerLabel);
 }
 
 export function getTopPlayedTags(userGames: GameCard[], limit = 6): string[] {
