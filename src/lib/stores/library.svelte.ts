@@ -8,6 +8,7 @@ import { getTopPlayedTags } from '$lib/domain/recommendations';
 import type { StoreId } from '$lib/platforms';
 import * as m from '$lib/paraglide/messages.js';
 import { queryClient, queryKeys, reactiveQuery } from '$lib/query-client.svelte';
+import { ownLibraryMeta } from '$lib/query-persistence';
 import { gameVisibilityStore } from '$lib/stores/game-visibility.svelte';
 import { secondAccountsStore } from '$lib/stores/second-accounts.svelte';
 import { savedSteamRead, steamReader, type SavedSteamRead } from '$lib/steam-read-cache';
@@ -61,7 +62,8 @@ class LibraryStore {
 				}
 			},
 			staleTime: 10 * 60_000,
-			enabled: browser && Boolean(steamId)
+			enabled: browser && Boolean(steamId),
+			meta: steamId ? ownLibraryMeta('steam') : undefined
 		};
 	});
 
@@ -98,7 +100,8 @@ class LibraryStore {
 				}
 			},
 			staleTime: 10 * 60_000,
-			enabled: browser && Boolean(epicAccountId)
+			enabled: browser && Boolean(epicAccountId),
+			meta: epicAccountId ? ownLibraryMeta('epic') : undefined
 		};
 	});
 
@@ -116,7 +119,8 @@ class LibraryStore {
 		queryKey: GAMEPASS_KEY,
 		queryFn: () => unwrap(api.gamepass.$get()),
 		staleTime: 30 * 60_000,
-		enabled: browser && this.hasGamePass
+		enabled: browser && this.hasGamePass,
+		meta: this.hasGamePass ? ownLibraryMeta('gamepass') : undefined
 	}));
 
 	games = $derived<Record<StoreId, GameCard[]>>({
