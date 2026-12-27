@@ -7,7 +7,9 @@ function createAuth(deps: ServerDeps) {
 	const envUrls = [
 		process.env.BETTER_AUTH_URL,
 		process.env.PUBLIC_APP_URL,
-		process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : undefined
+		process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : undefined,
+		// The branch address of a preview, which stays the same across its deployments.
+		process.env.VERCEL_BRANCH_URL ? `https://${process.env.VERCEL_BRANCH_URL}` : undefined
 	].filter((raw): raw is string => Boolean(raw));
 
 	const origins = new Set(['http://localhost:5173', 'http://127.0.0.1:5173']);
