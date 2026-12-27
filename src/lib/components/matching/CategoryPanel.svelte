@@ -9,6 +9,8 @@
 	import { SOURCE_META, STORES } from '$lib/platforms';
 	import { matchingStore } from '$lib/stores/matching.svelte';
 
+	const storesHeadingId = $props.id();
+
 	let selectedSet = $derived(
 		new Set(matchingStore.selectedCategories.map((c) => c.trim().toLowerCase()))
 	);
@@ -25,20 +27,25 @@
 {#if matchingStore.availableSources.length > 0}
 	<div
 		role="group"
-		aria-label={m.matching_sources_aria()}
-		class="flex flex-wrap gap-1 border-b border-border/50 px-3 py-2.5"
+		aria-labelledby={storesHeadingId}
+		class="border-b border-border/50 px-4 py-3"
 	>
-		{#each matchingStore.availableSources as source (source)}
-			{@const active = matchingStore.activeSources.includes(source)}
-			<IconButton
-				label={sourceLabel(source)}
-				icon={SOURCE_ICON[source]}
-				selected={active}
-				selectedColor={SOURCE_META[source].color}
-				aria-pressed={active}
-				onclick={() => matchingStore.toggleSource(source)}
-			/>
-		{/each}
+		<h3 id={storesHeadingId} class="mb-1.5 text-xs font-semibold text-muted-foreground">
+			{m.matching_stores_heading()}
+		</h3>
+		<div class="-mx-1 flex flex-wrap gap-1">
+			{#each matchingStore.availableSources as source (source)}
+				{@const active = matchingStore.activeSources.includes(source)}
+				<IconButton
+					label={sourceLabel(source)}
+					icon={SOURCE_ICON[source]}
+					selected={active}
+					selectedColor={SOURCE_META[source].color}
+					aria-pressed={active}
+					onclick={() => matchingStore.toggleSource(source)}
+				/>
+			{/each}
+		</div>
 	</div>
 {/if}
 
