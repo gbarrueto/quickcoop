@@ -4,7 +4,7 @@
 	import type { RunningAuthPopup } from '$lib/auth-popup';
 	import { isHandheld } from '$lib/device';
 	import * as m from '$lib/paraglide/messages.js';
-	import { STORES } from '$lib/platforms';
+	import ConnectBand from './ConnectBand.svelte';
 
 	let {
 		choice = $bindable(),
@@ -131,16 +131,7 @@
 	</label>
 {/snippet}
 
-<div class="brand-band flex flex-col items-center gap-3 px-6 pt-7 pb-5 text-center">
-	<div class="flex items-center" aria-hidden="true">
-		<img src={STORES.steam.icon} alt="" class="h-14 w-14 rounded-full bg-foreground shadow-lg shadow-background/40" />
-		<span class="grid w-14 items-center"><span class="access-cable" class:is-full={full}></span></span>
-		<span class="grid h-14 w-14 place-items-center rounded-2xl bg-background shadow-lg shadow-background/40">
-			<Gamepad2 class="h-8 w-8 text-secondary" />
-		</span>
-	</div>
-	<h2 id="steam-connect-title" class="text-2xl font-bold tracking-tight">{title}</h2>
-</div>
+<ConnectBand store="steam" {title} {full} />
 
 <div class="honeycomb flex flex-col gap-6 px-5 pt-5 pb-6 sm:px-6">
 	<p class="text-center text-sm text-balance text-muted-foreground">{@render intro()}</p>

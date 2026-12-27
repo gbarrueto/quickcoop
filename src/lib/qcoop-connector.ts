@@ -1,6 +1,10 @@
 export const CONNECTOR_STORE_URL =
 	'https://chromewebstore.google.com/detail/qcoop-connector/ibmloahikjidoineflnicphldfjaaljg';
 
+/** The extension features the app can ask for. */
+export const CONNECTOR_FEATURES = ['epic', 'steam-access'] as const;
+export type ConnectorFeature = (typeof CONNECTOR_FEATURES)[number];
+
 /** What the installed extension announces: older versions only know Epic. */
 export type ConnectorInfo = { version: string | null; features: string[] };
 

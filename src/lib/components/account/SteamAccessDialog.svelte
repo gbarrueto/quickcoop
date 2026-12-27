@@ -10,12 +10,9 @@
 	import Users from '@lucide/svelte/icons/users';
 	import { runAuthPopup } from '$lib/auth-popup';
 	import { isHandheld } from '$lib/device';
-	import Avatar from '$lib/components/Avatar.svelte';
 	import IconButton from '$lib/components/IconButton.svelte';
 	import Modal from '$lib/components/Modal.svelte';
-	import Switch from '$lib/components/Switch.svelte';
-	import { getInitials } from '$lib/domain/friends';
-	import { loadLocalState, saveLocalState } from '$lib/domain/local-state';
+	import { loadLocalState } from '$lib/domain/local-state';
 	import { formatGameCount } from '$lib/format';
 	import * as m from '$lib/paraglide/messages.js';
 	import { STORES } from '$lib/platforms';
@@ -24,12 +21,14 @@
 	import { sessionStore } from '$lib/stores/session.svelte';
 	import { readSteamAccess, removeSteamAccess, steamAccess, steamAccessLevelLabel, type SteamAccessReadResult } from '$lib/stores/steam-access.svelte';
 	import { type SteamAccountToConfirm, type SteamReadInput } from '$lib/steam-session';
+	import ShowStepsSwitch from './ShowStepsSwitch.svelte';
 	import SteamAccessTrack from './SteamAccessTrack.svelte';
 	import SteamAccountConfirm from './SteamAccountConfirm.svelte';
 	import SteamConnectChoice from './SteamConnectChoice.svelte';
 	import SteamPublicLibrary from './SteamPublicLibrary.svelte';
 	import SteamSessionForms from './SteamSessionForms.svelte';
-	import SteamSyncStatus from './SteamSyncStatus.svelte';
+	import SyncHeader from './SyncHeader.svelte';
+	import SyncStatus from './SyncStatus.svelte';
 
 	let { open = $bindable(false) }: { open: boolean } = $props();
 
@@ -112,11 +111,6 @@
 	function goTo(next: Step) {
 		step = next;
 		actionError = null;
-	}
-
-	function toggleSteps() {
-		showSteps = !showSteps;
-		saveLocalState({ showSteamSteps: showSteps });
 	}
 
 	async function runRead(input: SteamReadInput, confirmed = false) {
@@ -211,28 +205,18 @@
 {/snippet}
 
 {#snippet syncHome()}
-	<div class="flex items-center gap-3 pr-8">
-		{#if steamAccess.profile && sessionStore.steamId}
-			<Avatar
-				seed={sessionStore.steamId}
-				initials={getInitials(steamAccess.profile.name)}
-				url={steamAccess.profile.avatar}
-				class="h-12 w-12 text-base ring-2 ring-secondary/60"
-			/>
-		{:else}
-			<img src={STORES.steam.icon} alt="" class="h-12 w-12 rounded-full bg-foreground ring-2 ring-secondary/60" />
-		{/if}
-		<div class="flex min-w-0 flex-col gap-0.5">
-			<h2 class="text-lg font-semibold">{m.access_sync_title()}</h2>
-			<p class="text-sm text-muted-foreground">
-				{steamAccess.profile
-					? m.account_name_level({ name: steamAccess.profile.name, level: steamAccessLevelLabel(level) })
-					: steamAccessLevelLabel(level)}
-			</p>
-		</div>
-	</div>
+	<SyncHeader
+		title={m.access_sync_title()}
+		subtitle={steamAccess.profile
+			? m.account_name_level({ name: steamAccess.profile.name, level: steamAccessLevelLabel(level) })
+			: steamAccessLevelLabel(level)}
+		account={steamAccess.profile && sessionStore.steamId
+			? { id: sessionStore.steamId, ...steamAccess.profile }
+			: null}
+		icon={STORES.steam.icon}
+	/>
 
-	<SteamSyncStatus {status} hidden={ownRead?.hidden ?? false} />
+	<SyncStatus {status} hidden={ownRead?.hidden ?? false} />
 	<SteamAccessTrack
 		publicAdds={[m.access_feature_public()]}
 		fullAdds={[
@@ -363,10 +347,7 @@
 				{#if isHandheld && level === 'session'}
 					<span class="flex-1"></span>
 				{:else}
-					<label class="flex flex-1 cursor-pointer items-center gap-2.5 text-sm text-muted-foreground">
-						<Switch checked={showSteps} label={m.access_show_steps()} onchange={toggleSteps} />
-						<span aria-hidden="true">{m.access_show_steps()}</span>
-					</label>
+					<ShowStepsSwitch bind:checked={showSteps} />
 				{/if}
 				{#if access && step === 'home'}
 					<IconButton

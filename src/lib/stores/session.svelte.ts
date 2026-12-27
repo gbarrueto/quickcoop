@@ -9,7 +9,6 @@ import { api, unwrap, type PendingGuestConnections } from '$lib/api-client';
 import { errorMessage, translateApiError } from '$lib/api-errors';
 import { getAuthClient } from '$lib/auth-client';
 import { clearLocalState, loadLocalState, saveLocalState } from '$lib/domain/local-state';
-import { formatDateTime } from '$lib/format';
 import * as m from '$lib/paraglide/messages.js';
 import { libraryPersistence, queryClient, queryKeys } from '$lib/query-client.svelte';
 import { persistenceOwner } from '$lib/query-persistence';
@@ -23,10 +22,6 @@ class SessionStore {
 	epicAccountId = $state<string | null>(null);
 	epicDisplayName = $state<string | null>(null);
 	epicLastSyncedAt = $state<number | null>(null);
-	/** When the Epic library was last read, as the player's locale writes a date and time. */
-	epicLastSyncedLabel = $derived(
-		this.epicLastSyncedAt === null ? null : formatDateTime(this.epicLastSyncedAt)
-	);
 	epicNeedsResync = $state(false);
 	hasGamePass = $state(false);
 	importedGames = $state<ImportedGame[]>([]);
