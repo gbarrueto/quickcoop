@@ -25,8 +25,8 @@
 	let { actions, wide = false }: { actions?: Snippet; wide?: boolean } = $props();
 
 	const PAGES = [
-		{ href: '/lobby', label: m.nav_players, icon: Users },
-		{ href: '/matching', label: m.nav_games, icon: LibraryBig }
+		{ href: '/lobby', label: m.nav_lobby, icon: Users },
+		{ href: '/matching', label: m.nav_matching, icon: LibraryBig }
 	];
 	/** Both pages need a connected store, and send anyone without one to the landing page. */
 	let showPages = $derived(sessionStore.localReady && sessionStore.canBeginMatching);
