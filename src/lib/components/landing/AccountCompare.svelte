@@ -19,12 +19,36 @@
 		{ icon: EyeOff, label: m.account_hidden_title, guest: false }
 	];
 
-	let withAccount = $state(true);
+	let withAccount = $state(false);
+
+	const SWITCH_ON_MS = 700;
+
+	/** Turns itself on once, when it comes into view, so what an account adds is seen lighting up. */
+	function switchOnInView(node: HTMLElement) {
+		let timer: ReturnType<typeof setTimeout> | undefined;
+		const observer = new IntersectionObserver(
+			([entry]) => {
+				if (!entry.isIntersecting) return;
+				observer.disconnect();
+				timer = setTimeout(() => (withAccount = true), SWITCH_ON_MS);
+			},
+			{ threshold: 0.6 }
+		);
+		observer.observe(node);
+		// A choice made before that is the player's.
+		const stop = () => {
+			observer.disconnect();
+			clearTimeout(timer);
+		};
+		node.addEventListener('click', stop, { once: true });
+		return stop;
+	}
 </script>
 
 <section
 	aria-label={m.landing_account_aria()}
 	class="mx-auto flex max-w-4xl flex-col items-center gap-10"
+	{@attach switchOnInView}
 >
 	<div class="grid w-full max-w-md grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-4">
 		<button

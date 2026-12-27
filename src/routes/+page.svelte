@@ -91,7 +91,7 @@
 			<div class="mx-auto h-full max-w-7xl">
 				<div class="grid h-full items-center gap-12 lg:grid-cols-1">
 					<article class="relative z-10 grid h-full justify-items-center">
-						<section class="grid justify-items-center text-center">
+						<section class="grid content-start justify-items-center text-center">
 							<h1 id="hero-title" class="text-4xl leading-tight font-bold md:text-6xl">
 								{m.landing_hero_lead()}
 								<span class="block text-quaternary">{m.landing_hero_accent()}</span>
