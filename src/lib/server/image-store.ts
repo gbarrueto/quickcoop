@@ -21,8 +21,8 @@ export type MemoryImageStore = ImageStore & {
 	urls(): string[];
 };
 
-/** Vercel Blob store backed by `BLOB_READ_WRITE_TOKEN`. */
-export function createVercelBlobImageStore(token: string): ImageStore {
+/** Vercel Blob store. Its library takes the credentials from the environment. */
+function createVercelBlobImageStore(): ImageStore {
 	return {
 		async save(bytes, { contentType, extension }) {
 			const pathname = `avatars/${randomBytes(16).toString('hex')}.${extension}`;
@@ -31,14 +31,13 @@ export function createVercelBlobImageStore(token: string): ImageStore {
 				addRandomSuffix: false,
 				allowOverwrite: false,
 				contentType,
-				cacheControlMaxAge: ONE_YEAR_SECONDS,
-				token
+				cacheControlMaxAge: ONE_YEAR_SECONDS
 			});
 			return { url: blob.url };
 		},
 		async remove(url) {
 			try {
-				await del(url, { token });
+				await del(url);
 			} catch (err) {
 				if (err instanceof BlobNotFoundError) return;
 				throw err;
@@ -47,10 +46,16 @@ export function createVercelBlobImageStore(token: string): ImageStore {
 	};
 }
 
-/** Vercel Blob store when `BLOB_READ_WRITE_TOKEN` is set, or null when uploads are unavailable. */
+/**
+ * Vercel Blob store when the environment can reach one, or null when uploads are unavailable. A
+ * connected store sets only `BLOB_STORE_ID`: the credential is the deployment's own identity, which
+ * exists on Vercel and not on a computer. Elsewhere it takes a `BLOB_READ_WRITE_TOKEN`.
+ */
 export function createEnvImageStore(): ImageStore | null {
-	const token = process.env.BLOB_READ_WRITE_TOKEN?.trim();
-	return token ? createVercelBlobImageStore(token) : null;
+	const connected = Boolean(process.env.BLOB_STORE_ID?.trim() && process.env.VERCEL);
+	return connected || process.env.BLOB_READ_WRITE_TOKEN?.trim()
+		? createVercelBlobImageStore()
+		: null;
 }
 
 /**
