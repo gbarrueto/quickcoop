@@ -293,7 +293,8 @@
 					level: 'session',
 					icon: LibraryBig,
 					label: m.access_feature_library(),
-					detail: m.access_detail_library()
+					// The server keeps the read, and shares it with friends, only with an account.
+					detail: inBrowser ? m.access_detail_library() : m.access_detail_library_shared()
 				},
 				{
 					level: 'session',

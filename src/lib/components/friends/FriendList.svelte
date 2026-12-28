@@ -10,6 +10,7 @@
 	import X from '~icons/ph/x-bold';
 	import IconButton from '$lib/components/IconButton.svelte';
 	import SearchField from '$lib/components/SearchField.svelte';
+	import { steamGuidePath } from '$lib/components/help/steam-guide-topics';
 	import HelpLink from '$lib/components/help/HelpLink.svelte';
 	import LinkAccountDialog from '$lib/components/friends/LinkAccountDialog.svelte';
 	import FriendRowsSkeleton from './FriendRowsSkeleton.svelte';
@@ -45,9 +46,9 @@
 
 	const statusOf = (profile: FriendProfile) => friendsStore.friendStatuses.get(profile.profileId);
 
-	async function copyInviteLink() {
+	async function copyLink(path: string) {
 		try {
-			await navigator.clipboard.writeText(new URL('/', location.origin).href);
+			await navigator.clipboard.writeText(new URL(path, location.origin).href);
 			friendsStore.mergeNotice = { text: m.notice_link_copied(), done: true };
 		} catch {
 			friendsStore.mergeNotice = { text: m.friends_invite_copy_error(), done: false };
@@ -147,7 +148,13 @@
 						<IconButton
 							label={m.friends_invite_aria({ name })}
 							icon={Send}
-							onclick={copyInviteLink}
+							onclick={() => copyLink('/')}
+						/>
+					{:else if state === 'private'}
+						<IconButton
+							label={m.friends_private_guide_aria({ name })}
+							icon={Send}
+							onclick={() => copyLink(steamGuidePath('privacy'))}
 						/>
 					{:else if friendsStore.friends.length > 1}
 						<IconButton

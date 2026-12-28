@@ -21,12 +21,12 @@
 			Icon: AlertTriangle
 		},
 		warn: {
-			box: 'items-start gap-2.5 border-amber-400/40 bg-amber-500/10 py-2.5 text-amber-200',
+			box: 'items-start gap-2.5 border-amber-400/40 bg-[color-mix(in_oklch,var(--color-amber-500)_14%,var(--color-background))] py-2.5 text-amber-200',
 			icon: 'mt-0.5 text-amber-300',
 			Icon: AlertTriangle
 		},
 		info: {
-			box: 'items-start gap-2.5 border-sky-400/35 bg-sky-500/10 py-2 text-sky-100',
+			box: 'items-start gap-2.5 border-sky-400/35 bg-[color-mix(in_oklch,var(--color-sky-500)_16%,var(--color-background))] py-2 text-sky-100',
 			icon: 'mt-0.5 text-sky-300',
 			Icon: Info
 		},

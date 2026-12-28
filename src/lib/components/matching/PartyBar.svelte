@@ -1,56 +1,84 @@
 <script lang="ts">
 	import Lock from '~icons/ph/lock-simple-fill';
 	import UserPlus from '~icons/ph/user-plus-fill';
+	import X from '~icons/ph/x-bold';
 	import Avatar from '$lib/components/Avatar.svelte';
 	import Tooltip from '$lib/components/Tooltip.svelte';
+	import { getInitials, getProfileAvatar, getProfileDisplayName } from '$lib/domain/friends';
 	import * as m from '$lib/paraglide/messages.js';
 	import { friendsStore } from '$lib/stores/friends.svelte';
-	import { matchingStore } from '$lib/stores/matching.svelte';
+	import { sessionStore } from '$lib/stores/session.svelte';
 
-	/** Who is in the group; it opens the list of friends to change it. */
+	/** Who is in the group: a click on a friend takes them out, and the last button adds others. */
 	let { open, ontoggle }: { open: boolean; ontoggle: () => void } = $props();
 
-	const MAX_AVATARS = 6;
-	/** With more players than this, only the pictures fit beside the title. */
-	const MAX_NAMES = 4;
+	const MAX_FRIENDS = 5;
+	/** With more friends than this, only the pictures fit beside the title. */
+	const MAX_NAMES = 3;
 
-	let members = $derived(matchingStore.partyMembers);
-	let shown = $derived(members.slice(0, MAX_AVATARS));
-	let named = $derived(members.length <= MAX_NAMES);
+	// Also friends whose games cannot be read, who are not part of the comparison.
+	let friends = $derived(friendsStore.selectedProfiles);
+	let shown = $derived(friends.slice(0, MAX_FRIENDS));
+	let named = $derived(friends.length <= MAX_NAMES);
+	let ownName = $derived(sessionStore.user?.name ?? m.common_you());
 
 	let tooltip: Tooltip | undefined;
-	let name = $state('');
+	let hint = $state('');
+
+	function handleFriend(event: MouseEvent, profileId: string) {
+		tooltip?.hide();
+		// A finger sees no cross before touching: it opens the list, where each one has its own.
+		if (event instanceof PointerEvent && event.pointerType === 'touch') ontoggle();
+		else friendsStore.toggleFriend(profileId);
+	}
 </script>
 
-<button
-	type="button"
-	onclick={ontoggle}
-	aria-expanded={open}
-	aria-label="{m.matching_party()}: {members.map((member) => member.name).join(', ')}"
-	class="group flex h-11 cursor-pointer items-center rounded-full bg-foreground/8 pr-1.5 pl-1.5 transition-colors hover:bg-foreground/14 aria-expanded:bg-foreground/18"
+<div
+	role="group"
+	aria-label={m.matching_party()}
+	class="flex h-11 items-center rounded-full bg-foreground/8 px-1.5"
 >
-	{#each shown as member (member.id)}
-		{@const status = friendsStore.friendStatuses.get(member.id)}
+	<span class="flex items-center gap-2 {named ? 'xl:pr-2' : ''}">
+		<Avatar
+			seed="self"
+			initials={getInitials(ownName)}
+			url={sessionStore.user?.profileImage ?? null}
+			background="var(--color-primary)"
+			class="h-8 w-8 text-xs ring-2 ring-background"
+		/>
+		<span class={named ? 'text-sm font-medium max-xl:sr-only' : 'sr-only'}>{m.common_you()}</span>
+	</span>
+	{#each shown as profile (profile.profileId)}
+		{@const name = getProfileDisplayName(profile)}
+		{@const status = friendsStore.friendStatuses.get(profile.profileId)}
 		{@const locked = status === 'private' || status === 'unlinked'}
-		<span
-			role="presentation"
-			class="reveal relative flex items-center gap-2 {named ? 'max-xl:-ml-2 xl:pr-3.5' : '-ml-2'} first:ml-0"
+		<button
+			type="button"
+			aria-label={m.friends_remove_aria({ name })}
+			onclick={(event) => handleFriend(event, profile.profileId)}
 			onpointerenter={(event) => {
 				if (event.pointerType !== 'mouse') return;
-				name = member.name;
+				hint = m.friends_remove_aria({ name });
 				tooltip?.showSoon(event.currentTarget);
 			}}
 			onpointerleave={() => tooltip?.hide()}
-			onpointerdown={() => tooltip?.hide()}
+			class="reveal group/friend flex cursor-pointer items-center gap-2 rounded-full transition-colors hover:z-10 focus-visible:z-10 {named
+				? 'max-xl:-ml-2 xl:py-1 xl:pr-3 xl:pl-1 xl:hover:bg-foreground/12'
+				: '-ml-2'}"
 		>
 			<span class="relative">
 				<Avatar
-					seed={member.id}
-					initials={member.initials}
-					url={member.avatar}
-					background={member.id === 'self' ? 'var(--color-primary)' : undefined}
+					seed={profile.profileId}
+					initials={getInitials(name)}
+					url={getProfileAvatar(profile)}
 					class="h-8 w-8 text-xs ring-2 ring-background {locked ? 'opacity-60 grayscale' : ''}"
 				/>
+				<span
+					aria-hidden="true"
+					class="absolute inset-0 grid place-items-center rounded-full bg-black/70 text-foreground opacity-0 transition-opacity duration-150 group-hover/friend:opacity-100 group-focus-visible/friend:opacity-100"
+				>
+					<X class="h-4 w-4" />
+				</span>
 				{#if status === 'loading'}
 					<span class="refresh-sweep rounded-full" aria-hidden="true"></span>
 				{:else if locked}
@@ -62,17 +90,28 @@
 				{/if}
 			</span>
 			{#if named}
-				<span class="max-w-28 truncate text-sm font-medium max-xl:hidden">{member.name}</span>
+				<span class="max-w-28 truncate text-sm font-medium max-xl:hidden">{name}</span>
 			{/if}
-		</span>
+		</button>
 	{/each}
-	{#if members.length > MAX_AVATARS}
-		<span class="px-1.5 text-xs font-semibold tabular-nums">+{members.length - MAX_AVATARS}</span>
-	{/if}
-	<span
-		class="ml-1 grid h-8 w-8 place-items-center rounded-full bg-foreground/10 text-foreground/80 transition-colors group-hover:text-foreground"
+	<button
+		type="button"
+		onclick={ontoggle}
+		aria-expanded={open}
+		aria-label={m.matching_party_change()}
+		onpointerenter={(event) => {
+			if (event.pointerType !== 'mouse') return;
+			hint = m.matching_party_change();
+			tooltip?.showSoon(event.currentTarget);
+		}}
+		onpointerleave={() => tooltip?.hide()}
+		onpointerdown={() => tooltip?.hide()}
+		class="ml-1 flex h-8 min-w-8 cursor-pointer items-center justify-center gap-1 rounded-full bg-foreground/10 px-2 text-foreground/80 transition-colors hover:bg-foreground/18 hover:text-foreground aria-expanded:bg-foreground/22"
 	>
+		{#if friends.length > MAX_FRIENDS}
+			<span class="text-xs font-semibold tabular-nums">+{friends.length - MAX_FRIENDS}</span>
+		{/if}
 		<UserPlus class="h-4 w-4" aria-hidden="true" />
-	</span>
-</button>
-<Tooltip bind:this={tooltip} text={name} />
+	</button>
+</div>
+<Tooltip bind:this={tooltip} text={hint} />

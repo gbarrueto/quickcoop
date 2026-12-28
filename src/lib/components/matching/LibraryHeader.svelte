@@ -24,7 +24,8 @@
 		onToggleDrawer: (drawer: DrawerId) => void;
 	} = $props();
 
-	let selectedFriendsCount = $derived(friendsStore.selectedProfiles.length);
+	/** Friends in the comparison; one whose games cannot be read is in the group but not in it. */
+	let comparedFriends = $derived(matchingStore.partyMembers.length - 1);
 	let activeFiltersCount = $derived(
 		matchingStore.selectedCategories.length + matchingStore.activeSources.length
 	);
@@ -35,11 +36,11 @@
 		const shared = matchingStore.sharedGames.length;
 		const total = matchingStore.playableGames.length;
 
-		if (selectedFriendsCount > 0) {
+		if (comparedFriends > 0) {
 			const friends =
-				selectedFriendsCount === 1
+				comparedFriends === 1
 					? m.library_friend_one()
-					: m.library_friend_many({ count: selectedFriendsCount });
+					: m.library_friend_many({ count: comparedFriends });
 			if (visible !== shared) {
 				return m.library_sub_shared_filtered({ visible, shared, friends, total });
 			}
@@ -61,7 +62,7 @@
 	<div class="matching-bar-row">
 		<div class="min-w-0">
 			<h1 class="truncate text-xl font-bold tracking-tight sm:text-2xl">
-				{selectedFriendsCount > 0 ? m.matching_shared_title() : m.library_title()}
+				{comparedFriends > 0 ? m.matching_shared_title() : m.library_title()}
 			</h1>
 			{#if loading}
 				<span aria-hidden="true" class="skeleton my-0.5 h-3 w-48 max-w-full sm:my-0.75 sm:h-3.5"></span>

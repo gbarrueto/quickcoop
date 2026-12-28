@@ -14,6 +14,7 @@
 	import CategoryPanel from '$lib/components/matching/CategoryPanel.svelte';
 	import CopiesChip from '$lib/components/matching/CopiesChip.svelte';
 	import OwnershipBar from '$lib/components/matching/OwnershipBar.svelte';
+	import PartyChips from '$lib/components/matching/PartyChips.svelte';
 	import PartyLegend from '$lib/components/matching/PartyLegend.svelte';
 	import GameGridSkeleton from '$lib/components/matching/GameGridSkeleton.svelte';
 	import MatchingSkeleton from '$lib/components/matching/MatchingSkeleton.svelte';
@@ -440,6 +441,7 @@
 		{/snippet}
 		{#snippet friendsBody()}
 			<div class="flex min-h-0 flex-1 flex-col p-4">
+				<PartyChips />
 				<FriendList />
 			</div>
 		{/snippet}
