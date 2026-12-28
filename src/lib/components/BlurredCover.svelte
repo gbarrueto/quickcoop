@@ -17,7 +17,7 @@
 		const context = canvas.getContext('2d');
 		if (!context) return;
 		const image = new Image();
-		image.onload = () => {
+		const draw = () => {
 			// Larger than the canvas, so the blur does not fade at the edges.
 			const scale = Math.max(WIDTH / image.width, HEIGHT / image.height) * 1.1;
 			const width = image.width * scale;
@@ -26,8 +26,9 @@
 			context.drawImage(image, (WIDTH - width) / 2, (HEIGHT - height) / 2, width, height);
 			ready = true;
 		};
+		image.addEventListener('load', draw);
 		image.src = coverImageUrl(url, WIDTH);
-		return () => (image.onload = null);
+		return () => image.removeEventListener('load', draw);
 	}
 </script>
 
