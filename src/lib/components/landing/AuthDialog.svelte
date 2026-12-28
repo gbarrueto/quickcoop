@@ -161,7 +161,9 @@
 	onInput: (next: string) => void,
 	autocomplete: 'name' | 'email' | 'current-password' | 'new-password',
 	placeholder: string,
-	minlength?: number
+	minlength?: number,
+	/** Out of sight: the browser must not ask for it. */
+	folded = false
 )}
 	<div class="flex flex-col gap-1.5">
 		<label for={id} class="px-1 text-[13px] text-foreground/80">{label}</label>
@@ -170,7 +172,7 @@
 			{type}
 			{value}
 			oninput={(e) => onInput(e.currentTarget.value)}
-			required
+			required={!folded}
 			{minlength}
 			{autocomplete}
 			{placeholder}
@@ -286,7 +288,9 @@
 						name,
 						(v) => (name = v),
 						'name',
-						m.auth_placeholder_name()
+						m.auth_placeholder_name(),
+						undefined,
+						mode === 'signin'
 					)}
 					</div>
 				</Fold>
