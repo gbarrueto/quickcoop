@@ -78,13 +78,13 @@
 		--beat: 2.8s;
 	}
 	.cable {
-		stroke: color-mix(in oklch, var(--color-secondary) 45%, var(--color-background));
+		stroke: var(--color-secondary);
 		stroke-width: 12;
 	}
 	.stripes {
-		stroke: var(--color-secondary);
+		stroke: oklch(0% 0 0 / 0.2);
 		stroke-width: 12;
-		stroke-dasharray: 9 7;
+		stroke-dasharray: 5 11;
 		animation: stripes 0.7s linear infinite;
 	}
 	.packet {

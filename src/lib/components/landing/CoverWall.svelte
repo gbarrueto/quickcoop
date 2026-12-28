@@ -106,22 +106,22 @@
 	.cell {
 		position: absolute;
 		clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%);
-		background: color-mix(in oklch, var(--color-primary) 16%, transparent);
+		background: color-mix(in oklch, var(--color-primary) 11%, transparent);
 	}
 	.has-cover {
-		opacity: 0.2;
+		opacity: 0.15;
 		transition: opacity 1600ms ease-in-out;
 	}
 	.has-cover.is-lit {
-		opacity: 0.8;
+		opacity: 0.5;
 	}
 	.has-cover:hover {
-		opacity: 1;
+		opacity: 0.9;
 		transition-duration: 200ms;
 	}
 	@media (prefers-reduced-motion: reduce) {
 		.has-cover {
-			opacity: 0.35;
+			opacity: 0.25;
 			transition: none;
 		}
 	}
