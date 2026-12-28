@@ -75,7 +75,7 @@
 <style>
 	/* One beat: the data leaves the stores, lights the connector and reaches the app. */
 	div {
-		--beat: 2.8s;
+		--beat: 3.8s;
 	}
 	.cable {
 		stroke: var(--color-secondary);
@@ -119,31 +119,31 @@
 		0% {
 			stroke-dashoffset: 26;
 		}
-		34%,
+		25%,
 		100% {
 			stroke-dashoffset: -101;
 		}
 	}
 	@keyframes packet-out {
 		0%,
-		44% {
+		33% {
 			stroke-dashoffset: 26;
 		}
-		68%,
+		51%,
 		100% {
 			stroke-dashoffset: -101;
 		}
 	}
 	@keyframes connector-lit {
 		0%,
-		26%,
-		78%,
+		19%,
+		58%,
 		100% {
 			transform: none;
 			background: var(--color-secondary);
 			box-shadow: 0 8px 20px oklch(10% 0.03 270 / 0.4);
 		}
-		38% {
+		28% {
 			transform: scale(1.1);
 			background: oklch(93% 0.14 105);
 			box-shadow:
@@ -153,13 +153,14 @@
 	}
 	@keyframes app-lit {
 		0%,
-		60%,
-		92%,
+		45%,
 		100% {
 			transform: none;
 			box-shadow: 0 8px 20px oklch(10% 0.03 270 / 0.4);
 		}
-		71% {
+		/* Stays lit for a moment, then fades until the next beat. */
+		53%,
+		68% {
 			transform: scale(1.06);
 			box-shadow:
 				inset 0 0 0 2px var(--color-secondary),
