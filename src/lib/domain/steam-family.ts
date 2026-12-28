@@ -25,7 +25,29 @@ export type MatchPlayer = {
 	outsideFamily: FriendLibrarySnapshot;
 	/** The player's Steam family, when QuickCoop knows it. */
 	family?: SteamFamily;
+	/**
+	 * Games a family lent the player, without saying who owns them. For a player without `family`
+	 * only: the family's copies are the better answer.
+	 */
+	borrowed?: FriendLibrarySnapshot;
 };
+
+function hasBorrowed(player: MatchPlayer, game: GameCard): boolean {
+	return Boolean(
+		!player.family &&
+		player.borrowed &&
+		libraryHasGame(player.borrowed, game) &&
+		!libraryHasGame(player.library, game)
+	);
+}
+
+/**
+ * The players who can play `game` only through a loan from an owner QuickCoop does not know. If
+ * the owner is in the party, they cannot all play at once.
+ */
+export function playersBorrowing<T extends MatchPlayer>(game: GameCard, players: T[]): T[] {
+	return isFreePrice(game.price) ? [] : players.filter((player) => hasBorrowed(player, game));
+}
 
 type PlayTogetherCheck =
 	/** Every player can play the game at the same time. */
@@ -55,7 +77,7 @@ function copyShortage(game: GameCard, players: MatchPlayer[]): CopyShortage | 'm
 
 	for (const player of players) {
 		if (!player.family) {
-			if (!libraryHasGame(player.library, game)) return 'missing';
+			if (!libraryHasGame(player.library, game) && !hasBorrowed(player, game)) return 'missing';
 			continue;
 		}
 		const entry = families.get(player.family.id);

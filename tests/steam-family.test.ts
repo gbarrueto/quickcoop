@@ -6,6 +6,7 @@ import {
 	checkPlayTogether,
 	gamesLackingCopies,
 	gamesOutsideFamily,
+	playersBorrowing,
 	type MatchPlayer,
 	type SteamFamily
 } from '../src/lib/domain/steam-family';
@@ -168,4 +169,21 @@ describe('Steam family copies', () => {
 		expect(checkPlayTogether(PAID, [me])).toBe('ok');
 		expect(checkPlayTogether({ ...PAID, familySharing: false }, [me])).toBe('missing');
 	});
+});
+
+it('a game on loan from an unknown owner can be played, marked, and never counts as a copy', () => {
+	const owner: MatchPlayer = { library: toLibrarySnapshot([PAID]), outsideFamily: none };
+	const borrower: MatchPlayer = {
+		library: none,
+		outsideFamily: none,
+		borrowed: toLibrarySnapshot([PAID])
+	};
+	expect(checkPlayTogether(PAID, [owner, borrower])).toBe('ok');
+	expect(playersBorrowing(PAID, [owner, borrower])).toEqual([borrower]);
+
+	// Once the family is known, its single copy decides.
+	const fam = family({ 620: { owners: ['ana'] } });
+	const known = [member(fam, [PAID]), { ...borrower, family: fam }];
+	expect(checkPlayTogether(PAID, known)).toBe('not-enough-copies');
+	expect(playersBorrowing(PAID, known)).toEqual([]);
 });

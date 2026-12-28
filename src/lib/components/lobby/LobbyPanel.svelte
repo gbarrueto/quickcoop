@@ -1,8 +1,8 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
-	import ChevronDown from '@lucide/svelte/icons/chevron-down';
-	import Plug from '@lucide/svelte/icons/plug';
-	import RefreshCw from '@lucide/svelte/icons/refresh-cw';
+	import ChevronDown from '~icons/ph/caret-down-bold';
+	import Plug from '~icons/ph/plug-fill';
+	import RefreshCw from '~icons/ph/arrows-clockwise-bold';
 	import LoadingRegion from '$lib/components/LoadingRegion.svelte';
 	import IconButton from '$lib/components/IconButton.svelte';
 	import Switch from '$lib/components/Switch.svelte';
@@ -76,7 +76,7 @@
 {/snippet}
 
 <aside
-	class="flex min-h-0 flex-1 flex-col gap-4 rounded-3xl bg-surface-raised p-4 shadow-panel xl:gap-8 xl:p-6"
+	class="flex flex-col gap-6 xl:gap-10"
 >
 	<section aria-labelledby="lobby-accounts" class="flex flex-col gap-2">
 		<div class="flex items-center justify-between gap-4 px-1 xl:pb-1.5">
@@ -108,11 +108,11 @@
 						: ''}"
 				/>
 			</button>
-			<h2 id="lobby-accounts" class="hidden text-[15px] font-semibold text-foreground/80 xl:block">
+			<h2 id="lobby-accounts" class="hidden text-xl font-bold tracking-tight xl:block">
 				{m.lobby_your_accounts()}
 			</h2>
 			<a
-				href={sessionStore.user ? '/account' : '/?connect'}
+				href={sessionStore.user ? '/account' : '/'}
 				class="text-[13px] text-foreground/80 hover:text-foreground">{m.lobby_manage()}</a
 			>
 		</div>
@@ -142,11 +142,11 @@
 		</div>
 	</section>
 
-	<section aria-labelledby="lobby-friends" class="flex min-h-0 flex-1 flex-col gap-2.5 xl:gap-3">
-		<h2 id="lobby-friends" class="px-1 text-[15px] font-semibold text-foreground/80">
+	<section aria-labelledby="lobby-friends" class="flex flex-col gap-2.5 xl:gap-3">
+		<h2 id="lobby-friends" class="px-1 text-xl font-bold tracking-tight max-xl:text-base">
 			{m.lobby_friends()}
 		</h2>
 
-		<FriendList />
+		<FriendList pageScroll />
 	</section>
 </aside>

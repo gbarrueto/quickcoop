@@ -4,7 +4,7 @@
 </script>
 
 {#snippet section(rows: number, order: number)}
-	<div class="flex flex-wrap gap-x-12 gap-y-4" style:--i={order}>
+	<div class="flex flex-wrap gap-x-12 gap-y-5 py-10 sm:py-12" style:--i={order}>
 		<div class="flex flex-[1_1_220px] flex-col gap-2.5">
 			<span class="skeleton h-5 w-24"></span>
 			<span class="skeleton h-3.5 w-44"></span>
@@ -24,7 +24,7 @@
 	</div>
 {/snippet}
 
-<LoadingRegion label={m.account_loading_aria()} class="flex flex-col gap-14">
+<LoadingRegion label={m.account_loading_aria()} class="account-sections">
 	{@render section(1, 0)}
 	{@render section(4, 1)}
 	{@render section(2, 4)}

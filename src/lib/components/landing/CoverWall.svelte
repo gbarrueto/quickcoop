@@ -35,7 +35,7 @@
 		const stepY = cellHeight * 0.75 + GAP;
 		const reach = Math.ceil(width / 2 / stepX) + 1;
 		return Array.from({ length: Math.ceil(height / stepY) + 1 }, (_, row) =>
-			Array.from({ length: reach * 2 + 1 }, (_, index) => {
+			Array.from({ length: reach * 2 + 1 }, (_cell, index) => {
 				const col = index - reach;
 				const hasCover = covers.length > 0 && scatter(row, col) * 10 < COVERS_IN_TEN;
 				return {

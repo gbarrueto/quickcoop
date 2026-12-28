@@ -1,7 +1,8 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
-	import Gamepad2 from '@lucide/svelte/icons/gamepad-2';
-	import Loader2 from '@lucide/svelte/icons/loader-circle';
+	import Gamepad2 from '~icons/ph/game-controller-fill';
+	import Loader2 from '~icons/ph/circle-notch-bold';
+	import Fold from '$lib/components/Fold.svelte';
 	import Modal from '$lib/components/Modal.svelte';
 	import Switch from '$lib/components/Switch.svelte';
 	import { api, unwrap, type PendingGuestConnections } from '$lib/api-client';
@@ -160,7 +161,9 @@
 	onInput: (next: string) => void,
 	autocomplete: 'name' | 'email' | 'current-password' | 'new-password',
 	placeholder: string,
-	minlength?: number
+	minlength?: number,
+	/** Out of sight: the browser must not ask for it. */
+	folded = false
 )}
 	<div class="flex flex-col gap-1.5">
 		<label for={id} class="px-1 text-[13px] text-foreground/80">{label}</label>
@@ -169,7 +172,7 @@
 			{type}
 			{value}
 			oninput={(e) => onInput(e.currentTarget.value)}
-			required
+			required={!folded}
 			{minlength}
 			{autocomplete}
 			{placeholder}
@@ -235,14 +238,21 @@
 				</button>
 			</div>
 		{:else}
-			<div class="grid grid-cols-2 rounded-full bg-background/60 p-1 shadow-inset-well">
+			<div class="relative grid grid-cols-2 rounded-full bg-background/60 p-1 shadow-inset-well">
+				<span
+					aria-hidden="true"
+					class="absolute inset-y-1 left-1 w-[calc(50%-0.25rem)] rounded-full bg-primary transition-transform duration-300 ease-out motion-reduce:transition-none {mode ===
+					'signup'
+						? 'translate-x-full'
+						: ''}"
+				></span>
 				{#each ['signin', 'signup'] as const as tab (tab)}
 					<button
 						type="button"
 						onclick={() => switchMode(tab)}
 						aria-pressed={mode === tab}
-						class="h-9 cursor-pointer rounded-full text-sm font-semibold transition-colors {mode === tab
-							? 'bg-primary text-foreground'
+						class="relative h-9 cursor-pointer rounded-full text-sm font-semibold transition-colors duration-300 {mode === tab
+							? 'text-foreground'
 							: 'text-muted-foreground hover:text-foreground'}"
 					>
 						{tab === 'signin' ? m.auth_tab_signin() : m.auth_tab_signup()}
@@ -250,19 +260,27 @@
 				{/each}
 			</div>
 
-			{#if mode === 'signup'}
-				<ul class="reveal grid grid-cols-4 gap-1" aria-label={m.landing_with_account()}>
-					{#each ACCOUNT_FEATURES as benefit (benefit.icon)}
-						<li class="flex flex-col items-center gap-2 text-center">
-							<span class="access-emblem is-lit"><benefit.icon class="h-5.5 w-5.5" aria-hidden="true" /></span>
-							<span class="text-xs leading-snug text-balance">{benefit.label()}</span>
-						</li>
-					{/each}
-				</ul>
-			{/if}
+			<!-- The gaps live inside the folds, so nothing jumps when one closes. -->
+			<div>
+				<Fold open={mode === 'signup'}>
+					<ul class="grid grid-cols-4 gap-1 pb-5" aria-label={m.landing_with_account()}>
+						{#each ACCOUNT_FEATURES as benefit, index (benefit.icon)}
+							<li
+								class="flex flex-col items-center gap-2 text-center"
+								style:--delay="{120 + index * 70}ms"
+							>
+								<span class="access-emblem" class:is-lit={mode === 'signup'}>
+									<benefit.icon class="h-5.5 w-5.5" aria-hidden="true" />
+								</span>
+								<span class="text-xs leading-snug text-balance">{benefit.label()}</span>
+							</li>
+						{/each}
+					</ul>
+				</Fold>
 
-			<form onsubmit={handleSubmit} class="flex flex-col gap-4">
-				{#if mode === 'signup'}
+			<form onsubmit={handleSubmit} class="flex flex-col">
+				<Fold open={mode === 'signup'}>
+					<div class="pb-4">
 					{@render field(
 						'auth-name',
 						m.auth_label_name(),
@@ -270,9 +288,12 @@
 						name,
 						(v) => (name = v),
 						'name',
-						m.auth_placeholder_name()
+						m.auth_placeholder_name(),
+						undefined,
+						mode === 'signin'
 					)}
-				{/if}
+					</div>
+				</Fold>
 
 				{@render field(
 					'auth-email',
@@ -284,6 +305,7 @@
 					m.auth_placeholder_email()
 				)}
 
+				<div class="h-4"></div>
 				{@render field(
 					'auth-password',
 					m.auth_label_password(),
@@ -295,8 +317,8 @@
 					8
 				)}
 
-				{#if mode === 'signup'}
-					<div class="flex flex-col gap-1.5">
+				<Fold open={mode === 'signup'}>
+					<div class="flex flex-col gap-1.5 pt-4">
 						<label for="auth-currency" class="px-1 text-[13px] text-foreground/80">
 							{m.auth_label_currency()}
 						</label>
@@ -307,15 +329,16 @@
 							class="w-full"
 						/>
 					</div>
-				{/if}
+				</Fold>
 
-				<button type="submit" disabled={busy} class="pill-btn is-accent mt-1 w-full">
+				<button type="submit" disabled={busy} class="pill-btn is-accent mt-5 w-full">
 					{@render submitLabel(
 						mode === 'signin' ? m.auth_tab_signin() : m.auth_submit_create(),
 						mode === 'signin' ? m.auth_signing_in() : m.auth_creating_account()
 					)}
 				</button>
 			</form>
+			</div>
 		{/if}
 
 		{#if error}

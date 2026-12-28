@@ -16,11 +16,11 @@
 
 <script lang="ts">
 	import { untrack } from 'svelte';
-	import ChevronLeft from '@lucide/svelte/icons/chevron-left';
-	import ChevronRight from '@lucide/svelte/icons/chevron-right';
-	import List from '@lucide/svelte/icons/list';
-	import Lock from '@lucide/svelte/icons/lock';
-	import UserPlus from '@lucide/svelte/icons/user-plus';
+	import ChevronLeft from '~icons/ph/caret-left-bold';
+	import ChevronRight from '~icons/ph/caret-right-bold';
+	import List from '~icons/ph/list-bullets-bold';
+	import Lock from '~icons/ph/lock-simple-fill';
+	import UserPlus from '~icons/ph/user-plus-fill';
 	import LoadingRegion from '$lib/components/LoadingRegion.svelte';
 	import Avatar from '$lib/components/Avatar.svelte';
 	import * as m from '$lib/paraglide/messages.js';

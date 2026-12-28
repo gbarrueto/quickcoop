@@ -11,7 +11,7 @@
 >
 	{#each Array.from({ length: count }) as _, index (index)}
 		<div
-			class="overflow-hidden rounded-xl border border-border/50 bg-background/40"
+			class="overflow-hidden rounded-xl border border-border/50 bg-card"
 			style:--i={(index % 5) + Math.floor(index / 5)}
 		>
 			<span class="skeleton aspect-[16/9] w-full rounded-none"></span>

@@ -1,7 +1,7 @@
 <script lang="ts">
-	import Loader2 from '@lucide/svelte/icons/loader-circle';
-	import type { Icon as LucideIcon } from '@lucide/svelte';
-	import type { HTMLButtonAttributes } from 'svelte/elements';
+	import Loader2 from '~icons/ph/circle-notch-bold';
+	import type { Component } from 'svelte';
+	import type { HTMLButtonAttributes, SvelteHTMLElements } from 'svelte/elements';
 	import Tooltip from './Tooltip.svelte';
 
 	let {
@@ -19,7 +19,7 @@
 		/** Accessible name, also shown as the tooltip on hover and keyboard focus. */
 		label: string;
 		/** An icon, or the address of a store logo, painted in the text color. */
-		icon: typeof LucideIcon | string;
+		icon: Component<SvelteHTMLElements['svg']> | string;
 		/** Destructive action: neutral at rest, red on hover and focus. */
 		danger?: boolean;
 		/** Filled with the accent color, for an item that is part of the current choice. */

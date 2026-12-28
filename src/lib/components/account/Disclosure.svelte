@@ -1,6 +1,7 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
-	import ChevronDown from '@lucide/svelte/icons/chevron-down';
+	import ChevronDown from '~icons/ph/caret-down-bold';
+	import Fold from '$lib/components/Fold.svelte';
 
 	let { title, children }: { title: string; children: Snippet } = $props();
 
@@ -26,16 +27,7 @@
 			/>
 		</button>
 	</h3>
-	<div
-		{id}
-		inert={!open}
-		class="grid transition-[grid-template-rows] duration-250 ease-out motion-reduce:transition-none {open
-			? 'grid-rows-[1fr]'
-			: 'grid-rows-[0fr]'}"
-	>
-		<!-- The negative margin leaves room for focus rings, which the clipping would cut. -->
-		<div class="-mx-1 min-h-0 overflow-hidden px-1">
-			<div class="flex flex-col gap-3 pt-2 pb-1">{@render children()}</div>
-		</div>
-	</div>
+	<Fold {id} {open}>
+		<div class="flex flex-col gap-3 pt-2 pb-1">{@render children()}</div>
+	</Fold>
 </section>

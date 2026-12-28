@@ -1,5 +1,5 @@
 <script lang="ts">
-	import Check from '@lucide/svelte/icons/check';
+	import Check from '~icons/ph/check-bold';
 	import Modal from '$lib/components/Modal.svelte';
 	import SearchField from '$lib/components/SearchField.svelte';
 	import FriendIdentity from './FriendIdentity.svelte';

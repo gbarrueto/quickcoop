@@ -1,15 +1,16 @@
 <script lang="ts">
 	import TimedNotice from '$lib/components/TimedNotice.svelte';
-	import Check from '@lucide/svelte/icons/check';
-	import Link2 from '@lucide/svelte/icons/link-2';
-	import Lock from '@lucide/svelte/icons/lock';
-	import Plus from '@lucide/svelte/icons/plus';
-	import Send from '@lucide/svelte/icons/send';
-	import UserPlus from '@lucide/svelte/icons/user-plus';
-	import Users from '@lucide/svelte/icons/users';
-	import X from '@lucide/svelte/icons/x';
+	import Check from '~icons/ph/check-bold';
+	import Link2 from '~icons/ph/link-bold';
+	import Lock from '~icons/ph/lock-simple-fill';
+	import Plus from '~icons/ph/plus-bold';
+	import Send from '~icons/ph/paper-plane-tilt-fill';
+	import UserPlus from '~icons/ph/user-plus-fill';
+	import Users from '~icons/ph/users-fill';
+	import X from '~icons/ph/x-bold';
 	import IconButton from '$lib/components/IconButton.svelte';
 	import SearchField from '$lib/components/SearchField.svelte';
+	import { steamGuidePath } from '$lib/components/help/steam-guide-topics';
 	import HelpLink from '$lib/components/help/HelpLink.svelte';
 	import LinkAccountDialog from '$lib/components/friends/LinkAccountDialog.svelte';
 	import FriendRowsSkeleton from './FriendRowsSkeleton.svelte';
@@ -20,6 +21,9 @@
 	import { friendsStore } from '$lib/stores/friends.svelte';
 	import { libraryStore } from '$lib/stores/library.svelte';
 	import type { FriendProfile } from '$lib/types';
+
+	/** With `pageScroll` the list is part of the page; without it, it scrolls inside its panel. */
+	let { pageScroll = false }: { pageScroll?: boolean } = $props();
 
 	let searchQuery = $state('');
 	let linkingKey = $state<string | null>(null);
@@ -42,9 +46,9 @@
 
 	const statusOf = (profile: FriendProfile) => friendsStore.friendStatuses.get(profile.profileId);
 
-	async function copyInviteLink() {
+	async function copyLink(path: string) {
 		try {
-			await navigator.clipboard.writeText(new URL('/', location.origin).href);
+			await navigator.clipboard.writeText(new URL(path, location.origin).href);
 			friendsStore.mergeNotice = { text: m.notice_link_copied(), done: true };
 		} catch {
 			friendsStore.mergeNotice = { text: m.friends_invite_copy_error(), done: false };
@@ -53,7 +57,13 @@
 </script>
 
 <div class="flex min-h-0 flex-1 flex-col gap-3">
-	<SearchField bind:value={searchQuery} label={m.friends_search_label()} />
+	<div class={pageScroll ? 'sticky top-[calc(var(--app-header-h)+0.75rem)] z-10 max-xl:top-[calc(var(--app-header-h)+4.5rem)]' : ''}>
+		<SearchField
+			bind:value={searchQuery}
+			label={m.friends_search_label()}
+			solid={pageScroll}
+		/>
+	</div>
 
 	{#if friendsStore.mergeNotice}
 		{#key friendsStore.mergeNotice}
@@ -92,7 +102,9 @@
 		bind:offsetWidth={listOuterWidth}
 		bind:clientWidth={listInnerWidth}
 		style:margin-right="-{scrollbarWidth}px"
-		class="-ml-2 flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto pl-2"
+		class="-ml-2 flex flex-col gap-0.5 pl-2 {pageScroll
+			? ''
+			: 'min-h-0 flex-1 overflow-y-auto overscroll-contain'}"
 	>
 		{#if libraryStore.isAnyFriendsLoading && friendsStore.friends.length === 0}
 			<FriendRowsSkeleton />
@@ -136,7 +148,13 @@
 						<IconButton
 							label={m.friends_invite_aria({ name })}
 							icon={Send}
-							onclick={copyInviteLink}
+							onclick={() => copyLink('/')}
+						/>
+					{:else if state === 'private'}
+						<IconButton
+							label={m.friends_private_guide_aria({ name })}
+							icon={Send}
+							onclick={() => copyLink(steamGuidePath('privacy'))}
 						/>
 					{:else if friendsStore.friends.length > 1}
 						<IconButton

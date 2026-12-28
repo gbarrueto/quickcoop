@@ -117,3 +117,12 @@ it('simulated requests never reach the network', async () => {
 	expect(network).not.toHaveBeenCalled();
 	vi.restoreAllMocks();
 });
+
+it('keeps what a Steam family lent apart from the games of a public library', async () => {
+	const index = SCENARIOS.findIndex((scenario) => scenario.friend.borrowed);
+	const call = await signIn(index);
+
+	const library = await call(`/api/steam/library?steamId=${simulatedSteamId(index, 'friend')}`);
+	expect(names(library.games)).toEqual(['Portal 2']);
+	expect(names(library.borrowed)).toEqual(['Deep Rock Galactic']);
+});

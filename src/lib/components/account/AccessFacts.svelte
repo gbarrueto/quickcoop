@@ -4,9 +4,9 @@
 </script>
 
 <script lang="ts">
-	import Check from '@lucide/svelte/icons/check';
-	import CircleAlert from '@lucide/svelte/icons/circle-alert';
-	import X from '@lucide/svelte/icons/x';
+	import Check from '~icons/ph/check-bold';
+	import CircleAlert from '~icons/ph/warning-circle-fill';
+	import X from '~icons/ph/x-bold';
 
 	let { facts }: { facts: Fact[] } = $props();
 </script>

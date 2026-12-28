@@ -7,7 +7,7 @@
 
 <script lang="ts">
 	import { untrack } from 'svelte';
-	import Loader2 from '@lucide/svelte/icons/loader-circle';
+	import Loader2 from '~icons/ph/circle-notch-bold';
 	import HelpLink from '$lib/components/help/HelpLink.svelte';
 	import * as m from '$lib/paraglide/messages.js';
 	import {

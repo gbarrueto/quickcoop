@@ -1,10 +1,10 @@
 <script lang="ts">
-	import AlertTriangle from '@lucide/svelte/icons/triangle-alert';
-	import EyeOff from '@lucide/svelte/icons/eye-off';
-	import Info from '@lucide/svelte/icons/info';
-	import Loader2 from '@lucide/svelte/icons/loader-circle';
-	import RefreshCw from '@lucide/svelte/icons/refresh-cw';
-	import X from '@lucide/svelte/icons/x';
+	import AlertTriangle from '~icons/ph/warning-fill';
+	import EyeOff from '~icons/ph/eye-slash-fill';
+	import Info from '~icons/ph/info-fill';
+	import Loader2 from '~icons/ph/circle-notch-bold';
+	import RefreshCw from '~icons/ph/arrows-clockwise-bold';
+	import X from '~icons/ph/x-bold';
 	import HelpLink from '$lib/components/help/HelpLink.svelte';
 	import { steamGuidePath } from '$lib/components/help/steam-guide-topics';
 	import TimedNotice from '$lib/components/TimedNotice.svelte';
@@ -16,22 +16,22 @@
 
 	const TONES = {
 		error: {
-			box: 'items-center gap-2 border-destructive/40 bg-destructive/15 py-2 text-red-200',
+			box: 'items-center gap-2 border-destructive/40 bg-[color-mix(in_oklch,var(--color-destructive)_22%,var(--color-background))] py-2 text-red-200',
 			icon: '',
 			Icon: AlertTriangle
 		},
 		warn: {
-			box: 'items-start gap-2.5 border-amber-400/40 bg-amber-500/10 py-2.5 text-amber-200',
+			box: 'items-start gap-2.5 border-amber-400/40 bg-[color-mix(in_oklch,var(--color-amber-500)_14%,var(--color-background))] py-2.5 text-amber-200',
 			icon: 'mt-0.5 text-amber-300',
 			Icon: AlertTriangle
 		},
 		info: {
-			box: 'items-start gap-2.5 border-sky-400/35 bg-sky-500/10 py-2 text-sky-100',
+			box: 'items-start gap-2.5 border-sky-400/35 bg-[color-mix(in_oklch,var(--color-sky-500)_16%,var(--color-background))] py-2 text-sky-100',
 			icon: 'mt-0.5 text-sky-300',
 			Icon: Info
 		},
 		loading: {
-			box: 'items-start gap-2.5 border-primary/40 bg-primary/10 py-2.5 text-foreground',
+			box: 'items-start gap-2.5 border-primary/60 bg-surface-raised py-2.5 text-foreground',
 			icon: 'mt-0.5 animate-spin text-secondary',
 			Icon: Loader2
 		}
@@ -41,24 +41,35 @@
 		friendsStore.selectedFriendNotices.some((notice) => notice.kind === 'private')
 	);
 
-	let activeNotice = $derived.by(() => {
+	type ActiveNotice = {
+		kind: 'visibility' | 'load' | 'private' | 'friends' | 'indexing';
+		tone: keyof typeof TONES;
+		role: 'alert' | 'status' | undefined;
+	};
+
+	let activeNotice = $derived.by<ActiveNotice | null>(() => {
 		if (gameVisibilityStore.error || sessionStore.specsError) {
-			return { kind: 'visibility' as const, tone: 'error' as const, role: 'alert' as const };
+			return { kind: 'visibility', tone: 'error', role: 'alert' };
 		}
 		if (libraryStore.loadError) {
-			return { kind: 'load' as const, tone: 'error' as const, role: undefined };
+			return { kind: 'load', tone: 'error', role: undefined };
 		}
 		if (libraryStore.ownSteamPrivate) {
-			return { kind: 'private' as const, tone: 'warn' as const, role: undefined };
+			return { kind: 'private', tone: 'warn', role: undefined };
 		}
 		if (friendsStore.selectedFriendNotices.length > 0) {
-			return { kind: 'friends' as const, tone: 'info' as const, role: undefined };
+			return { kind: 'friends', tone: 'info', role: undefined };
 		}
 		if (libraryStore.indexingNotice) {
-			return { kind: 'indexing' as const, tone: 'loading' as const, role: 'status' as const };
+			return { kind: 'indexing', tone: 'loading', role: 'status' };
 		}
 		return null;
 	});
+
+	/** It goes away without the player doing anything about their accounts. */
+	let passing = $derived(
+		activeNotice !== null && ['visibility', 'load', 'indexing'].includes(activeNotice.kind)
+	);
 
 	const LINK_COPIED_MS = 2500;
 	let linkCopied = $state(false);
@@ -91,39 +102,8 @@
 	{/if}
 {/snippet}
 
-<div class="flex flex-col gap-2 px-4 pt-3 empty:hidden sm:px-5">
-	{#if gameVisibilityStore.lastHidden}
-		{@const hidden = gameVisibilityStore.lastHidden}
-		{#key hidden.matchKey}
-			<TimedNotice
-				onexpire={() => (gameVisibilityStore.lastHidden = null)}
-				class="flex items-center justify-between gap-2 rounded-xl border border-border/70 bg-background/60 px-3.5 py-2 text-xs text-foreground"
-			>
-				<span class="flex min-w-0 items-center gap-2">
-					<EyeOff class="h-4 w-4 shrink-0 text-muted-foreground" />
-					{m.notice_game_hidden()}
-				</span>
-				<span class="flex shrink-0 items-center gap-1">
-					<button
-						type="button"
-						onclick={() => gameVisibilityStore.show(hidden.matchKey)}
-						class="pill-btn is-sm"
-					>
-						{m.notice_undo()}
-					</button>
-					<button
-						type="button"
-						onclick={() => (gameVisibilityStore.lastHidden = null)}
-						aria-label={m.friends_dismiss()}
-						class="pill-btn is-icon size-[2.125rem]"
-					>
-						<X class="h-3.5 w-3.5" />
-					</button>
-				</span>
-			</TimedNotice>
-		{/key}
-	{:else if activeNotice}
-		{@const tone = TONES[activeNotice.tone]}
+{#snippet noticeBox(activeNotice: ActiveNotice)}
+	{@const tone = TONES[activeNotice.tone]}
 		<div
 			role={activeNotice.role}
 			aria-live={activeNotice.role === 'status' ? 'polite' : undefined}
@@ -194,5 +174,47 @@
 				</div>
 			{/if}
 		</div>
+{/snippet}
+
+<!-- What comes and goes by itself floats over the page, so the games do not move. -->
+<div
+	class="pointer-events-none fixed inset-x-4 bottom-5 z-[24] mx-auto flex max-w-xl flex-col gap-2 *:pointer-events-auto *:shadow-panel"
+>
+	{#if gameVisibilityStore.lastHidden}
+		{@const hidden = gameVisibilityStore.lastHidden}
+		{#key hidden.matchKey}
+			<TimedNotice
+				onexpire={() => (gameVisibilityStore.lastHidden = null)}
+				class="flex items-center justify-between gap-2 rounded-xl border border-border/70 bg-card px-3.5 py-2 text-xs text-foreground"
+			>
+				<span class="flex min-w-0 items-center gap-2">
+					<EyeOff class="h-4 w-4 shrink-0 text-muted-foreground" />
+					{m.notice_game_hidden()}
+				</span>
+				<span class="flex shrink-0 items-center gap-1">
+					<button
+						type="button"
+						onclick={() => gameVisibilityStore.show(hidden.matchKey)}
+						class="pill-btn is-sm"
+					>
+						{m.notice_undo()}
+					</button>
+					<button
+						type="button"
+						onclick={() => (gameVisibilityStore.lastHidden = null)}
+						aria-label={m.friends_dismiss()}
+						class="pill-btn is-icon size-[2.125rem]"
+					>
+						<X class="h-3.5 w-3.5" />
+					</button>
+				</span>
+			</TimedNotice>
+		{/key}
+	{:else if activeNotice && passing}
+		{@render noticeBox(activeNotice)}
 	{/if}
 </div>
+
+{#if activeNotice && !passing}
+	<div class="pb-4">{@render noticeBox(activeNotice)}</div>
+{/if}

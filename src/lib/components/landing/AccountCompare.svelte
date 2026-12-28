@@ -1,7 +1,7 @@
 <script lang="ts">
-	import Gamepad2 from '@lucide/svelte/icons/gamepad-2';
-	import Link2 from '@lucide/svelte/icons/link-2';
-	import Users from '@lucide/svelte/icons/users';
+	import Gamepad2 from '~icons/ph/game-controller-fill';
+	import Link2 from '~icons/ph/link-bold';
+	import Users from '~icons/ph/users-fill';
 	import { ACCOUNT_FEATURES } from '$lib/components/landing/account-features';
 	import * as m from '$lib/paraglide/messages.js';
 	import { sessionStore } from '$lib/stores/session.svelte';

@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import CircleCheckBig from '@lucide/svelte/icons/circle-check-big';
+	import CircleCheckBig from '~icons/ph/check-circle-fill';
 	import AccessFacts from '$lib/components/account/AccessFacts.svelte';
 	import { isHandheld } from '$lib/device';
 	import ConnectorFlow from '$lib/components/landing/ConnectorFlow.svelte';

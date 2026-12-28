@@ -1,7 +1,7 @@
 <script lang="ts">
-	import Gamepad2 from '@lucide/svelte/icons/gamepad-2';
-	import RefreshCw from '@lucide/svelte/icons/refresh-cw';
-	import Users from '@lucide/svelte/icons/users';
+	import Gamepad2 from '~icons/ph/game-controller-fill';
+	import RefreshCw from '~icons/ph/arrows-clockwise-bold';
+	import Users from '~icons/ph/users-fill';
 	import { formatDateTime, formatDayMonth, formatGameCount } from '$lib/format';
 	import * as m from '$lib/paraglide/messages.js';
 

@@ -1,6 +1,6 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
-	import ImagePlus from '@lucide/svelte/icons/image-plus';
+	import ImagePlus from '~icons/ph/camera-plus-fill';
 	import Avatar from '$lib/components/Avatar.svelte';
 	import { errorMessage } from '$lib/api-errors';
 	import { getInitials } from '$lib/domain/friends';

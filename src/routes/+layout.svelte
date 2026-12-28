@@ -1,9 +1,9 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import type { Snippet } from 'svelte';
-	import { afterNavigate } from '$app/navigation';
 	import { navigating } from '$app/state';
 	import { QueryClientProvider } from '@tanstack/svelte-query';
+	import rubikLatin from '@fontsource-variable/rubik/files/rubik-latin-wght-normal.woff2?url';
 	import '../app.css';
 	import EpicDialog from '$lib/components/account/EpicDialog.svelte';
 	import SteamAccessDialog from '$lib/components/account/SteamAccessDialog.svelte';
@@ -36,17 +36,10 @@
 	onMount(() => {
 		void sessionStore.hydrate();
 	});
-
-	afterNavigate(() => {
-		const root = document.documentElement;
-		root.style.removeProperty('--grain');
-		const grain = getComputedStyle(root).getPropertyValue('--grain');
-		const seed = Math.floor(Math.random() * 10_000);
-		root.style.setProperty('--grain', grain.replace("seed='0'", `seed='${seed}'`));
-	});
 </script>
 
 <svelte:head>
+	<link rel="preload" href={rubikLatin} as="font" type="font/woff2" crossorigin="anonymous" />
 	<title>{m.app_title()}</title>
 	<meta name="description" content={m.app_description()} />
 </svelte:head>

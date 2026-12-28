@@ -1,10 +1,10 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
-	import Import from '@lucide/svelte/icons/import';
-	import List from '@lucide/svelte/icons/list';
-	import Plug from '@lucide/svelte/icons/plug';
-	import RefreshCw from '@lucide/svelte/icons/refresh-cw';
-	import Settings2 from '@lucide/svelte/icons/settings-2';
+	import Import from '~icons/ph/download-simple-bold';
+	import List from '~icons/ph/list-bullets-bold';
+	import Plug from '~icons/ph/plug-fill';
+	import RefreshCw from '~icons/ph/arrows-clockwise-bold';
+	import Settings2 from '~icons/ph/sliders-horizontal-bold';
 	import LoadingRegion from '$lib/components/LoadingRegion.svelte';
 	import IconButton from '$lib/components/IconButton.svelte';
 	import Switch from '$lib/components/Switch.svelte';

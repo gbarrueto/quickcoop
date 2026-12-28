@@ -1,8 +1,8 @@
 <script lang="ts">
 	import { createMutation } from '@tanstack/svelte-query';
-	import Download from '@lucide/svelte/icons/download';
-	import Plus from '@lucide/svelte/icons/plus';
-	import Search from '@lucide/svelte/icons/search';
+	import Download from '~icons/ph/download-simple-bold';
+	import Plus from '~icons/ph/plus-bold';
+	import Search from '~icons/ph/magnifying-glass-bold';
 	import Avatar from '$lib/components/Avatar.svelte';
 	import Modal from '$lib/components/Modal.svelte';
 	import SearchField from '$lib/components/SearchField.svelte';

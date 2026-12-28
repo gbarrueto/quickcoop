@@ -1,12 +1,11 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
-	import { page } from '$app/state';
 	import { prefersReducedMotion } from 'svelte/motion';
 	import { createQuery } from '@tanstack/svelte-query';
-	import CircleCheckBig from '@lucide/svelte/icons/circle-check-big';
-	import ChevronDown from '@lucide/svelte/icons/chevron-down';
-	import Link2Off from '@lucide/svelte/icons/link-2-off';
-	import Upload from '@lucide/svelte/icons/upload';
+	import CircleCheckBig from '~icons/ph/check-circle-fill';
+	import ChevronDown from '~icons/ph/caret-down-bold';
+	import Link2Off from '~icons/ph/link-break-bold';
+	import Upload from '~icons/ph/upload-simple-bold';
 	import { api, unwrap } from '$lib/api-client';
 	import { sessionStore } from '$lib/stores/session.svelte';
 	import { STORES } from '$lib/platforms';
@@ -26,17 +25,6 @@
 	}));
 
 	let trendingGames = $derived(trendingQuery.data?.games ?? []);
-
-	// Returning players with connected libraries skip onboarding; checked once so connecting
-	// an account from this page doesn't yank the user away mid-dialog. `/?connect` stays here.
-	let entryChecked = false;
-	$effect(() => {
-		if (entryChecked || !sessionStore.localReady) return;
-		entryChecked = true;
-		if (sessionStore.canBeginMatching && !page.url.searchParams.has('connect')) {
-			void goto('/lobby', { replaceState: true });
-		}
-	});
 
 	let details = $state<HTMLElement | null>(null);
 

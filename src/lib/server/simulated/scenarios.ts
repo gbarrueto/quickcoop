@@ -18,6 +18,8 @@ export type SimulatedWishlistEntry =
 export type SimulatedAccount = {
 	name: string;
 	games: number[];
+	/** Played on loan from a Steam family; only a public read that asks for them lists them. */
+	borrowed?: number[];
 	wishlist?: SimulatedWishlistEntry[];
 	visibility?: SimulatedVisibility;
 };
@@ -103,6 +105,12 @@ export const SCENARIOS: Scenario[] = [
 		expected: 'Portal 2; Dota 2 en "Juegos gratis"',
 		main: { name: 'Ana', games: [PORTAL] },
 		friend: { name: 'Beto', games: [PORTAL, DEEP_ROCK, DOTA] }
+	},
+	{
+		title: 'Amigo con un juego prestado por una familia que QuickCoop no conoce',
+		expected: 'Portal 2 y Deep Rock Galactic, este con la marca "Beto" de juego prestado',
+		main: { name: 'Ana', games: [PORTAL, DEEP_ROCK] },
+		friend: { name: 'Beto', games: [PORTAL], borrowed: [DEEP_ROCK] }
 	},
 	{
 		title: 'Juegos en la lista de deseados del grupo',

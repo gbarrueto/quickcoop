@@ -132,6 +132,11 @@ class LibraryStore {
 		xbox: this.hasGamePass ? (this.#gamePassQuery.current.data?.games ?? []) : []
 	});
 
+	/** Games the player's Steam family lent them, without their owner. A cached read may lack them. */
+	borrowedSteamGames = $derived<GameCard[]>(
+		this.steamId ? (this.#steamLibraryQuery.current.data?.borrowed ?? []) : []
+	);
+
 	ownSteamPrivate = $derived(
 		Boolean(this.steamId && this.#steamLibraryQuery.current.data?.isPrivate)
 	);

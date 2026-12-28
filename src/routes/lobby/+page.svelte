@@ -1,10 +1,10 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
-	import ArrowRight from '@lucide/svelte/icons/arrow-right';
-	import Loader2 from '@lucide/svelte/icons/loader-circle';
-	import Lock from '@lucide/svelte/icons/lock';
-	import UserPlus from '@lucide/svelte/icons/user-plus';
-	import X from '@lucide/svelte/icons/x';
+	import ArrowRight from '~icons/ph/arrow-right-bold';
+	import Loader2 from '~icons/ph/circle-notch-bold';
+	import Lock from '~icons/ph/lock-simple-fill';
+	import UserPlus from '~icons/ph/user-plus-fill';
+	import X from '~icons/ph/x-bold';
 	import AppHeader from '$lib/components/AppHeader.svelte';
 	import Avatar from '$lib/components/Avatar.svelte';
 	import LobbySkeleton from '$lib/components/lobby/LobbySkeleton.svelte';
@@ -84,23 +84,22 @@
 	<title>{m.lobby_page_title()}</title>
 </svelte:head>
 
-<div class="app-screen grained flex h-dvh flex-col overflow-hidden text-foreground xl:min-h-190">
+<div class="app-screen min-h-dvh bg-background text-foreground">
+	<div class="lobby-stage-bg" aria-hidden="true"><span></span></div>
 	<AppHeader />
 
-	<div
-		class="mx-auto flex w-full max-w-400 min-h-0 flex-1 flex-col gap-3 px-4 pt-3 pb-4 sm:px-6 xl:gap-8 xl:px-14 xl:pt-8 xl:pb-8"
-	>
+	<div class="relative mx-auto w-full max-w-400 px-4 sm:px-6 xl:px-14">
 		{#if !sessionStore.localReady || !sessionStore.canBeginMatching}
 			<LobbySkeleton />
 		{:else}
-			<main class="flex min-h-0 flex-1 flex-col gap-3 xl:flex-row xl:items-stretch xl:gap-12">
+			<main class="flex min-h-[calc(100dvh-var(--app-header-h))] flex-col xl:grid xl:grid-cols-[minmax(0,1fr)_25rem] xl:gap-16">
 				<section
 					aria-label={m.party_carousel_aria()}
-					class="flex shrink-0 items-center gap-2 overflow-x-auto [scrollbar-width:none] xl:hidden [&::-webkit-scrollbar]:hidden"
+					class="lobby-band sticky top-(--app-header-h) z-20 -mx-4 flex shrink-0 items-center gap-2 overflow-x-auto px-4 py-2.5 [scrollbar-width:none] sm:-mx-6 sm:px-6 xl:hidden [&::-webkit-scrollbar]:hidden"
 				>
 					{#each members as member (member.id)}
 						<div
-							class="inline-flex h-10 shrink-0 items-center gap-2 rounded-full bg-surface-raised py-1 pr-2.5 pl-1.5 shadow-inset-highlight"
+							class="inline-flex h-10 shrink-0 items-center gap-2 rounded-full bg-background/60 py-1 pr-2.5 pl-1.5"
 						>
 							<Avatar
 								seed={member.id}
@@ -156,7 +155,7 @@
 				</section>
 
 				<div
-					class="hidden min-w-0 flex-[999_1_640px] flex-col items-center justify-between gap-8 pt-2 text-center xl:flex"
+					class="sticky top-(--app-header-h) hidden h-[calc(100dvh-var(--app-header-h))] min-h-150 min-w-0 flex-col items-center justify-between gap-6 self-start py-10 pr-16 text-center xl:flex"
 				>
 					<div class="flex flex-col items-center gap-2.5">
 						<h1 class="text-4xl leading-tight font-bold tracking-tight md:text-5xl">
@@ -256,11 +255,11 @@
 					</div>
 				</div>
 
-				<div class="flex min-h-0 flex-1 flex-col xl:max-w-100 xl:flex-[1_1_340px]">
+				<div class="flex-1 py-6 xl:py-10">
 					<LobbyPanel />
 				</div>
 
-				<div class="flex shrink-0 items-center justify-between gap-3 pt-0.5 xl:hidden">
+				<div class="sticky bottom-0 z-20 -mx-4 flex shrink-0 items-center justify-between gap-3 border-t border-border bg-background px-4 py-3 sm:-mx-6 sm:px-6 xl:hidden">
 					<div class="flex min-w-0 items-center gap-2.5 text-left">
 						{#if checking && comparing}
 							<span aria-hidden="true" class="skeleton h-7.5 w-12 shrink-0"></span>

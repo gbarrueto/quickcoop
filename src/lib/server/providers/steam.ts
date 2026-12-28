@@ -46,6 +46,8 @@ type SteamOwnedGame = {
 	appid: number;
 	name?: string;
 	playtime_forever?: number;
+	/** Lent by the account's Steam family; Steam lists it once the account has played it. */
+	family_shared?: boolean;
 };
 
 export type SteamProfile = {
@@ -265,34 +267,48 @@ const STEAM_OWNED_GAMES_PARAMS = {
 export async function requestSteamOwnedGames(
 	deps: ServerDeps,
 	steamId: string,
-	options?: SteamApiOptions
+	options?: SteamApiOptions,
+	withBorrowed = false
 ): Promise<{ game_count?: number; games?: SteamOwnedGame[] } | null> {
 	const data = await callSteamApi<{
 		response?: { game_count?: number; games?: SteamOwnedGame[] };
 	}>(
 		deps,
 		'IPlayerService/GetOwnedGames/v1',
-		{ steamid: steamId, ...STEAM_OWNED_GAMES_PARAMS },
+		{
+			steamid: steamId,
+			...STEAM_OWNED_GAMES_PARAMS,
+			...(withBorrowed ? { include_family_licenses: '1' } : {})
+		},
 		{ auth: 'server', ...options }
 	);
 	return data ? (data.response ?? {}) : null;
 }
 
+/**
+ * An account's games with QuickCoop's key. `borrowed` holds those its Steam family lent, without
+ * their owner; it is empty unless `withBorrowed`.
+ */
 export async function fetchSteamOwnedGames(
 	deps: ServerDeps,
-	steamId: string
-): Promise<{ games: SteamOwnedGame[]; isPrivate: boolean }> {
-	const response = await requestSteamOwnedGames(deps, steamId);
-	const games = Array.isArray(response?.games) ? response.games : [];
+	steamId: string,
+	{ withBorrowed = false }: { withBorrowed?: boolean } = {}
+): Promise<{ games: SteamOwnedGame[]; borrowed: SteamOwnedGame[]; isPrivate: boolean }> {
+	const response = await requestSteamOwnedGames(deps, steamId, undefined, withBorrowed);
+	const listed = Array.isArray(response?.games) ? response.games : [];
 
-	if (games.length > 0) {
-		return { games, isPrivate: false };
+	if (listed.length > 0) {
+		return {
+			games: listed.filter((game) => !game.family_shared),
+			borrowed: listed.filter((game) => game.family_shared),
+			isPrivate: false
+		};
 	}
 
 	const [profile] = await fetchSteamProfiles(deps, [steamId]);
 	const gamesHidden = response?.games === undefined && response?.game_count === undefined;
 
-	return { games: [], isPrivate: Boolean(profile?.isPrivate) || gamesHidden };
+	return { games: [], borrowed: [], isPrivate: Boolean(profile?.isPrivate) || gamesHidden };
 }
 
 const steamWishlistItemSchema = z.object({

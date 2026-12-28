@@ -199,7 +199,8 @@ export function friendMatchPlayer(
 	profile: FriendProfile,
 	libraries: Record<string, FriendLibrarySnapshot>,
 	secondLibraries: SecondLibraries = {},
-	family?: SteamFamily
+	family?: SteamFamily,
+	borrowed?: FriendLibrarySnapshot
 ): MatchPlayer | null {
 	if (isFriendExcluded(profile, libraries, secondLibraries)) return null;
 	const entries = friendLibraries(profile, libraries, secondLibraries, family);
@@ -208,6 +209,7 @@ export function friendMatchPlayer(
 		outsideFamily: mergeLibrarySnapshots(
 			entries.filter((entry) => !entry.inFamily).map((entry) => entry.library)
 		),
-		family
+		family,
+		borrowed
 	};
 }

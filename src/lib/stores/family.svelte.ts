@@ -8,6 +8,7 @@ import {
 } from '$lib/api-client';
 import { errorMessage } from '$lib/api-errors';
 import { OptimisticTracker } from '$lib/domain/optimistic';
+import { toLibrarySnapshot } from '$lib/domain/matching';
 import {
 	buildSteamFamily,
 	familyLendableGames,
@@ -177,9 +178,23 @@ class FamilyStore {
 		return families;
 	});
 
+	/**
+	 * What a public read says the player borrowed, for whoever has no family in QuickCoop. One that
+	 * is saved but turned off means the player does not want its games.
+	 */
+	private borrowedWithoutFamily = $derived(
+		this.own === null && !this.loadingOwn ? libraryStore.borrowedSteamGames : []
+	);
+
+	/** Games the player can play through their Steam family. */
 	lendableGames = $derived.by<GameCard[]>(() => {
-		if (!this.own?.enabled || !sessionStore.steamId) return [];
 		const ownLibrary = libraryStore.ownLibrarySnapshot;
+		if (this.borrowedWithoutFamily.length > 0) {
+			return familyLendableGames([this.borrowedWithoutFamily], ownLibrary).filter((game) =>
+				gameVisibilityStore.isVisible(game)
+			);
+		}
+		if (!this.own?.enabled || !sessionStore.steamId) return [];
 		if (this.own.games) {
 			return familyLendableGames([this.own.games], ownLibrary).filter((game) =>
 				gameVisibilityStore.isVisible(game)
@@ -193,6 +208,11 @@ class FamilyStore {
 			gameVisibilityStore.isVisible(game)
 		);
 	});
+
+	/** The lent games whose owner is unknown: those of a public read. */
+	borrowedSnapshot = $derived(
+		this.borrowedWithoutFamily.length > 0 ? toLibrarySnapshot(this.lendableGames) : undefined
+	);
 
 	/** Members of a manual family whose Steam library is private, so they lend nothing. */
 	privateMembers = $derived(

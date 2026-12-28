@@ -90,6 +90,7 @@ function mergeGamePair(existing: GameCard, incoming: GameCard): GameCard {
 		price: primary.price ?? secondary.price ?? null,
 		requirements: primary.requirements ?? secondary.requirements ?? null,
 		playtimeMinutes,
+		storeSlug: primary.storeSlug ?? secondary.storeSlug,
 		dlcs: dlcsMap.size > 0 ? Array.from(dlcsMap.values()) : (primary.dlcs ?? secondary.dlcs)
 	};
 }

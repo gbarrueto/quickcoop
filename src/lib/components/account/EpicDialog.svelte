@@ -1,8 +1,8 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
-	import LibraryBig from '@lucide/svelte/icons/library-big';
-	import Unplug from '@lucide/svelte/icons/unplug';
-	import Users from '@lucide/svelte/icons/users';
+	import LibraryBig from '~icons/ph/books-fill';
+	import Unplug from '~icons/ph/plugs-fill';
+	import Users from '~icons/ph/users-fill';
 	import { api, unwrap, type SecondAccount } from '$lib/api-client';
 	import { runAuthPopup, type RunningAuthPopup } from '$lib/auth-popup';
 	import IconButton from '$lib/components/IconButton.svelte';
