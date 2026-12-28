@@ -1,22 +1,16 @@
 <script lang="ts">
-	import EyeOff from '@lucide/svelte/icons/eye-off';
 	import Gamepad2 from '@lucide/svelte/icons/gamepad-2';
-	import House from '@lucide/svelte/icons/house';
-	import List from '@lucide/svelte/icons/list';
-	import MonitorSmartphone from '@lucide/svelte/icons/monitor-smartphone';
-	import UserPlus from '@lucide/svelte/icons/user-plus';
+	import Link2 from '@lucide/svelte/icons/link-2';
 	import Users from '@lucide/svelte/icons/users';
+	import { ACCOUNT_FEATURES } from '$lib/components/landing/account-features';
 	import * as m from '$lib/paraglide/messages.js';
 	import { sessionStore } from '$lib/stores/session.svelte';
 
 	/** What works without an account comes first. */
 	const FEATURES = [
+		{ icon: Link2, label: m.landing_feature_stores, guest: true },
 		{ icon: Users, label: m.landing_feature_compare, guest: true },
-		{ icon: List, label: m.landing_feature_lists, guest: true },
-		{ icon: MonitorSmartphone, label: m.landing_feature_devices, guest: false },
-		{ icon: House, label: m.source_family, guest: false },
-		{ icon: UserPlus, label: m.second_label, guest: false },
-		{ icon: EyeOff, label: m.account_hidden_title, guest: false }
+		...ACCOUNT_FEATURES.map((feature) => ({ ...feature, guest: false }))
 	];
 
 	let withAccount = $state(false);
@@ -46,10 +40,14 @@
 </script>
 
 <section
-	aria-label={m.landing_account_aria()}
-	class="mx-auto flex max-w-4xl flex-col items-center gap-10"
+	aria-labelledby="account-title"
+	class="honeycomb mx-auto flex w-full max-w-4xl flex-col items-center gap-8 overflow-hidden rounded-3xl bg-surface-raised px-5 py-9 shadow-panel sm:px-8 sm:py-10"
 	{@attach switchOnInView}
 >
+	<h2 id="account-title" class="text-center text-2xl font-bold tracking-tight text-balance sm:text-3xl">
+		{m.landing_account_title()}
+	</h2>
+
 	<div class="grid w-full max-w-md grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-4">
 		<button
 			type="button"
@@ -105,7 +103,8 @@
 		{/each}
 	</ul>
 
-	<button type="button" onclick={() => sessionStore.openAuth('signup')} class="pill-btn is-accent">
-		{m.auth_submit_create()}
+	<button type="button" onclick={() => sessionStore.openAuth('signup')} class="power-btn" class:is-charged={withAccount}>
+		<span class="power-btn-mark"><Gamepad2 class="h-6 w-6" aria-hidden="true" /></span>
+		<span class="power-btn-label">{m.auth_submit_create()}</span>
 	</button>
 </section>

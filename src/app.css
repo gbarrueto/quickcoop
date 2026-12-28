@@ -457,6 +457,120 @@
 		}
 	}
 
+	/* The call to create an account: on hover its hexagon grows until it fills the button. */
+	.power-btn {
+		position: relative;
+		isolation: isolate;
+		display: inline-flex;
+		align-items: center;
+		gap: 0.875rem;
+		height: 4rem;
+		padding: 0 2rem 0 0.875rem;
+		overflow: hidden;
+		cursor: pointer;
+		border-radius: 9999px;
+		background-color: var(--color-primary);
+		background-image: repeating-linear-gradient(
+			135deg,
+			oklch(100% 0 0 / 0.07) 0 2px,
+			transparent 2px 12px
+		);
+		box-shadow:
+			inset 0 0 0 2px var(--color-secondary),
+			0 8px 24px oklch(10% 0.03 270 / 0.4);
+		font-size: 1.25rem;
+		font-weight: 700;
+		letter-spacing: -0.015em;
+		transition:
+			transform 320ms cubic-bezier(0.34, 1.56, 0.64, 1),
+			box-shadow 320ms ease-out,
+			color 200ms ease-out;
+
+		/* One sweep when the switch above turns on. */
+		&.is-charged::after {
+			content: '';
+			position: absolute;
+			inset: 0;
+			pointer-events: none;
+			background: linear-gradient(
+				100deg,
+				transparent 30%,
+				oklch(100% 0 0 / 0.45) 50%,
+				transparent 70%
+			);
+			transform: translateX(-120%);
+			animation: access-track-glint 900ms ease-out 550ms both;
+		}
+
+		&:hover,
+		&:focus-visible {
+			color: var(--color-background);
+			transform: translateY(-3px) scale(1.04);
+			box-shadow:
+				inset 0 0 0 2px var(--color-secondary),
+				0 14px 36px color-mix(in oklch, var(--color-secondary) 35%, transparent);
+
+			& .power-btn-mark::before {
+				transform: scale(14);
+			}
+			& .power-btn-mark svg {
+				transform: rotate(-14deg) scale(1.15);
+			}
+		}
+		&:active {
+			transform: scale(0.98);
+		}
+	}
+
+	.power-btn-mark {
+		position: relative;
+		display: grid;
+		place-items: center;
+		width: 2.5rem;
+		height: 2.875rem;
+		color: var(--color-background);
+
+		&::before {
+			content: '';
+			position: absolute;
+			inset: 0;
+			z-index: -1;
+			clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%);
+			background: var(--color-secondary);
+			transition: transform 420ms cubic-bezier(0.22, 1, 0.36, 1);
+		}
+		& svg {
+			transition: transform 420ms cubic-bezier(0.34, 1.56, 0.64, 1);
+		}
+	}
+
+	/* A page read one screen at a time: scrolling rests at each `snap-stop` below the header. */
+	:root:has(.snap-page) {
+		scroll-snap-type: y mandatory;
+		scroll-padding-top: var(--app-header-h);
+	}
+	.snap-stop {
+		scroll-snap-align: start;
+		scroll-snap-stop: always;
+	}
+	.snap-screen {
+		--below: 0rem;
+		display: grid;
+		align-content: center;
+		min-height: calc(100dvh - var(--app-header-h) - var(--below));
+
+		/* Leaves room for the footer on the same screen. */
+		&.is-last {
+			@media (width >= 48rem) {
+				--below: 8.1rem;
+			}
+		}
+	}
+
+	.scroll-cue svg {
+		animation: scroll-cue 2.4s ease-in-out infinite;
+	}
+
 	/* The cable between the two marks of a connect dialog; thicker with full access. */
 	.access-cable {
 		position: relative;
@@ -518,8 +632,17 @@
 		.access-switch-knob,
 		.access-switch-knob svg,
 		.access-emblem,
-		.access-cable {
+		.access-cable,
+		.power-btn,
+		.power-btn-mark::before,
+		.power-btn-mark svg {
 			transition: none;
+		}
+		.power-btn.is-charged::after {
+			display: none;
+		}
+		.scroll-cue svg {
+			animation: none;
 		}
 		.access-cable.is-full::after {
 			display: none;
@@ -687,6 +810,23 @@
 @keyframes reveal-bar {
 	from {
 		transform: scaleX(0);
+	}
+}
+
+@keyframes scroll-cue {
+	0%,
+	55%,
+	100% {
+		transform: none;
+	}
+	68% {
+		transform: translateY(7px);
+	}
+	80% {
+		transform: translateY(-2px);
+	}
+	90% {
+		transform: translateY(3px);
 	}
 }
 

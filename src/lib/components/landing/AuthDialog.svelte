@@ -1,16 +1,13 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
 	import Gamepad2 from '@lucide/svelte/icons/gamepad-2';
-	import EyeOff from '@lucide/svelte/icons/eye-off';
-	import House from '@lucide/svelte/icons/house';
-	import MonitorSmartphone from '@lucide/svelte/icons/monitor-smartphone';
-	import UserPlus from '@lucide/svelte/icons/user-plus';
 	import Loader2 from '@lucide/svelte/icons/loader-circle';
 	import Modal from '$lib/components/Modal.svelte';
 	import Switch from '$lib/components/Switch.svelte';
 	import { api, unwrap, type PendingGuestConnections } from '$lib/api-client';
 	import { translateApiError } from '$lib/api-errors';
 	import { getAuthClient } from '$lib/auth-client';
+	import { ACCOUNT_FEATURES } from '$lib/components/landing/account-features';
 	import CurrencySelect from '$lib/components/account/CurrencySelect.svelte';
 	import type { SteamCurrency } from '$lib/domain/currency';
 	import * as m from '$lib/paraglide/messages.js';
@@ -18,14 +15,6 @@
 	import { sessionStore } from '$lib/stores/session.svelte';
 
 	let { open = $bindable(false) }: { open: boolean } = $props();
-
-	/** What an account adds, as on the landing page. */
-	const BENEFITS = [
-		{ icon: MonitorSmartphone, label: m.landing_feature_devices },
-		{ icon: House, label: m.source_family },
-		{ icon: UserPlus, label: m.second_label },
-		{ icon: EyeOff, label: m.account_hidden_title }
-	];
 
 	let mode = $state<'signin' | 'signup'>('signin');
 	$effect(() => {
@@ -263,7 +252,7 @@
 
 			{#if mode === 'signup'}
 				<ul class="reveal grid grid-cols-4 gap-1" aria-label={m.landing_with_account()}>
-					{#each BENEFITS as benefit (benefit.icon)}
+					{#each ACCOUNT_FEATURES as benefit (benefit.icon)}
 						<li class="flex flex-col items-center gap-2 text-center">
 							<span class="access-emblem is-lit"><benefit.icon class="h-5.5 w-5.5" aria-hidden="true" /></span>
 							<span class="text-xs leading-snug text-balance">{benefit.label()}</span>
