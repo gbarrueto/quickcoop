@@ -22,7 +22,7 @@
 		if (sessionStore.serverAnswered && !sessionStore.user) {
 			const target = sessionStore.canBeginMatching ? '/lobby' : '/';
 			void goto(target, { replaceState: true }).then(() => {
-				if (!sessionStore.user) sessionStore.activeDialog = 'auth';
+				if (!sessionStore.user) sessionStore.openAuth();
 			});
 		}
 	});

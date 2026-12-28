@@ -1,5 +1,4 @@
 <script lang="ts">
-	import ChevronDown from '@lucide/svelte/icons/chevron-down';
 	import Monitor from '@lucide/svelte/icons/monitor';
 	import HelpLink from '$lib/components/help/HelpLink.svelte';
 	import { isHandheld } from '$lib/device';
@@ -7,6 +6,7 @@
 	import { STEAM_STORE_URL, type SteamReadInput } from '$lib/steam-session';
 	import AccessFacts, { type Fact } from './AccessFacts.svelte';
 	import ConnectorOption from './ConnectorOption.svelte';
+	import Disclosure from './Disclosure.svelte';
 
 	let {
 		syncing,
@@ -22,7 +22,6 @@
 		onread: (input: SteamReadInput) => Promise<void>;
 	} = $props();
 
-	let sessionShown = $state(false);
 	let credential = $state('');
 
 	async function readSession(event: SubmitEvent) {
@@ -62,15 +61,12 @@
 	/>
 
 	<div class="border-t border-border/60 pt-4">
-		{#if sessionShown || !showSteps}
+		<Disclosure title={m.access_session_heading()}>
 			<form
 				onsubmit={(e) => void readSession(e)}
 				class="flex flex-col gap-3"
-				aria-labelledby="steam-access-session"
+				aria-label={m.access_session_heading()}
 			>
-				<h3 id="steam-access-session" class="text-[15px] font-semibold">
-					{m.access_session_heading()}
-				</h3>
 				{#if showSteps}
 					<AccessFacts facts={sessionFacts} />
 					<ol class="flex list-decimal flex-col gap-2 pl-5 text-sm text-muted-foreground">
@@ -106,16 +102,6 @@
 					</button>
 				</div>
 			</form>
-		{:else}
-			<button
-				type="button"
-				onclick={() => (sessionShown = true)}
-				aria-expanded="false"
-				class="pill-btn is-sm is-ghost h-auto min-h-8.5 max-w-full gap-1.5 py-1.5 text-left whitespace-normal"
-			>
-				<ChevronDown class="h-3.5 w-3.5 shrink-0" />
-				{m.access_use_session_btn()}
-			</button>
-		{/if}
+		</Disclosure>
 	</div>
 {/if}
