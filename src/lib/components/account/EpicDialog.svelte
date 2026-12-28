@@ -1,6 +1,5 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
-	import ChevronDown from '@lucide/svelte/icons/chevron-down';
 	import LibraryBig from '@lucide/svelte/icons/library-big';
 	import Unplug from '@lucide/svelte/icons/unplug';
 	import Users from '@lucide/svelte/icons/users';
@@ -20,6 +19,7 @@
 	import AccessFacts from './AccessFacts.svelte';
 	import ConnectBand from './ConnectBand.svelte';
 	import ConnectorOption from './ConnectorOption.svelte';
+	import Disclosure from './Disclosure.svelte';
 	import ShowStepsSwitch from './ShowStepsSwitch.svelte';
 	import SyncHeader from './SyncHeader.svelte';
 	import SyncStatus from './SyncStatus.svelte';
@@ -39,7 +39,6 @@
 	let showSteps = $state(true);
 	/** Undefined while the extension has not answered. */
 	let connectorReady = $state<boolean | undefined>(undefined);
-	let codeShown = $state(false);
 	let code = $state('');
 	/** Waiting for the extension to answer with the code, or reading the account. */
 	let busy = $state<'waiting' | 'syncing' | null>(null);
@@ -55,7 +54,6 @@
 		if (!open) return;
 		untrack(() => {
 			showSteps = loadLocalState().showSteamSteps;
-			codeShown = false;
 			code = '';
 			busy = null;
 			error = null;
@@ -81,7 +79,6 @@
 		if (games === null || at === null) return null;
 		return { games, friends: second ? null : libraryStore.epicFriendCount, at };
 	});
-	let manual = $derived(isHandheld || codeShown || connectorReady === false);
 
 	function closePopup() {
 		popup?.cancel(true);
@@ -173,9 +170,8 @@
 			void sync(code);
 		}}
 		class="flex flex-col gap-3"
-		aria-labelledby="epic-code"
+		aria-label={m.epic_code_heading()}
 	>
-		<h3 id="epic-code" class="text-[15px] font-semibold">{m.epic_code_heading()}</h3>
 		{#if showSteps}
 			<ol class="flex list-decimal flex-col gap-2 pl-5 text-sm text-muted-foreground">
 				<li>{m.epic_code_step1()}</li>
@@ -278,18 +274,11 @@
 		{/if}
 
 		<div class="border-t border-border/60 pt-4">
-			{#if manual}
+			{#if isHandheld}
+				<h3 class="mb-3 text-[15px] font-semibold">{m.epic_code_heading()}</h3>
 				{@render codeForm()}
 			{:else}
-				<button
-					type="button"
-					onclick={() => (codeShown = true)}
-					aria-expanded="false"
-					class="pill-btn is-sm is-ghost gap-1.5"
-				>
-					<ChevronDown class="h-3.5 w-3.5 shrink-0" />
-					{m.epic_use_code_btn()}
-				</button>
+				<Disclosure title={m.epic_code_heading()}>{@render codeForm()}</Disclosure>
 			{/if}
 		</div>
 

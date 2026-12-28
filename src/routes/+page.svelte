@@ -12,6 +12,7 @@
 	import { STORES } from '$lib/platforms';
 	import * as m from '$lib/paraglide/messages.js';
 	import AccountCompare from '$lib/components/landing/AccountCompare.svelte';
+	import CoverWall from '$lib/components/landing/CoverWall.svelte';
 	import ConnectorBand from '$lib/components/landing/ConnectorBand.svelte';
 	import BackgroundEffects from '$lib/components/landing/BackgroundEffects.svelte';
 	import AppHeader from '$lib/components/AppHeader.svelte';
@@ -189,10 +190,11 @@
 		</div>
 
 		<div bind:this={details} class="relative z-10 bg-background">
+			<CoverWall games={trendingGames} />
 			{#if !sessionStore.user}
-				<div class="snap-stop snap-screen px-4 py-5 sm:py-10 sm:px-6 lg:px-12"><AccountCompare /></div>
+				<div class="snap-stop snap-screen relative px-4 py-5 sm:py-10 sm:px-6 lg:px-12"><AccountCompare /></div>
 			{/if}
-			<div class="snap-stop snap-screen is-last px-4 py-5 sm:py-10 sm:px-6 lg:px-12"><ConnectorBand /></div>
+			<div class="snap-stop snap-screen is-last relative px-4 py-5 sm:py-10 sm:px-6 lg:px-12"><ConnectorBand /></div>
 		</div>
 	</main>
 
