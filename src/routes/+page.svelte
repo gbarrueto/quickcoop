@@ -93,7 +93,7 @@
 
 	<main class="relative">
 		<section
-			class="snap-stop relative min-h-[calc(100dvh-var(--app-header-h)-4rem)] px-6 pt-10 pb-24 lg:h-[calc(100dvh-var(--app-header-h)-4rem)] lg:px-12 lg:pt-20 lg:pb-14"
+			class="snap-stop relative min-h-[calc(100dvh-var(--app-header-h)-4rem)] px-6 pt-6 pb-20 sm:pt-10 sm:pb-24 lg:h-[calc(100dvh-var(--app-header-h)-4rem)] lg:px-12 lg:pt-20 lg:pb-14"
 			aria-labelledby="hero-title"
 		>
 			<div class="mx-auto h-full max-w-7xl">
@@ -104,7 +104,7 @@
 								{m.landing_hero_lead()}
 								<span class="block text-quaternary">{m.landing_hero_accent()}</span>
 							</h1>
-							<p class="mb-8 max-w-lg text-lg text-foreground/80">
+							<p class="mb-3 max-w-lg sm:mb-8 text-lg text-foreground/80">
 								{m.landing_hero_sub()}
 							</p>
 						</section>
@@ -190,9 +190,9 @@
 
 		<div bind:this={details} class="relative z-10 bg-background">
 			{#if !sessionStore.user}
-				<div class="snap-stop snap-screen px-4 py-10 sm:px-6 lg:px-12"><AccountCompare /></div>
+				<div class="snap-stop snap-screen px-4 py-5 sm:py-10 sm:px-6 lg:px-12"><AccountCompare /></div>
 			{/if}
-			<div class="snap-stop snap-screen is-last px-4 py-10 sm:px-6 lg:px-12"><ConnectorBand /></div>
+			<div class="snap-stop snap-screen is-last px-4 py-5 sm:py-10 sm:px-6 lg:px-12"><ConnectorBand /></div>
 		</div>
 	</main>
 

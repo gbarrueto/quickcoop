@@ -41,20 +41,20 @@
 
 <section
 	aria-labelledby="account-title"
-	class="honeycomb mx-auto flex w-full max-w-4xl flex-col items-center gap-8 overflow-hidden rounded-3xl bg-surface-raised px-5 py-9 shadow-panel sm:px-8 sm:py-10"
+	class="honeycomb mx-auto flex w-full max-w-4xl flex-col items-center gap-6 overflow-hidden sm:gap-8 rounded-3xl bg-surface-raised px-4 py-7 shadow-panel sm:px-8 sm:py-10"
 	{@attach switchOnInView}
 >
 	<h2 id="account-title" class="text-center text-2xl font-bold tracking-tight text-balance sm:text-3xl">
 		{m.landing_account_title()}
 	</h2>
 
-	<div class="grid w-full max-w-md grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-4">
+	<div class="grid w-full max-w-md grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-3 sm:gap-4">
 		<button
 			type="button"
 			tabindex="-1"
 			aria-hidden="true"
 			onclick={() => (withAccount = false)}
-			class="cursor-pointer text-right text-lg font-bold tracking-tight transition-colors duration-200 sm:text-xl {withAccount
+			class="cursor-pointer text-right font-bold tracking-tight whitespace-nowrap transition-colors duration-200 sm:text-xl {withAccount
 				? 'text-muted-foreground'
 				: 'text-foreground'}"
 		>
@@ -76,7 +76,7 @@
 			tabindex="-1"
 			aria-hidden="true"
 			onclick={() => (withAccount = true)}
-			class="cursor-pointer text-left text-lg font-bold tracking-tight transition-colors duration-200 sm:text-xl {withAccount
+			class="cursor-pointer text-left font-bold tracking-tight whitespace-nowrap transition-colors duration-200 sm:text-xl {withAccount
 				? 'text-foreground'
 				: 'text-muted-foreground'}"
 		>
