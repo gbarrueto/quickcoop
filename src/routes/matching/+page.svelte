@@ -1,15 +1,16 @@
 <script lang="ts">
 	import type { ComponentProps, Snippet } from 'svelte';
 	import { goto } from '$app/navigation';
-	import Filter from '@lucide/svelte/icons/funnel';
-	import Cpu from '@lucide/svelte/icons/cpu';
-	import Sparkles from '@lucide/svelte/icons/sparkles';
-	import Users from '@lucide/svelte/icons/users';
-	import X from '@lucide/svelte/icons/x';
+	import Filter from '~icons/ph/funnel-fill';
+	import Cpu from '~icons/ph/cpu-fill';
+	import Sparkles from '~icons/ph/sparkle-fill';
+	import Users from '~icons/ph/users-fill';
+	import X from '~icons/ph/x-bold';
 	import AppHeader from '$lib/components/AppHeader.svelte';
 	import BackgroundGames from '$lib/components/BackgroundGames.svelte';
 	import GameCover from '$lib/components/GameCover.svelte';
 	import FriendList from '$lib/components/friends/FriendList.svelte';
+	import BorrowedChip from '$lib/components/matching/BorrowedChip.svelte';
 	import CategoryPanel from '$lib/components/matching/CategoryPanel.svelte';
 	import CopiesChip from '$lib/components/matching/CopiesChip.svelte';
 	import OwnershipBar from '$lib/components/matching/OwnershipBar.svelte';
@@ -191,6 +192,13 @@
 	<OwnershipBar {game} />
 {/snippet}
 
+{#snippet loan(game: GameCard)}
+	{@const borrowers = matchingStore.borrowersOf(game)}
+	{#if borrowers.length > 0 && friendsStore.selectedProfiles.length > 0}
+		<BorrowedChip names={borrowers.map((member) => member.name)} />
+	{/if}
+{/snippet}
+
 {#snippet copies(game: GameCard)}
 	{@const entry = unavailable.get(game)}
 	{#if entry}
@@ -337,7 +345,7 @@
 						{#if shown.shared.length === 0}
 							<div id={SHARED_ID} class="flex scroll-mt-(--matching-top) flex-1 flex-col"><LibraryEmptyState /></div>
 						{:else}
-							<div id={SHARED_ID} class="scroll-mt-(--matching-top)">{@render gameGrid(shown.shared)}</div>
+							<div id={SHARED_ID} class="scroll-mt-(--matching-top)">{@render gameGrid(shown.shared, { overlay: loan })}</div>
 						{/if}
 
 						{#if shown.free.length > 0}

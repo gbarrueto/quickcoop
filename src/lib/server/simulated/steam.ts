@@ -110,19 +110,17 @@ export function createSimulatedSteam(
 
 		const route = `${url.host}${url.pathname.replace(/\/$/, '')}`;
 		switch (route) {
-			case 'api.steampowered.com/IPlayerService/GetOwnedGames/v1':
-				return Response.json({
-					response: canSee
-						? {
-								game_count: account.games.length,
-								games: account.games.map((appid) => ({
-									appid,
-									name: games[appid].name,
-									playtime_forever: 60
-								}))
-							}
-						: {}
-				});
+			case 'api.steampowered.com/IPlayerService/GetOwnedGames/v1': {
+				if (!canSee) return Response.json({ response: {} });
+				const lent = params.get('include_family_licenses') === '1' ? (account.borrowed ?? []) : [];
+				const listed = [...account.games, ...lent].map((appid) => ({
+					appid,
+					name: games[appid].name,
+					playtime_forever: 60,
+					family_shared: lent.includes(appid)
+				}));
+				return Response.json({ response: { game_count: listed.length, games: listed } });
+			}
 			case 'api.steampowered.com/IWishlistService/GetWishlist/v1': {
 				const items = canSee
 					? (account.wishlist ?? []).map((entry, idx) =>

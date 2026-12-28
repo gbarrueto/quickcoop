@@ -276,13 +276,15 @@ export const steam = mountSteamPopupRoutes(new Hono<ApiEnv>(), {
 
 			const [ownerVisibility, ownedLive] = await Promise.all([
 				getSteamAccountVisibility(deps, steamId),
-				fetchSteamOwnedGames(deps, steamId)
+				fetchSteamOwnedGames(deps, steamId, { withBorrowed: true })
 			]);
-			let ownedGames: SteamCardInput[] = ownedLive.games.map((g) => ({
+			const toCardInput = (g: (typeof ownedLive.games)[number]): SteamCardInput => ({
 				appId: g.appid,
 				name: g.name,
 				playtimeMinutes: g.playtime_forever ?? 0
-			}));
+			});
+			let ownedGames = ownedLive.games.map(toCardInput);
+			const borrowedGames = ownedLive.borrowed.map(toCardInput);
 			let isPrivate = ownedLive.isPrivate;
 			let savedAt: number | null = null;
 			if (isPrivate) {
@@ -300,34 +302,40 @@ export const steam = mountSteamPopupRoutes(new Hono<ApiEnv>(), {
 					savedAt = saved.syncedAt;
 				}
 			}
-			if (isPrivate || ownedGames.length === 0) {
-				return c.json({ steamId, isPrivate, savedAt, games: [] as GameCard[] });
-			}
-			if (!enrich) {
+			if (isPrivate || ownedGames.length + borrowedGames.length === 0) {
 				return c.json({
 					steamId,
-					isPrivate: false,
+					isPrivate,
 					savedAt,
-					games: await applyGameVisibility(deps, ownerVisibility, ownedGames.map(toBasicSteamCard))
+					games: [] as GameCard[],
+					borrowed: [] as GameCard[]
 				});
 			}
+			const allGames = [...ownedGames, ...borrowedGames];
+			const borrowedIds = new Set(borrowedGames.map((game) => game.appId));
+			const payload = (cards: GameCard[]) => ({
+				steamId,
+				isPrivate: false,
+				savedAt,
+				games: cards.filter((card) => !borrowedIds.has(card.appId)),
+				borrowed: cards.filter((card) => borrowedIds.has(card.appId))
+			});
+			if (!enrich) {
+				return c.json(
+					payload(await applyGameVisibility(deps, ownerVisibility, allGames.map(toBasicSteamCard)))
+				);
+			}
 
-			const cachedMap = await cachedSteamListings(deps, ownedGames);
-			const uncachedCount = steamAppIds(ownedGames).filter(
-				(id) => !cachedMap.has(String(id))
-			).length;
+			const cachedMap = await cachedSteamListings(deps, allGames);
+			const uncachedCount = steamAppIds(allGames).filter((id) => !cachedMap.has(String(id))).length;
 			return respondLibrary(c, {
 				pendingCount: uncachedCount,
 				maxNew: STEAM_LIBRARY_MAX_NEW,
 				wantsStream,
 				errorMessage: 'Failed to load Steam library',
 				errorCode: 'steam_library_failed',
-				buildPayload: async () => ({
-					steamId,
-					isPrivate: false,
-					savedAt,
-					games: await steamLibraryCards(deps, ownedGames, ownerVisibility, cachedMap)
-				})
+				buildPayload: async () =>
+					payload(await steamLibraryCards(deps, allGames, ownerVisibility, cachedMap))
 			});
 		}
 	)

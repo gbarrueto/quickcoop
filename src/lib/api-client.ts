@@ -164,6 +164,8 @@ export function steamLibrary(
 		isPrivate: boolean;
 		/** When the games come from a read saved with the owner's own access, because Steam hides them. */
 		savedAt: number | null;
+		/** Lent by the account's Steam family, without their owner; missing in older cached reads. */
+		borrowed?: GameCard[];
 		games: GameCard[];
 	}>(`/api/steam/library?${params}`, opts?.onProgress);
 }

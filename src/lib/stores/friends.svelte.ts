@@ -34,7 +34,12 @@ import { secondAccountsStore } from '$lib/stores/second-accounts.svelte';
 import { sessionStore } from '$lib/stores/session.svelte';
 import type { FriendLibrarySnapshot, FriendProfile, GameCard, IdentityRef } from '$lib/types';
 
-type LibraryResponse = { games: Array<{ appId: number; name: string }>; isPrivate?: boolean };
+type LibraryResponse = {
+	games: Array<{ appId: number; name: string }>;
+	/** Lent by the account's Steam family, without their owner. */
+	borrowed?: Array<{ appId: number; name: string }>;
+	isPrivate?: boolean;
+};
 
 type LibraryRequest = {
 	key: string;
@@ -270,6 +275,16 @@ class FriendsStore {
 		const keys = new Set(profile.identities.map(identityKey));
 		return this.#identityQueries.current.flatMap((res, i) =>
 			keys.has(this.selectedRequests[i]?.key) ? (res.data?.games ?? []) : []
+		);
+	}
+
+	/** What the Steam families of the selected friend lent them, from their public libraries. */
+	borrowedBy(profile: FriendProfile): FriendLibrarySnapshot {
+		const keys = new Set(profile.identities.map(identityKey));
+		return toLibrarySnapshot(
+			this.#identityQueries.current.flatMap((res, i) =>
+				keys.has(this.selectedRequests[i]?.key) ? (res.data?.borrowed ?? []) : []
+			)
 		);
 	}
 
