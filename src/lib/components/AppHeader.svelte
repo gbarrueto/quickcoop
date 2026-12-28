@@ -51,7 +51,7 @@
 	>
 		<nav aria-label={m.nav_primary()} class="flex items-center gap-1 md:gap-3">
 			<a
-				href={sessionStore.canBeginMatching ? '/lobby' : '/'}
+				href="/"
 				aria-label="QCoop"
 				class="brand-link flex items-center gap-2 rounded-lg"
 			>

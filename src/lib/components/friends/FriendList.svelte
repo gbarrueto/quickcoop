@@ -21,6 +21,9 @@
 	import { libraryStore } from '$lib/stores/library.svelte';
 	import type { FriendProfile } from '$lib/types';
 
+	/** With `pageScroll` the list is part of the page; without it, it scrolls inside its panel. */
+	let { pageScroll = false }: { pageScroll?: boolean } = $props();
+
 	let searchQuery = $state('');
 	let linkingKey = $state<string | null>(null);
 	let listOuterWidth = $state(0);
@@ -53,7 +56,13 @@
 </script>
 
 <div class="flex min-h-0 flex-1 flex-col gap-3">
-	<SearchField bind:value={searchQuery} label={m.friends_search_label()} />
+	<div class={pageScroll ? 'sticky top-[calc(var(--app-header-h)+0.75rem)] z-10 max-xl:top-[calc(var(--app-header-h)+4.5rem)]' : ''}>
+		<SearchField
+			bind:value={searchQuery}
+			label={m.friends_search_label()}
+			solid={pageScroll}
+		/>
+	</div>
 
 	{#if friendsStore.mergeNotice}
 		{#key friendsStore.mergeNotice}
@@ -92,7 +101,9 @@
 		bind:offsetWidth={listOuterWidth}
 		bind:clientWidth={listInnerWidth}
 		style:margin-right="-{scrollbarWidth}px"
-		class="-ml-2 flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto pl-2"
+		class="-ml-2 flex flex-col gap-0.5 pl-2 {pageScroll
+			? ''
+			: 'min-h-0 flex-1 overflow-y-auto overscroll-contain'}"
 	>
 		{#if libraryStore.isAnyFriendsLoading && friendsStore.friends.length === 0}
 			<FriendRowsSkeleton />

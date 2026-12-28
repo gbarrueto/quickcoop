@@ -11,6 +11,7 @@
 		placeholder = m.common_search_by_name(),
 		loading = false,
 		clearable = false,
+		solid = false,
 		onkeydown
 	}: {
 		value?: string;
@@ -19,6 +20,8 @@
 		placeholder?: string;
 		loading?: boolean;
 		clearable?: boolean;
+		/** Hides what scrolls under it. */
+		solid?: boolean;
 		onkeydown?: (event: KeyboardEvent) => void;
 	} = $props();
 	const id = $props.id();
@@ -36,7 +39,9 @@
 		bind:value
 		{placeholder}
 		{onkeydown}
-		class="h-11 flex-1 rounded-full bg-background/70 pl-10 text-sm text-foreground shadow-inset-well placeholder:text-muted-foreground [&::-webkit-search-cancel-button]:appearance-none focus:ring-2 focus:ring-ring/50 focus:outline-none {loading ||
+		class="h-11 flex-1 rounded-full {solid
+			? 'bg-surface-raised'
+			: 'bg-background/70'} pl-10 text-sm text-foreground shadow-inset-well placeholder:text-muted-foreground [&::-webkit-search-cancel-button]:appearance-none focus:ring-2 focus:ring-ring/50 focus:outline-none {loading ||
 		(clearable && value)
 			? 'pr-10'
 			: 'pr-4'}"
