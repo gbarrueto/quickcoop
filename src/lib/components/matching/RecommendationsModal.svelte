@@ -1,5 +1,6 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
+	import ExternalLink from '@lucide/svelte/icons/external-link';
 	import Gamepad2 from '@lucide/svelte/icons/gamepad-2';
 	import Sparkles from '@lucide/svelte/icons/sparkles';
 	import LoadingRegion from '$lib/components/LoadingRegion.svelte';
@@ -10,7 +11,9 @@
 	import { libraryStore } from '$lib/stores/library.svelte';
 	import { matchingStore } from '$lib/stores/matching.svelte';
 	import { storePricesStore } from '$lib/stores/store-prices.svelte';
-	import type { RecommendedGame } from '$lib/types';
+	import { storePageUrl } from '$lib/domain/store-links';
+	import { STORES, type StoreId } from '$lib/platforms';
+	import type { GameCard, RecommendedGame } from '$lib/types';
 	import OwnershipBar from './OwnershipBar.svelte';
 	import PartyLegend from './PartyLegend.svelte';
 	import WishedChip from './WishedChip.svelte';
@@ -26,6 +29,17 @@
 	let memberNames = $derived(
 		new Map(matchingStore.partyMembers.map((member) => [member.id, member.name]))
 	);
+
+	type StorePage = { store: StoreId; href: string };
+
+	const pageOf = (game: GameCard): StorePage => ({
+		store: game.platform === 'import' ? 'steam' : game.platform,
+		href: storePageUrl(game)
+	});
+	const steamPageOf = (game: RecommendedGame): StorePage => ({
+		store: 'steam',
+		href: storePageUrl({ platform: 'steam', name: game.name, appId: game.steamAppId })
+	});
 
 	/** Without the games already shown in the sections about the group. */
 	let recommended = $derived.by(() => {
@@ -43,10 +57,11 @@
 	game: Pick<RecommendedGame, 'name' | 'imageUrl' | 'rating'> & { description?: string | null },
 	categories: string[],
 	price: string | null,
+	page: StorePage,
 	overlay?: Snippet
 )}
 	<article
-		class="flex flex-col overflow-hidden rounded-xl border border-border/70 bg-background/55 transition-colors hover:border-quaternary/60"
+		class="group relative flex flex-col overflow-hidden rounded-xl border border-border/70 bg-background/55 transition-colors focus-within:border-quaternary hover:border-quaternary"
 	>
 		<div class="relative aspect-[16/9] w-full overflow-hidden bg-muted/40">
 			<GameCover
@@ -64,7 +79,22 @@
 
 		<div class="flex flex-1 flex-col gap-2 p-3.5">
 			<div class="flex items-baseline justify-between gap-3">
-				<h3 class="text-sm font-semibold text-foreground">{game.name}</h3>
+				<h3 class="text-sm font-semibold text-foreground">
+					<!-- The whole card opens the store. -->
+					<a
+						href={page.href}
+						target="_blank"
+						rel="noopener noreferrer"
+						aria-label={m.store_open_game({ game: game.name, store: STORES[page.store].name })}
+						class="after:absolute after:inset-0 group-hover:text-secondary focus-visible:outline-none"
+					>
+						{game.name}
+						<ExternalLink
+							class="ml-1 inline h-3.5 w-3.5 align-[-2px] opacity-50 group-hover:opacity-100"
+							aria-hidden="true"
+						/>
+					</a>
+				</h3>
 				{#if overlay && price}
 					<span class="shrink-0 text-xs text-muted-foreground tabular-nums">{price}</span>
 				{/if}
@@ -128,6 +158,7 @@
 									game.platform === 'steam' ? game.appId : null,
 									game.price
 								),
+								pageOf(game),
 								owners
 							)}
 						</div>
@@ -152,7 +183,8 @@
 							game,
 							mergeUniqueStrings(game.tags, game.coopModes),
 							storePricesStore.formattedPrice(game.appId, game.price),
-							wishedBy
+							pageOf(game),
+						wishedBy
 						)}
 					{/each}
 				</div>
@@ -186,7 +218,7 @@
 		{:else}
 			<div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
 				{#each recommended as game (`${game.appId}-${game.name}`)}
-					{@render card(game, game.categories, storePricesStore.formattedPrice(game.steamAppId, game.price))}
+					{@render card(game, game.categories, storePricesStore.formattedPrice(game.steamAppId, game.price), steamPageOf(game))}
 				{/each}
 			</div>
 		{/if}

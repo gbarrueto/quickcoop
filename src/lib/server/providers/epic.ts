@@ -402,13 +402,12 @@ export async function loadEpicGamesFromSnapshot(
 		if (!cached || isEpicDlc(cached)) continue;
 
 		const dlcs = dlcsByParent.get(id) ?? [];
-		games.push(
-			listingToGameCard(enrichedOverrides.get(id) ?? cached, {
-				platform: 'epic',
-				appId: hashIdFromString(id),
-				dlcs
-			})
-		);
+		const listing = enrichedOverrides.get(id) ?? cached;
+		const slug = listing.providerMeta?.slug;
+		games.push({
+			...listingToGameCard(listing, { platform: 'epic', appId: hashIdFromString(id), dlcs }),
+			storeSlug: typeof slug === 'string' && slug ? slug : undefined
+		});
 	}
 
 	return games;

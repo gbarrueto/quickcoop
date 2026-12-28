@@ -17,8 +17,11 @@
 	import { coverImageUrl } from '$lib/domain/covers';
 	import GameOwners from './GameOwners.svelte';
 	import PlatformBadge from '$lib/components/PlatformBadge.svelte';
+	import StoreLink from './StoreLink.svelte';
 	import SpecsFields from '$lib/components/matching/SpecsFields.svelte';
 	import { gameMatchKey } from '$lib/domain/matching';
+	import { storePageUrl } from '$lib/domain/store-links';
+	import type { StoreId } from '$lib/platforms';
 	import { storePricesStore } from '$lib/stores/store-prices.svelte';
 	import {
 		evaluateParticipantCompatibility,
@@ -85,6 +88,18 @@
 		gameVisibilityStore.hide(game);
 		onClose();
 	}
+
+	/** The page of the game in each store where the player has it; an imported game goes to Steam. */
+	let storePages = $derived.by(() => {
+		if (!game) return [];
+		const own: StoreId = game.platform === 'import' ? 'steam' : game.platform;
+		const { name, storeSlug } = game;
+		const others = matchingStore.otherStoresOf(game).filter((store) => store !== own);
+		return [
+			{ store: own, href: storePageUrl(game) },
+			...others.map((store) => ({ store, href: storePageUrl({ platform: store, name, storeSlug }) }))
+		];
+	});
 
 	let displayTags = $derived(
 		game ? [...new Set([...game.tags, ...(game.coopModes ?? [])])].slice(0, 6) : []
@@ -213,6 +228,12 @@
 								{/each}
 							</div>
 						{/if}
+
+						<div class="flex flex-wrap gap-2 pt-1">
+							{#each storePages as page (page.store)}
+								<StoreLink {...page} game={game.name} />
+							{/each}
+						</div>
 					</div>
 				</div>
 			</div>

@@ -39,6 +39,8 @@ export type GameCard = {
 	requirements?: ParsedRequirements | null;
 	playtimeMinutes?: number;
 	dlcs?: GameDlc[];
+	/** Epic only: the name of its page in the store. Missing when Epic has not said. */
+	storeSlug?: string;
 	/** Steam only: whether Steam Families can lend it. Missing when Steam has not said. */
 	familySharing?: boolean;
 };
