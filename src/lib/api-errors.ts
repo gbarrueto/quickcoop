@@ -81,7 +81,18 @@ const STATIC_ERROR_MESSAGES: Record<string, () => string> = {
 	trending_failed: m.api_err_trending_failed,
 	merge_self: m.api_err_merge_self,
 	merge_different_users: m.api_err_merge_different_users,
-	merge_already_linked: m.api_err_merge_already_linked
+	merge_already_linked: m.api_err_merge_already_linked,
+	profile_image_sign_in: m.api_err_profile_image_sign_in,
+	profile_image_upload_unavailable: m.api_err_profile_image_upload_unavailable,
+	profile_image_missing: m.api_err_profile_image_missing,
+	profile_image_too_large: m.api_err_profile_image_too_large,
+	profile_image_invalid_type: m.api_err_profile_image_invalid_type,
+	profile_image_animated: m.api_err_profile_image_animated,
+	profile_image_too_large_dimensions: m.api_err_profile_image_too_large_dimensions,
+	profile_image_invalid: m.api_err_profile_image_invalid,
+	profile_image_upload_failed: m.api_err_profile_image_upload_failed,
+	profile_image_steam_required: m.api_err_profile_image_steam_required,
+	profile_image_steam_failed: m.api_err_profile_image_steam_failed
 };
 
 /** Translates a structured API, auth, or domain error code into the active locale. */

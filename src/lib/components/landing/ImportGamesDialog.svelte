@@ -1,10 +1,11 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
 	import { createQuery } from '@tanstack/svelte-query';
-	import Plus from '@lucide/svelte/icons/plus';
-	import Trash2 from '@lucide/svelte/icons/trash-2';
-	import Upload from '@lucide/svelte/icons/upload';
-	import X from '@lucide/svelte/icons/x';
+	import Plus from '~icons/ph/plus-bold';
+	import Trash2 from '~icons/ph/trash-fill';
+	import Upload from '~icons/ph/upload-simple-bold';
+	import X from '~icons/ph/x-bold';
+	import LoadingRegion from '$lib/components/LoadingRegion.svelte';
 	import GameCover from '$lib/components/GameCover.svelte';
 	import Modal from '$lib/components/Modal.svelte';
 	import SearchField from '$lib/components/SearchField.svelte';
@@ -167,7 +168,19 @@
 							</li>
 						{/each}
 					</ul>
-				{:else if !searching}
+				{:else if searching}
+					<LoadingRegion label={m.common_loading()} class="flex flex-col gap-1.5">
+						{#each ['w-40', 'w-56', 'w-32'] as width, index (width)}
+							<div
+								class="flex items-center gap-3 rounded-xl border border-border/50 bg-background/40 p-2"
+								style:--i={index}
+							>
+								<span class="skeleton h-10 w-20 shrink-0 rounded-md"></span>
+								<span class="skeleton h-4 {width}"></span>
+							</div>
+						{/each}
+					</LoadingRegion>
+				{:else}
 					<p class="text-xs text-muted-foreground">
 						{m.import_no_matches({ query: query.trim() })}
 					</p>

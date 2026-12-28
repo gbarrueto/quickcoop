@@ -16,12 +16,12 @@
 
 <script lang="ts">
 	import { untrack } from 'svelte';
-	import ChevronLeft from '@lucide/svelte/icons/chevron-left';
-	import ChevronRight from '@lucide/svelte/icons/chevron-right';
-	import List from '@lucide/svelte/icons/list';
-	import Loader2 from '@lucide/svelte/icons/loader-circle';
-	import Lock from '@lucide/svelte/icons/lock';
-	import UserPlus from '@lucide/svelte/icons/user-plus';
+	import ChevronLeft from '~icons/ph/caret-left-bold';
+	import ChevronRight from '~icons/ph/caret-right-bold';
+	import List from '~icons/ph/list-bullets-bold';
+	import Lock from '~icons/ph/lock-simple-fill';
+	import UserPlus from '~icons/ph/user-plus-fill';
+	import LoadingRegion from '$lib/components/LoadingRegion.svelte';
 	import Avatar from '$lib/components/Avatar.svelte';
 	import * as m from '$lib/paraglide/messages.js';
 	import { SOURCE_META, STORES } from '$lib/platforms';
@@ -162,10 +162,9 @@
 			</span>
 
 			{#if member.status === 'loading'}
-				<Loader2
-					class="h-4 w-4 animate-spin text-foreground/60 motion-reduce:animate-none"
-					aria-label={m.party_loading_library_aria()}
-				/>
+				<LoadingRegion label={m.party_loading_library_aria()}>
+					<span class="skeleton h-2 w-37.5 rounded"></span>
+				</LoadingRegion>
 			{:else if member.status === 'private' || member.status === 'unlinked'}
 				{@const StatusIcon = member.status === 'private' ? Lock : UserPlus}
 				<span class="inline-flex items-center gap-1.5 text-[13px] text-amber-200">
@@ -176,7 +175,7 @@
 				<span aria-hidden="true" class="flex h-2 w-37.5 gap-0.5 overflow-hidden rounded bg-foreground/10">
 					{#each segments(member) as segment (segment.source)}
 						<span
-							class="h-full"
+							class="reveal-bar h-full"
 							style="width: {segment.width}%; background: {SOURCE_META[segment.source].color}"
 						></span>
 					{/each}

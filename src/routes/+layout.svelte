@@ -1,15 +1,15 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import type { Snippet } from 'svelte';
-	import { afterNavigate } from '$app/navigation';
 	import { navigating } from '$app/state';
 	import { QueryClientProvider } from '@tanstack/svelte-query';
+	import rubikLatin from '@fontsource-variable/rubik/files/rubik-latin-wght-normal.woff2?url';
 	import '../app.css';
+	import EpicDialog from '$lib/components/account/EpicDialog.svelte';
 	import SteamAccessDialog from '$lib/components/account/SteamAccessDialog.svelte';
 	import SteamFamilyDialog from '$lib/components/family/SteamFamilyDialog.svelte';
 	import AuthDialog from '$lib/components/landing/AuthDialog.svelte';
 	import ImportGamesDialog from '$lib/components/landing/ImportGamesDialog.svelte';
-	import StoreConnectDialog from '$lib/components/landing/StoreConnectDialog.svelte';
 	import SpecsDialog from '$lib/components/matching/SpecsDialog.svelte';
 	import * as m from '$lib/paraglide/messages.js';
 	import { queryClient } from '$lib/query-client.svelte';
@@ -36,24 +36,17 @@
 	onMount(() => {
 		void sessionStore.hydrate();
 	});
-
-	afterNavigate(() => {
-		const root = document.documentElement;
-		root.style.removeProperty('--grain');
-		const grain = getComputedStyle(root).getPropertyValue('--grain');
-		const seed = Math.floor(Math.random() * 10_000);
-		root.style.setProperty('--grain', grain.replace("seed='0'", `seed='${seed}'`));
-	});
 </script>
 
 <svelte:head>
+	<link rel="preload" href={rubikLatin} as="font" type="font/woff2" crossorigin="anonymous" />
 	<title>{m.app_title()}</title>
 	<meta name="description" content={m.app_description()} />
 </svelte:head>
 
 {#if navigating.to}
 	<div
-		class="pointer-events-none fixed top-0 left-0 z-50 h-0.5 w-full animate-pulse bg-secondary"
+		class="route-progress pointer-events-none fixed top-0 left-0 z-50 h-0.75 w-full"
 		role="progressbar"
 		aria-label={m.app_loading_page()}
 	></div>
@@ -63,7 +56,7 @@
 	{@render children()}
 
 	<AuthDialog bind:open={authBinding.get, authBinding.set} />
-	<StoreConnectDialog bind:open={epicBinding.get, epicBinding.set} />
+	<EpicDialog bind:open={epicBinding.get, epicBinding.set} />
 	<ImportGamesDialog bind:open={importBinding.get, importBinding.set} />
 	<SteamFamilyDialog bind:open={familyBinding.get, familyBinding.set} />
 	<SteamAccessDialog bind:open={accessBinding.get, accessBinding.set} />

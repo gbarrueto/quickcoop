@@ -470,3 +470,17 @@ describe('matching domain logic', () => {
 		});
 	});
 });
+
+it("shows a hand-linked friend's current QuickCoop image, not the one saved when they were linked", () => {
+	const account = { platform: 'steam' as const, accountId: '1', displayName: 'Beto', avatar: null };
+	const saved = [
+		{ profileId: 'p', identities: [{ ...account, qcoopProfileImage: 'https://blob/old.webp' }] }
+	];
+	const imageNow = (qcoopProfileImage: string | null) =>
+		combineFriendProfiles(saved, [
+			{ profileId: 'x', identities: [{ ...account, qcoopProfileImage }], selected: false }
+		])[0].identities[0].qcoopProfileImage;
+	expect(imageNow('https://blob/new.webp')).toBe('https://blob/new.webp');
+	// The old file is deleted with it, so the saved address would be a broken image.
+	expect(imageNow(null)).toBeNull();
+});

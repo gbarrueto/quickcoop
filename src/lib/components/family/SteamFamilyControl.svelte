@@ -1,5 +1,5 @@
 <script lang="ts">
-	import Settings2 from '@lucide/svelte/icons/settings-2';
+	import Settings2 from '~icons/ph/sliders-horizontal-bold';
 	import IconButton from '$lib/components/IconButton.svelte';
 	import Switch from '$lib/components/Switch.svelte';
 	import * as m from '$lib/paraglide/messages.js';
@@ -17,7 +17,6 @@
 	{#if familyStore.own}
 		<Switch
 			checked={familyStore.own.enabled}
-			disabled={familyStore.saving}
 			label={m.lobby_include_family_aria()}
 			onchange={() => familyStore.own && void familyStore.setEnabled(!familyStore.own.enabled)}
 		/>

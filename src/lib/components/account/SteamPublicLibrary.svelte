@@ -1,5 +1,5 @@
 <script lang="ts">
-	import RefreshCw from '@lucide/svelte/icons/refresh-cw';
+	import RefreshCw from '~icons/ph/arrows-clockwise-bold';
 	import HelpLink from '$lib/components/help/HelpLink.svelte';
 	import { formatGameCount } from '$lib/format';
 	import * as m from '$lib/paraglide/messages.js';
@@ -7,13 +7,13 @@
 
 	let {
 		showSteps,
-		facts,
+		facts = [],
 		privacyStep,
 		read,
 		oncheck
 	}: {
 		showSteps: boolean;
-		facts: Fact[];
+		facts?: Fact[];
 		/** What to set to public on Steam. */
 		privacyStep: string;
 		/** What the last load of the library saw, if it finished. */
@@ -40,7 +40,9 @@
 		{m.access_public_library_heading()}
 	</h3>
 	{#if showSteps}
-		<AccessFacts {facts} />
+		{#if facts.length > 0}
+			<AccessFacts {facts} />
+		{/if}
 		<ol class="flex list-decimal flex-col gap-2 pl-5 text-sm text-muted-foreground">
 			<li>
 				{m.access_session_step1_prefix()}

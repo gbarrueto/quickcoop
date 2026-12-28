@@ -1,8 +1,10 @@
 @import 'tailwindcss';
+@import '@fontsource-variable/rubik';
 
 :root {
 	--app-header-h: 3.5rem;
-	--grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='640' height='640' viewBox='0 0 640 640'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.012' numOctaves='3' seed='0' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 2.2 -0.9'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23g)'/%3E%3C/svg%3E");
+	/* The header and the bar under it, with some air. */
+	--matching-top: calc(var(--app-header-h) + 5.5rem);
 }
 
 @media (width >= 64rem) {
@@ -12,8 +14,10 @@
 }
 
 @theme {
-	--font-sans: 'Geist', ui-sans-serif, system-ui, sans-serif;
-	--font-mono: 'Geist Mono', ui-monospace, monospace;
+	/* Rubik has no Japanese: the system's own comes next. */
+	--font-sans:
+		'Rubik Variable', 'Hiragino Sans', 'Yu Gothic UI', 'Noto Sans JP', ui-sans-serif, system-ui,
+		sans-serif;
 	--color-background: oklch(21.299% 0.05261 268.781);
 	--color-foreground: oklch(0.95 0.008 268);
 	--color-surface-raised: oklch(25% 0.05 268);
@@ -39,6 +43,10 @@
 }
 
 @layer base {
+	/* These pages always end up scrolling: with the space kept, they do not move sideways as they load. */
+	:root:has(.account-hero, .matching-bar) {
+		scrollbar-gutter: stable;
+	}
 	* {
 		@apply border-border outline-ring/50;
 		scrollbar-width: thin;
@@ -205,25 +213,6 @@
 			&:disabled {
 				@apply opacity-50;
 			}
-		}
-	}
-
-	.grained {
-		position: relative;
-		isolation: isolate;
-
-		&::before {
-			content: '';
-			position: fixed;
-			inset: 0;
-			z-index: -1;
-			pointer-events: none;
-			background-image: var(--grain);
-			/* One stretched tile, never repeated: a repeat edge shows on wide screens. */
-			background-size: cover;
-			background-repeat: no-repeat;
-			background-position: center;
-			opacity: 0.03;
 		}
 	}
 
@@ -457,6 +446,231 @@
 		}
 	}
 
+	/* The call to create an account: on hover its hexagon grows until it fills the button. */
+	.power-btn {
+		position: relative;
+		isolation: isolate;
+		display: inline-flex;
+		align-items: center;
+		gap: 0.875rem;
+		height: 4rem;
+		padding: 0 2rem 0 0.875rem;
+		overflow: hidden;
+		cursor: pointer;
+		border-radius: 9999px;
+		background-color: var(--color-primary);
+		background-image: repeating-linear-gradient(
+			135deg,
+			oklch(100% 0 0 / 0.07) 0 2px,
+			transparent 2px 12px
+		);
+		box-shadow:
+			inset 0 0 0 2px var(--color-secondary),
+			0 8px 24px oklch(10% 0.03 270 / 0.4);
+		font-size: 1.25rem;
+		font-weight: 700;
+		letter-spacing: -0.015em;
+		transition:
+			transform 320ms cubic-bezier(0.34, 1.56, 0.64, 1),
+			box-shadow 320ms ease-out,
+			color 200ms ease-out;
+
+		/* One sweep when the switch above turns on. */
+		&.is-charged::after {
+			content: '';
+			position: absolute;
+			inset: 0;
+			pointer-events: none;
+			background: linear-gradient(
+				100deg,
+				transparent 30%,
+				oklch(100% 0 0 / 0.45) 50%,
+				transparent 70%
+			);
+			transform: translateX(-120%);
+			animation: access-track-glint 900ms ease-out 550ms both;
+		}
+
+		&:hover,
+		&:focus-visible {
+			color: var(--color-background);
+			transform: translateY(-3px) scale(1.04);
+			box-shadow:
+				inset 0 0 0 2px var(--color-secondary),
+				0 14px 36px color-mix(in oklch, var(--color-secondary) 35%, transparent);
+
+			& .power-btn-mark::before {
+				transform: scale(14);
+			}
+			& .power-btn-mark svg {
+				transform: rotate(-14deg) scale(1.15);
+			}
+		}
+		&:active {
+			transform: scale(0.98);
+		}
+	}
+
+	.power-btn-mark {
+		position: relative;
+		display: grid;
+		place-items: center;
+		width: 2.5rem;
+		height: 2.875rem;
+		color: var(--color-background);
+
+		&::before {
+			content: '';
+			position: absolute;
+			inset: 0;
+			z-index: -1;
+			clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%);
+			background: var(--color-secondary);
+			transition: transform 420ms cubic-bezier(0.22, 1, 0.36, 1);
+		}
+		& svg {
+			transition: transform 420ms cubic-bezier(0.34, 1.56, 0.64, 1);
+		}
+	}
+
+	/* Wide slanted bands behind a page, still while it scrolls. */
+	.slant-page {
+		position: relative;
+		background-color: var(--color-background);
+
+		&::before {
+			content: '';
+			position: fixed;
+			inset: 0;
+			pointer-events: none;
+			will-change: transform;
+			background:
+				linear-gradient(
+					108deg,
+					transparent 58%,
+					color-mix(in oklch, var(--color-tertiary) 10%, transparent) 58.05% 71%,
+					transparent 71.05% 78%,
+					color-mix(in oklch, var(--color-primary) 10%, transparent) 78.05% 82%,
+					transparent 82.05%
+				),
+				linear-gradient(
+					108deg,
+					color-mix(in oklch, var(--color-primary) 12%, transparent) 9%,
+					transparent 9.05% 14%,
+					color-mix(in oklch, var(--color-tertiary) 9%, transparent) 14.05% 31%,
+					transparent 31.05%
+				);
+		}
+	}
+
+	/* The dark side of the brand band: the lobby stage and the top of the account. */
+	.lobby-band,
+	.lobby-stage-bg > span,
+	.account-hero::before {
+		background-color: color-mix(in oklch, var(--color-primary) 42%, var(--color-background));
+		background-image: repeating-linear-gradient(
+			135deg,
+			oklch(100% 0 0 / 0.028) 0 2px,
+			transparent 2px 14px
+		);
+	}
+	.lobby-band {
+		border-bottom: 2px solid var(--color-secondary);
+	}
+
+	/* The stage of the group: a slab cut on a slant, with a gold edge, beside the friends. */
+	.lobby-stage-bg {
+		--edge: calc(50% + min(50vw, 50rem) - 30rem);
+		position: fixed;
+		inset: 0;
+		display: none;
+		pointer-events: none;
+		will-change: transform;
+		background-color: var(--color-secondary);
+		clip-path: polygon(0 0, var(--edge) 0, calc(var(--edge) - 5rem) 100%, 0 100%);
+
+		& > span {
+			position: absolute;
+			inset: 0;
+			clip-path: polygon(
+				0 0,
+				calc(var(--edge) - 4px) 0,
+				calc(var(--edge) - 5rem - 4px) 100%,
+				0 100%
+			);
+		}
+		@media (width >= 80rem) {
+			display: block;
+		}
+	}
+
+	.account-hero {
+		position: relative;
+		isolation: isolate;
+		padding-block: 2.5rem 5rem;
+
+		&::before,
+		&::after {
+			--cut: clamp(1.5rem, 5vw, 4.5rem);
+			content: '';
+			position: absolute;
+			inset: 0;
+			z-index: -1;
+			clip-path: polygon(0 0, 100% 0, 100% calc(100% - var(--cut)), 0 100%);
+		}
+		&::after {
+			bottom: -3px;
+			z-index: -2;
+			background-color: var(--color-secondary);
+		}
+	}
+	.account-sections > * + * {
+		border-top: 1px solid var(--color-border);
+	}
+
+	/* Title, group and tools of /matching: it stays under the header while the games scroll. */
+	.matching-bar {
+		position: sticky;
+		top: var(--app-header-h);
+		z-index: 20;
+		border-bottom: 1px solid var(--color-border);
+		background-color: var(--color-background);
+	}
+	.matching-bar-row {
+		@apply flex min-h-18 flex-wrap items-center gap-x-5 gap-y-2 px-4 py-2.5 sm:px-6 lg:px-[7%];
+	}
+	/* The columns beside the games: still while the page scrolls. */
+	.matching-rail {
+		@apply sticky top-(--matching-top) hidden h-[calc(100dvh-var(--matching-top))] flex-col self-start lg:flex;
+	}
+
+	/* A page read one screen at a time: scrolling rests at each `snap-stop` below the header. */
+	:root:has(.snap-page) {
+		scroll-snap-type: y mandatory;
+		scroll-padding-top: var(--app-header-h);
+	}
+	.snap-stop {
+		scroll-snap-align: start;
+		scroll-snap-stop: always;
+	}
+	.snap-screen {
+		--below: 0rem;
+		display: grid;
+		align-content: center;
+		min-height: calc(100dvh - var(--app-header-h) - var(--below));
+
+		/* Leaves room for the footer on the same screen. */
+		&.is-last {
+			@media (width >= 48rem) {
+				--below: 8.1rem;
+			}
+		}
+	}
+
+	.scroll-cue svg {
+		animation: scroll-cue 2.4s ease-in-out infinite;
+	}
+
 	/* The cable between the two marks of a connect dialog; thicker with full access. */
 	.access-cable {
 		position: relative;
@@ -518,8 +732,17 @@
 		.access-switch-knob,
 		.access-switch-knob svg,
 		.access-emblem,
-		.access-cable {
+		.access-cable,
+		.power-btn,
+		.power-btn-mark::before,
+		.power-btn-mark svg {
 			transition: none;
+		}
+		.power-btn.is-charged::after {
+			display: none;
+		}
+		.scroll-cue svg {
+			animation: none;
 		}
 		.access-cable.is-full::after {
 			display: none;
@@ -529,6 +752,109 @@
 			&::after {
 				display: none;
 			}
+		}
+	}
+
+	/*
+	 * A block in the shape of content that is loading. `--i`, inherited from any ancestor, delays
+	 * its beam, so that the light crosses a group in order.
+	 */
+	.skeleton {
+		position: relative;
+		display: block;
+		overflow: hidden;
+		border-radius: 0.5rem;
+		background: repeating-linear-gradient(
+				135deg,
+				oklch(100% 0 0 / 0.028) 0 2px,
+				transparent 2px 10px
+			)
+			color-mix(in oklch, var(--color-foreground) 8%, transparent);
+
+		&::after {
+			content: '';
+			position: absolute;
+			inset: 0;
+			background: linear-gradient(
+				105deg,
+				transparent 22%,
+				color-mix(in oklch, var(--color-primary) 55%, transparent) 42%,
+				color-mix(in oklch, var(--color-secondary) 48%, white 20%) 52%,
+				transparent 74%
+			);
+			opacity: 0.42;
+			transform: translateX(-101%);
+			animation: skeleton-beam 2.1s cubic-bezier(0.45, 0, 0.2, 1) infinite;
+			animation-delay: calc(var(--i, 0) * 95ms);
+		}
+	}
+	/* Waits a moment before it shows, so a fast answer never flashes a skeleton. */
+	.skeleton-region {
+		animation: fade-in 260ms ease-out 120ms backwards;
+	}
+
+	/* Content that takes the place of its skeleton. Fills backwards only, to keep its own opacity. */
+	.reveal {
+		animation: reveal 460ms cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+		animation-delay: calc(var(--i, 0) * 32ms);
+	}
+	.reveal-bar {
+		transform-origin: left;
+		animation: reveal-bar 620ms cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+	}
+
+	/* A light that crosses content kept on screen while it is brought up to date. */
+	.refresh-sweep {
+		position: absolute;
+		inset: 0;
+		z-index: 10;
+		overflow: hidden;
+		pointer-events: none;
+
+		&::after {
+			content: '';
+			position: absolute;
+			inset-block: 0;
+			width: 45%;
+			background: linear-gradient(
+				100deg,
+				transparent,
+				color-mix(in oklch, var(--color-primary) 38%, transparent) 45%,
+				color-mix(in oklch, var(--color-secondary) 34%, transparent) 55%,
+				transparent
+			);
+			animation: refresh-sweep 1.7s cubic-bezier(0.45, 0, 0.3, 1) infinite;
+		}
+	}
+
+	.route-progress {
+		animation: fade-in 200ms ease-out 150ms backwards;
+		overflow: hidden;
+
+		&::after {
+			content: '';
+			position: absolute;
+			inset-block: 0;
+			width: 40%;
+			background: linear-gradient(90deg, transparent, var(--color-secondary), white, transparent);
+			animation: refresh-sweep 1.1s ease-in-out infinite;
+		}
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		.skeleton::after,
+		.refresh-sweep::after {
+			animation: none;
+			display: none;
+		}
+		.route-progress::after {
+			animation: none;
+			width: 100%;
+			background: var(--color-secondary);
+		}
+		.reveal,
+		.reveal-bar {
+			animation: none;
 		}
 	}
 
@@ -549,6 +875,58 @@
 		&:hover {
 			@apply text-secondary;
 		}
+	}
+}
+
+@keyframes skeleton-beam {
+	60%,
+	100% {
+		transform: translateX(101%);
+	}
+}
+
+@keyframes refresh-sweep {
+	from {
+		transform: translateX(-110%);
+	}
+	to {
+		transform: translateX(260%);
+	}
+}
+
+@keyframes fade-in {
+	from {
+		opacity: 0;
+	}
+}
+
+@keyframes reveal {
+	from {
+		opacity: 0;
+		transform: translateY(10px) scale(0.985);
+	}
+}
+
+@keyframes reveal-bar {
+	from {
+		transform: scaleX(0);
+	}
+}
+
+@keyframes scroll-cue {
+	0%,
+	55%,
+	100% {
+		transform: none;
+	}
+	68% {
+		transform: translateY(7px);
+	}
+	80% {
+		transform: translateY(-2px);
+	}
+	90% {
+		transform: translateY(3px);
 	}
 }
 

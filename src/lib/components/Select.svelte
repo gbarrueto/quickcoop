@@ -1,7 +1,7 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
-	import Check from '@lucide/svelte/icons/check';
-	import ChevronDown from '@lucide/svelte/icons/chevron-down';
+	import Check from '~icons/ph/check-bold';
+	import ChevronDown from '~icons/ph/caret-down-bold';
 
 	type Option = { value: string; label: string };
 

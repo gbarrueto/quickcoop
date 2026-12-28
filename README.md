@@ -8,7 +8,7 @@ QuickCoop helps friend groups find co-op and multiplayer games they already own 
 - **API Layer:** Hono mounted at `/api/[...paths]`
 - **Database:** Turso (libSQL / SQLite) + Drizzle ORM
 - **Authentication:** Better Auth with email and password; guests connect stores without an account
-- **Styling:** Tailwind CSS v4 + `@lucide/svelte`
+- **Styling:** Tailwind CSS v4 + Rubik + Phosphor icons
 - **Testing:** Vitest (with isolated in-memory libSQL)
 - **Deployment:** Vercel (`@sveltejs/adapter-vercel`, Node.js 24.x) + Turso
 

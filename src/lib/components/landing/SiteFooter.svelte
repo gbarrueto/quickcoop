@@ -1,5 +1,5 @@
 <script lang="ts">
-	import Gamepad2 from '@lucide/svelte/icons/gamepad-2';
+	import Gamepad2 from '~icons/ph/game-controller-fill';
 	import * as m from '$lib/paraglide/messages.js';
 </script>
 

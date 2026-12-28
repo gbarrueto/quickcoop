@@ -56,6 +56,7 @@
 					seed={member.id}
 					initials={member.initials}
 					url={member.avatar}
+					background={member.id === 'self' ? 'var(--color-primary)' : undefined}
 					class="h-8 w-8 text-xs"
 				/>
 				<OwnershipMark has={chosen !== member.id} class="w-full" />

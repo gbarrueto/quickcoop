@@ -35,6 +35,7 @@ import {
 	filterPlayableTogether,
 	gamesLackingCopies,
 	gamesOutsideFamily,
+	playersBorrowing,
 	type MatchPlayer,
 	type SteamFamily
 } from '$lib/domain/steam-family';
@@ -133,12 +134,13 @@ class MatchingStore {
 					id: 'self',
 					name: m.common_you(),
 					initials: getInitials(sessionStore.user?.name ?? m.common_you()),
-					avatar: null
+					avatar: sessionStore.user?.profileImage ?? null
 				},
 				player: {
 					library: libraryStore.ownLibrarySnapshot,
 					outsideFamily: this.ownOutsideFamily,
-					family: familyStore.ownFamily ?? undefined
+					family: familyStore.ownFamily ?? undefined,
+					borrowed: familyStore.borrowedSnapshot
 				},
 				steamIds: sessionStore.steamId ? [sessionStore.steamId] : []
 			}
@@ -148,7 +150,8 @@ class MatchingStore {
 				profile,
 				friendsStore.identityLibraries,
 				friendsStore.secondLibraries,
-				this.familyOfFriend(profile)
+				this.familyOfFriend(profile),
+				friendsStore.borrowedBy(profile)
 			);
 			if (!player) continue;
 			const name = getProfileDisplayName(profile);
@@ -175,6 +178,12 @@ class MatchingStore {
 			member,
 			has: checkPlayTogether(game, [player]) === 'ok'
 		}));
+	}
+
+	/** Who plays `game` on a loan whose owner is unknown, and may be in the party. */
+	borrowersOf(game: GameCard): PartyMember[] {
+		const borrowing = new Set(playersBorrowing(game, this.players));
+		return this.party.filter((entry) => borrowing.has(entry.player)).map((entry) => entry.member);
 	}
 
 	private familyOfFriend(profile: FriendProfile): SteamFamily | undefined {
@@ -269,7 +278,10 @@ class MatchingStore {
 			const family = this.familyOfFriend(profile);
 			counts[profile.profileId] = countGamesBySource(this.sharedGames, [
 				...friendLibraries(profile, friendsStore.identityLibraries, friendsStore.secondLibraries),
-				...(family ? [{ source: 'family' as const, library: familyLibrary(family) }] : [])
+				{
+					source: 'family' as const,
+					library: family ? familyLibrary(family) : friendsStore.borrowedBy(profile)
+				}
 			]);
 		}
 		return counts;

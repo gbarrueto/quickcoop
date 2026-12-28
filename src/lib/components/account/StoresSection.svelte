@@ -1,10 +1,11 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
-	import Import from '@lucide/svelte/icons/import';
-	import List from '@lucide/svelte/icons/list';
-	import Plug from '@lucide/svelte/icons/plug';
-	import RefreshCw from '@lucide/svelte/icons/refresh-cw';
-	import Settings2 from '@lucide/svelte/icons/settings-2';
+	import Import from '~icons/ph/download-simple-bold';
+	import List from '~icons/ph/list-bullets-bold';
+	import Plug from '~icons/ph/plug-fill';
+	import RefreshCw from '~icons/ph/arrows-clockwise-bold';
+	import Settings2 from '~icons/ph/sliders-horizontal-bold';
+	import LoadingRegion from '$lib/components/LoadingRegion.svelte';
 	import IconButton from '$lib/components/IconButton.svelte';
 	import Switch from '$lib/components/Switch.svelte';
 	import SteamFamilyControl from '$lib/components/family/SteamFamilyControl.svelte';
@@ -28,6 +29,16 @@
 			.filter((member) => member.steamId !== sessionStore.steamId)
 			.map((member) => member.name)
 	);
+	let familySubtitle = $derived.by(() => {
+		const members = m.account_family_with({ names: familyNames.join(', ') });
+		const hidden = familyStore.own?.enabled ? familyStore.privateMembers.length : 0;
+		if (hidden === 0) return members;
+		const libraries =
+			hidden === 1
+				? m.lobby_private_library_one()
+				: m.lobby_private_library_many({ count: hidden });
+		return `${members} · ${libraries}`;
+	});
 	let importSubtitle = $derived(
 		sessionStore.importedGames.length === 1
 			? m.account_imported_count_one()
@@ -77,11 +88,20 @@
 	</div>
 {/snippet}
 
+{#snippet loadingLine()}
+	<LoadingRegion label={m.party_loading_library_aria()} class="py-0.5">
+		<span class="skeleton h-3.5 w-48"></span>
+	</LoadingRegion>
+{/snippet}
+
 {#snippet steamSub()}
 	{#if !sessionStore.steamId}
 		<span class="text-[13px] text-muted-foreground">{m.account_not_connected()}</span>
 	{:else}
 		{@const own = libraryStore.ownSteamRead}
+		{#if steamAccess.loading}
+			{@render loadingLine()}
+		{:else}
 		<span class="text-[13px] text-muted-foreground">
 			{steamAccess.profile
 				? m.account_name_level({ name: steamAccess.profile.name, level: steamLevel })
@@ -97,6 +117,9 @@
 			<span class="text-[13px] text-muted-foreground">
 				{formatGamesUpdated(own.gameCount, own.readAt)}
 			</span>
+		{:else if libraryStore.steamLoading}
+			{@render loadingLine()}
+		{/if}
 		{/if}
 	{/if}
 {/snippet}
@@ -130,10 +153,13 @@
 		{@render subRow(
 			m.family_title(),
 			familyStore.own
-				? m.account_family_with({ names: familyNames.join(', ') })
+				? familySubtitle
 				: m.account_not_set_up(),
 			familyAction
 		)}
+		{#if familyStore.error}
+			<p role="alert" class="pl-10.5 text-[13px] text-red-300">{familyStore.error}</p>
+		{/if}
 		<SecondAccountRows store="steam" />
 	{/if}
 {/snippet}
@@ -151,6 +177,8 @@
 			<span class="text-[13px] text-muted-foreground">
 				{formatGamesUpdated(libraryStore.epicGameCount, sessionStore.epicLastSyncedAt)}
 			</span>
+		{:else if libraryStore.epicLoading}
+			{@render loadingLine()}
 		{/if}
 	{/if}
 {/snippet}
@@ -198,7 +226,6 @@
 
 <AccountSection
 	title={m.account_stores_title()}
-	description={m.account_stores_desc()}
 	bodyClass="flex flex-col gap-7"
 >
 	{@render storeRow(STORES.steam.icon, STORES.steam.name, steamSub, steamActions, steamExtra)}

@@ -1,43 +1,82 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
-	import ChevronDown from '@lucide/svelte/icons/chevron-down';
-	import LogIn from '@lucide/svelte/icons/log-in';
-	import Plug from '@lucide/svelte/icons/plug';
-	import RefreshCw from '@lucide/svelte/icons/refresh-cw';
+	import ChevronDown from '~icons/ph/caret-down-bold';
+	import Plug from '~icons/ph/plug-fill';
+	import RefreshCw from '~icons/ph/arrows-clockwise-bold';
+	import LoadingRegion from '$lib/components/LoadingRegion.svelte';
 	import IconButton from '$lib/components/IconButton.svelte';
 	import Switch from '$lib/components/Switch.svelte';
-	import SteamFamilyControl from '$lib/components/family/SteamFamilyControl.svelte';
 	import FriendList from '$lib/components/friends/FriendList.svelte';
+	import { formatDayMonth, formatGameCount } from '$lib/format';
 	import * as m from '$lib/paraglide/messages.js';
 	import { STORES } from '$lib/platforms';
-	import { familyStore } from '$lib/stores/family.svelte';
-	import { sessionStore } from '$lib/stores/session.svelte';
+	import { libraryStore } from '$lib/stores/library.svelte';
+	import { sessionStore, type GlobalDialog } from '$lib/stores/session.svelte';
+	import { steamAccess } from '$lib/stores/steam-access.svelte';
 
-	let privateCount = $derived(familyStore.privateMembers.length);
 	let accountsExpanded = $state(false);
-	let hasAccountWarning = $derived(
-		Boolean(
-			(sessionStore.steamId && familyStore.own?.enabled && privateCount > 0) ||
-				sessionStore.epicNeedsResync
-		)
-	);
+
+	/** What is known of a connected store; `warning` marks a state to fix. */
+	type StoreState = { text: string; warning?: boolean };
+
+	function readState(games: number, at: number): StoreState {
+		return { text: m.lobby_store_read({ games: formatGameCount(games), date: formatDayMonth(at) }) };
+	}
+
+	/** Null while the store's first load is running. */
+	let steamState = $derived.by<StoreState | null>(() => {
+		if (!sessionStore.steamId) return { text: m.account_not_connected() };
+		const saved = steamAccess.access;
+		if (saved) return readState(saved.gameCount, saved.syncedAt);
+		const own = libraryStore.ownSteamRead;
+		if (!own) return libraryStore.steamLoading ? null : { text: m.lobby_connected() };
+		return own.hidden
+			? { text: m.account_steam_hidden(), warning: true }
+			: readState(own.gameCount, own.readAt);
+	});
+	let epicState = $derived.by<StoreState | null>(() => {
+		if (!sessionStore.epicAccountId) return { text: m.account_not_connected() };
+		if (sessionStore.epicNeedsResync) return { text: m.lobby_needs_update(), warning: true };
+		const games = libraryStore.epicGameCount;
+		const at = sessionStore.epicLastSyncedAt;
+		if (games !== null && at !== null) return readState(games, at);
+		return libraryStore.epicLoading ? null : { text: m.lobby_connected() };
+	});
 </script>
 
-{#snippet storeRow(icon: string, label: string, control: Snippet, warning?: string)}
+{#snippet storeRow(icon: string, label: string, control: Snippet, state?: StoreState | null)}
 	<div class="flex min-h-11 items-center justify-between gap-3 px-1">
-		<span class="flex items-center gap-3 text-sm font-medium">
+		<span class="flex min-w-0 items-center gap-3">
 			<img src={icon} alt="" class="h-5.5 w-5.5 invert" />
-			{label}
-			{#if warning}
-				<span class="text-xs font-normal text-amber-200">{warning}</span>
-			{/if}
+			<span class="flex min-w-0 flex-col">
+				<span class="text-sm font-medium">{label}</span>
+				{#if state === null}
+					<LoadingRegion label={m.party_loading_library_aria()} class="py-0.5">
+						<span class="skeleton h-3 w-26"></span>
+					</LoadingRegion>
+				{:else if state}
+					<span
+						class="truncate text-xs {state.warning ? 'text-amber-200' : 'text-muted-foreground'}"
+					>
+						{state.text}
+					</span>
+				{/if}
+			</span>
 		</span>
 		{@render control()}
 	</div>
 {/snippet}
 
+{#snippet syncButton(name: string, accountId: string | null, dialog: GlobalDialog)}
+	<IconButton
+		label={accountId ? m.account_update_target({ name }) : m.account_connect_target({ name })}
+		icon={accountId ? RefreshCw : Plug}
+		onclick={() => (sessionStore.activeDialog = dialog)}
+	/>
+{/snippet}
+
 <aside
-	class="flex min-h-0 flex-1 flex-col gap-4 rounded-3xl bg-surface-raised p-4 shadow-panel xl:gap-8 xl:p-6"
+	class="flex flex-col gap-6 xl:gap-10"
 >
 	<section aria-labelledby="lobby-accounts" class="flex flex-col gap-2">
 		<div class="flex items-center justify-between gap-4 px-1 xl:pb-1.5">
@@ -53,14 +92,14 @@
 					{#if sessionStore.steamId}
 						<img src={STORES.steam.icon} alt="" class="h-3.5 w-3.5 invert" />
 					{/if}
-					{#if sessionStore.hasGamePass}
-						<img src={STORES.xbox.icon} alt="" class="h-3.5 w-3.5 invert" />
-					{/if}
 					{#if sessionStore.epicAccountId}
 						<img src={STORES.epic.icon} alt="" class="h-3.5 w-3.5 invert" />
 					{/if}
+					{#if sessionStore.hasGamePass}
+						<img src={STORES.xbox.icon} alt="" class="h-3.5 w-3.5 invert" />
+					{/if}
 				</span>
-				{#if hasAccountWarning && !accountsExpanded}
+				{#if (steamState?.warning || epicState?.warning) && !accountsExpanded}
 					<span class="h-1.5 w-1.5 rounded-full bg-amber-200" aria-hidden="true"></span>
 				{/if}
 				<ChevronDown
@@ -69,11 +108,11 @@
 						: ''}"
 				/>
 			</button>
-			<h2 id="lobby-accounts" class="hidden text-[15px] font-semibold text-foreground/80 xl:block">
+			<h2 id="lobby-accounts" class="hidden text-xl font-bold tracking-tight xl:block">
 				{m.lobby_your_accounts()}
 			</h2>
 			<a
-				href={sessionStore.user ? '/account' : '/?connect'}
+				href={sessionStore.user ? '/account' : '/'}
 				class="text-[13px] text-foreground/80 hover:text-foreground">{m.lobby_manage()}</a
 			>
 		</div>
@@ -82,67 +121,32 @@
 			id="lobby-accounts-list"
 			class={accountsExpanded ? 'flex flex-col gap-1' : 'hidden xl:flex xl:flex-col xl:gap-2'}
 		>
+			{#snippet steamControl()}
+				{@render syncButton(STORES.steam.name, sessionStore.steamId, 'steam-access')}
+			{/snippet}
+			{@render storeRow(STORES.steam.icon, STORES.steam.name, steamControl, steamState)}
 
-		{#snippet steamControl()}
-			{#if sessionStore.steamId && !sessionStore.user}
-				<IconButton
-					label={m.nav_sign_in()}
-					icon={LogIn}
-					onclick={() => (sessionStore.activeDialog = 'auth')}
+			{#snippet epicControl()}
+				{@render syncButton(STORES.epic.name, sessionStore.epicAccountId, 'epic')}
+			{/snippet}
+			{@render storeRow(STORES.epic.icon, STORES.epic.shortName, epicControl, epicState)}
+
+			{#snippet xboxControl()}
+				<Switch
+					checked={sessionStore.hasGamePass}
+					label={m.lobby_have_gamepass_aria()}
+					onchange={() => sessionStore.toggleGamePass()}
 				/>
-			{:else if sessionStore.steamId}
-				<SteamFamilyControl />
-			{:else}
-				<IconButton
-					label={m.account_connect_target({ name: STORES.steam.name })}
-					icon={Plug}
-					onclick={() => (sessionStore.activeDialog = 'steam-access')}
-				/>
-			{/if}
-		{/snippet}
-		{@render storeRow(
-			STORES.steam.icon,
-			sessionStore.steamId ? m.source_family() : STORES.steam.name,
-			steamControl,
-			sessionStore.steamId && familyStore.own?.enabled && privateCount > 0
-				? privateCount === 1
-					? m.lobby_private_library_one()
-					: m.lobby_private_library_many({ count: privateCount })
-				: undefined
-		)}
-
-		{#snippet xboxControl()}
-			<Switch
-				checked={sessionStore.hasGamePass}
-				label={m.lobby_have_gamepass_aria()}
-				onchange={() => sessionStore.toggleGamePass()}
-			/>
-		{/snippet}
-		{@render storeRow(STORES.xbox.icon, STORES.xbox.shortName, xboxControl)}
-
-		{#snippet epicControl()}
-			<IconButton
-				label={sessionStore.epicAccountId
-					? m.account_update_target({ name: STORES.epic.name })
-					: m.account_connect_target({ name: STORES.epic.name })}
-				icon={sessionStore.epicAccountId ? RefreshCw : Plug}
-				onclick={() => (sessionStore.activeDialog = 'epic')}
-			/>
-		{/snippet}
-		{@render storeRow(
-			STORES.epic.icon,
-			STORES.epic.shortName,
-			epicControl,
-			sessionStore.epicNeedsResync ? m.lobby_needs_update() : undefined
-		)}
+			{/snippet}
+			{@render storeRow(STORES.xbox.icon, STORES.xbox.shortName, xboxControl)}
 		</div>
 	</section>
 
-	<section aria-labelledby="lobby-friends" class="flex min-h-0 flex-1 flex-col gap-2.5 xl:gap-3">
-		<h2 id="lobby-friends" class="px-1 text-[15px] font-semibold text-foreground/80">
+	<section aria-labelledby="lobby-friends" class="flex flex-col gap-2.5 xl:gap-3">
+		<h2 id="lobby-friends" class="px-1 text-xl font-bold tracking-tight max-xl:text-base">
 			{m.lobby_friends()}
 		</h2>
 
-		<FriendList />
+		<FriendList pageScroll />
 	</section>
 </aside>

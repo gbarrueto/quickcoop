@@ -1,7 +1,7 @@
 <script lang="ts">
-	import House from '@lucide/svelte/icons/house';
-	import List from '@lucide/svelte/icons/list';
-	import RotateCcw from '@lucide/svelte/icons/rotate-ccw';
+	import House from '~icons/ph/house-fill';
+	import List from '~icons/ph/list-bullets-bold';
+	import RotateCcw from '~icons/ph/arrow-counter-clockwise-bold';
 	import IconButton from '$lib/components/IconButton.svelte';
 	import type { LibrarySource } from '$lib/domain/matching';
 	import { sourceLabel } from '$lib/format';

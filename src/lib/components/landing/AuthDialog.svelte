@@ -1,20 +1,26 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
-	import Gamepad2 from '@lucide/svelte/icons/gamepad-2';
-	import Link2 from '@lucide/svelte/icons/link-2';
-	import Loader2 from '@lucide/svelte/icons/loader-circle';
+	import Gamepad2 from '~icons/ph/game-controller-fill';
+	import Loader2 from '~icons/ph/circle-notch-bold';
+	import Fold from '$lib/components/Fold.svelte';
 	import Modal from '$lib/components/Modal.svelte';
+	import Switch from '$lib/components/Switch.svelte';
 	import { api, unwrap, type PendingGuestConnections } from '$lib/api-client';
 	import { translateApiError } from '$lib/api-errors';
 	import { getAuthClient } from '$lib/auth-client';
+	import { ACCOUNT_FEATURES } from '$lib/components/landing/account-features';
 	import CurrencySelect from '$lib/components/account/CurrencySelect.svelte';
 	import type { SteamCurrency } from '$lib/domain/currency';
 	import * as m from '$lib/paraglide/messages.js';
+	import { STORES, type AccountStore } from '$lib/platforms';
 	import { sessionStore } from '$lib/stores/session.svelte';
 
 	let { open = $bindable(false) }: { open: boolean } = $props();
 
 	let mode = $state<'signin' | 'signup'>('signin');
+	$effect(() => {
+		if (open) mode = sessionStore.authTab;
+	});
 	let name = $state('');
 	let email = $state('');
 	let password = $state('');
@@ -132,26 +138,18 @@
 </script>
 
 {#snippet guestOption(
-	title: string,
+	store: AccountStore,
 	detail: string,
 	checked: boolean,
-	onToggle: (next: boolean) => void,
-	mono = false
+	onToggle: (next: boolean) => void
 )}
-	<label
-		class="flex cursor-pointer items-start gap-3 rounded-xl border border-border bg-background/50 p-3 text-sm transition-colors hover:border-primary/50"
-	>
-		<input
-			type="checkbox"
-			{checked}
-			onchange={(e) => onToggle(e.currentTarget.checked)}
-			disabled={busy}
-			class="mt-0.5 h-4 w-4 accent-primary"
-		/>
-		<div class="min-w-0">
-			<p class="font-medium text-foreground">{title}</p>
-			<p class="truncate text-xs text-muted-foreground {mono ? 'font-mono' : ''}">{detail}</p>
-		</div>
+	<label class="flex cursor-pointer items-center gap-3.5 rounded-2xl bg-background/50 px-4 py-3 shadow-inset-well">
+		<img src={STORES[store].icon} alt="" class="h-7 w-7 invert" />
+		<span class="flex min-w-0 flex-1 flex-col">
+			<span class="text-[15px] font-semibold">{STORES[store].name}</span>
+			<span class="truncate text-[13px] text-muted-foreground">{detail}</span>
+		</span>
+		<Switch {checked} disabled={busy} label={STORES[store].name} onchange={() => onToggle(!checked)} />
 	</label>
 {/snippet}
 
@@ -163,91 +161,67 @@
 	onInput: (next: string) => void,
 	autocomplete: 'name' | 'email' | 'current-password' | 'new-password',
 	placeholder: string,
-	minlength?: number
+	minlength?: number,
+	/** Out of sight: the browser must not ask for it. */
+	folded = false
 )}
-	<div class="space-y-1.5">
-		<label for={id} class="text-xs font-medium text-muted-foreground">{label}</label>
+	<div class="flex flex-col gap-1.5">
+		<label for={id} class="px-1 text-[13px] text-foreground/80">{label}</label>
 		<input
 			{id}
 			{type}
 			{value}
 			oninput={(e) => onInput(e.currentTarget.value)}
-			required
+			required={!folded}
 			{minlength}
 			{autocomplete}
 			{placeholder}
-			class="w-full rounded-lg border border-border bg-input px-3 py-2 text-sm text-foreground outline-none focus:border-primary focus:ring-2 focus:ring-primary/30"
+			class="h-11 w-full rounded-full bg-background/70 px-4 text-[15px] text-foreground shadow-inset-well placeholder:text-muted-foreground/70 focus:ring-2 focus:ring-ring/50 focus:outline-none"
 		/>
 	</div>
 {/snippet}
 
-{#snippet submitBtn(
-	type: 'submit' | 'button',
-	idleLabel: string,
-	busyLabel: string,
-	onclick?: () => void
-)}
-	<button
-		{type}
-		{onclick}
-		disabled={busy}
-		class="flex w-full cursor-pointer items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
-	>
-		{#if busy}
-			<Loader2 class="h-4 w-4 animate-spin" />
-			{busyLabel}
-		{:else}
-			{idleLabel}
-		{/if}
-	</button>
+{#snippet submitLabel(idle: string, working: string)}
+	{#if busy}
+		<Loader2 class="mr-2 h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />
+		{working}
+	{:else}
+		{idle}
+	{/if}
 {/snippet}
 
-<Modal
-	bind:open
-	maxWidthClass="max-w-md"
-	headerStyle="banner"
-	title={pendingGuest
-		? m.auth_link_title()
-		: mode === 'signin'
-			? m.auth_welcome_back()
-			: m.auth_create_title()}
-	onClose={handleClose}
->
-	{#snippet icon()}
-		<div
-			class="mb-1 flex h-12 w-12 items-center justify-center rounded-xl bg-primary text-primary-foreground shadow-lg shadow-primary/20"
+<Modal bind:open maxWidthClass="max-w-md" onClose={handleClose}>
+	<div class="brand-band flex flex-col items-center gap-3 px-6 pt-7 pb-5 text-center">
+		<span
+			class="grid h-14 w-14 place-items-center rounded-2xl bg-background shadow-lg shadow-background/40"
+			aria-hidden="true"
 		>
-			{#if pendingGuest}
-				<Link2 class="h-6 w-6" />
-			{:else}
-				<Gamepad2 class="h-6 w-6" />
-			{/if}
-		</div>
-	{/snippet}
-	{#snippet subtitle()}
-		{#if pendingGuest}
-			{m.auth_link_desc_prefix()}
-			<strong class="hl">{m.auth_link_desc_hl()}</strong>.
-		{:else}
-			{m.auth_subtitle()}
-		{/if}
-	{/snippet}
+			<Gamepad2 class="h-8 w-8 text-secondary" />
+		</span>
+		<h2 class="text-2xl font-bold tracking-tight">
+			{pendingGuest
+				? m.auth_link_title()
+				: mode === 'signin'
+					? m.auth_tab_signin()
+					: m.auth_submit_create()}
+		</h2>
+	</div>
 
-	<div class="space-y-5 p-6">
+	<div class="honeycomb flex flex-col gap-5 p-5 sm:p-6">
 		{#if pendingGuest}
-			<div class="space-y-2.5">
+			<p class="text-center text-sm text-muted-foreground">{m.auth_link_desc()}</p>
+			<div class="flex flex-col gap-2.5">
 				{#if pendingGuest.steamId}
 					{@render guestOption(
-						'Steam',
+						'steam',
 						m.steam_id_label({ id: pendingGuest.steamId }),
 						linkSteam,
-						(v) => (linkSteam = v),
-						true
+						(v) => (linkSteam = v)
 					)}
 				{/if}
 				{#if pendingGuest.epic}
 					{@render guestOption(
-						'Epic Games',
+						'epic',
 						pendingGuest.epic.displayName || pendingGuest.epic.accountId,
 						linkEpic,
 						(v) => (linkEpic = v)
@@ -255,25 +229,30 @@
 				{/if}
 			</div>
 
-			<div class="space-y-2">
-				{@render submitBtn('button', m.auth_link_selected(), m.auth_linking(), handleConfirmLink)}
-				<button
-					type="button"
-					onclick={handleSkipLink}
-					disabled={busy}
-					class="w-full cursor-pointer rounded-lg border border-border px-4 py-2 text-sm font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:cursor-not-allowed disabled:opacity-60"
-				>
+			<div class="flex flex-col items-center gap-2">
+				<button type="button" onclick={handleConfirmLink} disabled={busy} class="pill-btn is-accent">
+					{@render submitLabel(m.auth_link_selected(), m.auth_linking())}
+				</button>
+				<button type="button" onclick={handleSkipLink} disabled={busy} class="pill-btn is-ghost">
 					{m.auth_skip_fresh()}
 				</button>
 			</div>
 		{:else}
-			<div class="grid grid-cols-2 rounded-xl border border-border bg-background/50 p-1 text-sm">
+			<div class="relative grid grid-cols-2 rounded-full bg-background/60 p-1 shadow-inset-well">
+				<span
+					aria-hidden="true"
+					class="absolute inset-y-1 left-1 w-[calc(50%-0.25rem)] rounded-full bg-primary transition-transform duration-300 ease-out motion-reduce:transition-none {mode ===
+					'signup'
+						? 'translate-x-full'
+						: ''}"
+				></span>
 				{#each ['signin', 'signup'] as const as tab (tab)}
 					<button
 						type="button"
 						onclick={() => switchMode(tab)}
-						class="cursor-pointer rounded-lg py-1.5 font-medium transition-colors {mode === tab
-							? 'bg-primary text-primary-foreground'
+						aria-pressed={mode === tab}
+						class="relative h-9 cursor-pointer rounded-full text-sm font-semibold transition-colors duration-300 {mode === tab
+							? 'text-foreground'
 							: 'text-muted-foreground hover:text-foreground'}"
 					>
 						{tab === 'signin' ? m.auth_tab_signin() : m.auth_tab_signup()}
@@ -281,8 +260,27 @@
 				{/each}
 			</div>
 
-			<form onsubmit={handleSubmit} class="space-y-4">
-				{#if mode === 'signup'}
+			<!-- The gaps live inside the folds, so nothing jumps when one closes. -->
+			<div>
+				<Fold open={mode === 'signup'}>
+					<ul class="grid grid-cols-4 gap-1 pb-5" aria-label={m.landing_with_account()}>
+						{#each ACCOUNT_FEATURES as benefit, index (benefit.icon)}
+							<li
+								class="flex flex-col items-center gap-2 text-center"
+								style:--delay="{120 + index * 70}ms"
+							>
+								<span class="access-emblem" class:is-lit={mode === 'signup'}>
+									<benefit.icon class="h-5.5 w-5.5" aria-hidden="true" />
+								</span>
+								<span class="text-xs leading-snug text-balance">{benefit.label()}</span>
+							</li>
+						{/each}
+					</ul>
+				</Fold>
+
+			<form onsubmit={handleSubmit} class="flex flex-col">
+				<Fold open={mode === 'signup'}>
+					<div class="pb-4">
 					{@render field(
 						'auth-name',
 						m.auth_label_name(),
@@ -290,9 +288,12 @@
 						name,
 						(v) => (name = v),
 						'name',
-						m.auth_placeholder_name()
+						m.auth_placeholder_name(),
+						undefined,
+						mode === 'signin'
 					)}
-				{/if}
+					</div>
+				</Fold>
 
 				{@render field(
 					'auth-email',
@@ -304,6 +305,7 @@
 					m.auth_placeholder_email()
 				)}
 
+				<div class="h-4"></div>
 				{@render field(
 					'auth-password',
 					m.auth_label_password(),
@@ -315,9 +317,9 @@
 					8
 				)}
 
-				{#if mode === 'signup'}
-					<div class="space-y-1.5">
-						<label for="auth-currency" class="text-xs font-medium text-muted-foreground">
+				<Fold open={mode === 'signup'}>
+					<div class="flex flex-col gap-1.5 pt-4">
+						<label for="auth-currency" class="px-1 text-[13px] text-foreground/80">
 							{m.auth_label_currency()}
 						</label>
 						<CurrencySelect
@@ -326,26 +328,21 @@
 							onchange={(currency) => (preferredCurrency = currency)}
 							class="w-full"
 						/>
-						<p class="text-xs text-muted-foreground">
-							{m.auth_currency_hint()}
-						</p>
 					</div>
-				{/if}
+				</Fold>
 
-				{@render submitBtn(
-					'submit',
-					mode === 'signin' ? m.auth_tab_signin() : m.auth_submit_create(),
-					mode === 'signin' ? m.auth_signing_in() : m.auth_creating_account()
-				)}
+				<button type="submit" disabled={busy} class="pill-btn is-accent mt-5 w-full">
+					{@render submitLabel(
+						mode === 'signin' ? m.auth_tab_signin() : m.auth_submit_create(),
+						mode === 'signin' ? m.auth_signing_in() : m.auth_creating_account()
+					)}
+				</button>
 			</form>
+			</div>
 		{/if}
 
 		{#if error}
-			<p
-				class="rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-red-300"
-			>
-				{error}
-			</p>
+			<p role="alert" class="px-1 text-[13px] text-red-300">{error}</p>
 		{/if}
 	</div>
 </Modal>

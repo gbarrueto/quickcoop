@@ -132,6 +132,11 @@ class LibraryStore {
 		xbox: this.hasGamePass ? (this.#gamePassQuery.current.data?.games ?? []) : []
 	});
 
+	/** Games the player's Steam family lent them, without their owner. A cached read may lack them. */
+	borrowedSteamGames = $derived<GameCard[]>(
+		this.steamId ? (this.#steamLibraryQuery.current.data?.borrowed ?? []) : []
+	);
+
 	ownSteamPrivate = $derived(
 		Boolean(this.steamId && this.#steamLibraryQuery.current.data?.isPrivate)
 	);
@@ -146,10 +151,24 @@ class LibraryStore {
 			readAt: query.dataUpdatedAt
 		};
 	});
+	/** The first load of a store's library, with nothing to show yet. */
+	steamLoading = $derived(Boolean(this.steamId && this.#steamLibraryQuery.current.isLoading));
+	epicLoading = $derived(
+		Boolean(
+			this.epicAccountId
+				? this.#epicLibraryQuery.current.isLoading
+				: !sessionStore.hydrated && sessionStore.epicAccountId
+		)
+	);
 	/** How many games the last Epic sync saved, or null before the library loaded. */
 	epicGameCount = $derived(
 		this.epicAccountId ? (this.#epicLibraryQuery.current.data?.gamesCount ?? null) : null
 	);
+	/** How many friends the last Epic sync saved, or null when it saved no list. */
+	epicFriendCount = $derived.by(() => {
+		const saved = this.epicAccountId ? this.#epicFriendsQuery.current.data : null;
+		return saved?.synced && saved.friendsSynced ? saved.friends.length : null;
+	});
 	ownSteamFriendsPrivate = $derived(
 		Boolean(this.steamId && this.#steamFriendsQuery.current.data?.isPrivate)
 	);
@@ -171,7 +190,8 @@ class LibraryStore {
 						avatar: friend.avatar,
 						isPrivate: friend.isPrivate,
 						qcoopUserId: friend.qcoopUserId ?? null,
-						qcoopUsername: friend.qcoopUsername ?? null
+						qcoopUsername: friend.qcoopUsername ?? null,
+						qcoopProfileImage: friend.qcoopProfileImage ?? null
 					})
 				)
 			: []
@@ -189,7 +209,8 @@ class LibraryStore {
 						displayName: friend.displayName,
 						avatar: null,
 						qcoopUserId: friend.qcoopUserId,
-						qcoopUsername: friend.qcoopUsername
+						qcoopUsername: friend.qcoopUsername,
+						qcoopProfileImage: friend.qcoopProfileImage ?? null
 					})
 				)
 			: []

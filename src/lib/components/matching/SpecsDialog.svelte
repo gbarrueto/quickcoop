@@ -1,6 +1,6 @@
 <script lang="ts">
-	import Cpu from '@lucide/svelte/icons/cpu';
-	import Save from '@lucide/svelte/icons/save';
+	import Cpu from '~icons/ph/cpu-fill';
+	import Save from '~icons/ph/floppy-disk-fill';
 	import Modal from '$lib/components/Modal.svelte';
 	import SpecsFields from '$lib/components/matching/SpecsFields.svelte';
 	import { DEFAULT_PLAYER_SPECS } from '$lib/domain/specs';
@@ -32,7 +32,7 @@
 <Modal
 	bind:open
 	maxWidthClass="max-w-xl"
-	title={m.specs_dialog_title({ name: m.specs_your_pc() })}
+	title={m.specs_your_pc()}
 	subtitle={m.specs_dialog_desc()}
 >
 	{#snippet icon()}
@@ -55,7 +55,7 @@
 				class="inline-flex items-center gap-1.5 rounded-lg bg-primary px-4 py-2 text-xs font-semibold text-foreground transition-colors hover:bg-primary/85"
 			>
 				<Save class="h-3.5 w-3.5" />
-				{m.specs_save()}
+				{m.common_save()}
 			</button>
 		</footer>
 	</form>

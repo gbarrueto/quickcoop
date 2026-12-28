@@ -39,6 +39,8 @@ export type GameCard = {
 	requirements?: ParsedRequirements | null;
 	playtimeMinutes?: number;
 	dlcs?: GameDlc[];
+	/** Epic only: the name of its page in the store. Missing when Epic has not said. */
+	storeSlug?: string;
 	/** Steam only: whether Steam Families can lend it. Missing when Steam has not said. */
 	familySharing?: boolean;
 };
@@ -75,6 +77,8 @@ export type IdentityRef = {
 	/** Set when the friend also has a QuickCoop account */
 	qcoopUserId?: string | null;
 	qcoopUsername?: string | null;
+	/** Profile image chosen in QuickCoop when the friend has an account */
+	qcoopProfileImage?: string | null;
 	/** Steam community visibility: 3 = public, 1/2 = private/friends-only */
 	isPrivate?: boolean;
 };
@@ -102,10 +106,14 @@ export type PlayerSystemSpecs = {
 	storageGb: number;
 };
 
+export type ProfileImageSource = 'steam' | 'upload';
+
 export type AuthUser = {
 	id: string;
 	name: string;
 	email: string;
+	profileImage: string | null;
+	profileImageSource: ProfileImageSource | null;
 };
 
 export type ImportedGame = {

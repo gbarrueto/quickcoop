@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { untrack, type Snippet } from 'svelte';
-	import Gamepad2 from '@lucide/svelte/icons/gamepad-2';
-	import Star from '@lucide/svelte/icons/star';
+	import Gamepad2 from '~icons/ph/game-controller-fill';
+	import Star from '~icons/ph/star-fill';
 	import { brokenCovers, coverImage, loadedCovers } from '$lib/cover-loading';
 	import * as m from '$lib/paraglide/messages.js';
 
@@ -47,7 +47,7 @@
 </script>
 
 {#if url && showImage}
-	<div class="h-full w-full bg-muted/60">
+	<div class="h-full w-full {loaded || deferred ? 'bg-muted/60' : 'skeleton rounded-none'}">
 		{#if loaded || !deferred}
 			<!-- An image seen before is decoded with the card, or it would blink when the card remounts. -->
 			<img

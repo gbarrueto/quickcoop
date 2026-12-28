@@ -90,6 +90,7 @@ function mergeGamePair(existing: GameCard, incoming: GameCard): GameCard {
 		price: primary.price ?? secondary.price ?? null,
 		requirements: primary.requirements ?? secondary.requirements ?? null,
 		playtimeMinutes,
+		storeSlug: primary.storeSlug ?? secondary.storeSlug,
 		dlcs: dlcsMap.size > 0 ? Array.from(dlcsMap.values()) : (primary.dlcs ?? secondary.dlcs)
 	};
 }
@@ -177,6 +178,11 @@ function mergeIdentityEntry(base: IdentityRef, incoming: IdentityRef): IdentityR
 		avatar: incoming.avatar ?? base.avatar ?? null,
 		qcoopUserId: incoming.qcoopUserId ?? base.qcoopUserId ?? null,
 		qcoopUsername: incoming.qcoopUsername ?? base.qcoopUsername ?? null,
+		// Null means the friend has no image now, so an older one must not come back.
+		qcoopProfileImage:
+			incoming.qcoopProfileImage === undefined
+				? (base.qcoopProfileImage ?? null)
+				: incoming.qcoopProfileImage,
 		isPrivate: incoming.isPrivate ?? base.isPrivate
 	};
 }

@@ -412,8 +412,11 @@ export async function findQcoopUsersByAccount(
 	deps: ServerDeps,
 	provider: 'steam' | 'epic',
 	accountIds: string[]
-): Promise<Map<string, { userId: string; username: string }>> {
-	const found = new Map<string, { userId: string; username: string }>();
+): Promise<Map<string, { userId: string; username: string; profileImage: string | null }>> {
+	const found = new Map<
+		string,
+		{ userId: string; username: string; profileImage: string | null }
+	>();
 	if (accountIds.length === 0) return found;
 	await deps.ready();
 	for (const batch of chunk(accountIds)) {
@@ -421,7 +424,8 @@ export async function findQcoopUsersByAccount(
 			.select({
 				providerAccountId: externalAccounts.providerAccountId,
 				userId: externalAccounts.userId,
-				username: userTable.name
+				username: userTable.name,
+				profileImage: userTable.profileImageUrl
 			})
 			.from(externalAccounts)
 			.innerJoin(userTable, eq(externalAccounts.userId, userTable.id))
@@ -432,7 +436,11 @@ export async function findQcoopUsersByAccount(
 				)
 			);
 		for (const m of matches) {
-			found.set(m.providerAccountId, { userId: m.userId, username: m.username });
+			found.set(m.providerAccountId, {
+				userId: m.userId,
+				username: m.username,
+				profileImage: m.profileImage ?? null
+			});
 		}
 	}
 	return found;

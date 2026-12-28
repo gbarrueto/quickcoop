@@ -1,24 +1,27 @@
 <script lang="ts">
 	import { browser } from '$app/environment';
 	import { createQuery } from '@tanstack/svelte-query';
-	import AlertTriangle from '@lucide/svelte/icons/triangle-alert';
-	import CheckCircle2 from '@lucide/svelte/icons/circle-check';
-	import Cpu from '@lucide/svelte/icons/cpu';
-	import EyeOff from '@lucide/svelte/icons/eye-off';
-	import Layers from '@lucide/svelte/icons/layers';
-	import Loader2 from '@lucide/svelte/icons/loader-circle';
-	import SlidersHorizontal from '@lucide/svelte/icons/sliders-horizontal';
-	import Star from '@lucide/svelte/icons/star';
-	import XCircle from '@lucide/svelte/icons/circle-x';
+	import AlertTriangle from '~icons/ph/warning-fill';
+	import CheckCircle2 from '~icons/ph/check-circle-fill';
+	import Cpu from '~icons/ph/cpu-fill';
+	import EyeOff from '~icons/ph/eye-slash-fill';
+	import Layers from '~icons/ph/stack-fill';
+	import SlidersHorizontal from '~icons/ph/sliders-horizontal-bold';
+	import Star from '~icons/ph/star-fill';
+	import XCircle from '~icons/ph/x-circle-fill';
 	import { api, unwrap } from '$lib/api-client';
 	import { errorMessage } from '$lib/api-errors';
+	import LoadingRegion from '$lib/components/LoadingRegion.svelte';
 	import GameCover from '$lib/components/GameCover.svelte';
 	import Modal from '$lib/components/Modal.svelte';
 	import { coverImageUrl } from '$lib/domain/covers';
 	import GameOwners from './GameOwners.svelte';
 	import PlatformBadge from '$lib/components/PlatformBadge.svelte';
+	import StoreLink from './StoreLink.svelte';
 	import SpecsFields from '$lib/components/matching/SpecsFields.svelte';
 	import { gameMatchKey } from '$lib/domain/matching';
+	import { storePageUrl } from '$lib/domain/store-links';
+	import type { StoreId } from '$lib/platforms';
 	import { storePricesStore } from '$lib/stores/store-prices.svelte';
 	import {
 		evaluateParticipantCompatibility,
@@ -85,6 +88,18 @@
 		gameVisibilityStore.hide(game);
 		onClose();
 	}
+
+	/** The page of the game in each store where the player has it; an imported game goes to Steam. */
+	let storePages = $derived.by(() => {
+		if (!game) return [];
+		const own: StoreId = game.platform === 'import' ? 'steam' : game.platform;
+		const { name, storeSlug } = game;
+		const others = matchingStore.otherStoresOf(game).filter((store) => store !== own);
+		return [
+			{ store: own, href: storePageUrl(game) },
+			...others.map((store) => ({ store, href: storePageUrl({ platform: store, name, storeSlug }) }))
+		];
+	});
 
 	let displayTags = $derived(
 		game ? [...new Set([...game.tags, ...(game.coopModes ?? [])])].slice(0, 6) : []
@@ -213,6 +228,12 @@
 								{/each}
 							</div>
 						{/if}
+
+						<div class="flex flex-wrap gap-2 pt-1">
+							{#each storePages as page (page.store)}
+								<StoreLink {...page} game={game.name} />
+							{/each}
+						</div>
 					</div>
 				</div>
 			</div>
@@ -235,12 +256,17 @@
 					</div>
 
 					{#if isLoadingRequirements}
-						<div
-							class="flex items-center gap-2 rounded-xl border border-border/70 bg-background/40 px-4 py-5 text-xs text-muted-foreground"
+						<LoadingRegion
+							label={m.reqs_loading()}
+							class="grid grid-cols-1 gap-2 rounded-xl border border-border/70 bg-background/45 p-3.5 sm:grid-cols-2"
 						>
-							<Loader2 class="h-4 w-4 animate-spin text-primary" />
-							<span>{m.reqs_loading()}</span>
-						</div>
+							{#each ['60%', '85%', '75%', '40%', '45%', '55%'] as width, index (index)}
+								<div class="flex h-8 flex-col gap-1.5" style:--i={index}>
+									<span class="skeleton h-2.5 w-16"></span>
+									<span class="skeleton h-3.5" style:width={width}></span>
+								</div>
+							{/each}
+						</LoadingRegion>
 					{:else if requirementsError}
 						<div
 							class="flex items-center gap-2 rounded-xl border border-amber-400/35 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-200"
