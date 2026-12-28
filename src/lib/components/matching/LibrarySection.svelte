@@ -25,10 +25,10 @@
 	let titleId = $derived(`${id}-title`);
 </script>
 
-<section {id} aria-labelledby={titleId} class="flex flex-col gap-3 border-t border-border/60 pt-4">
+<section {id} aria-labelledby={titleId} class="flex scroll-mt-(--matching-top) flex-col gap-4 pt-8">
 	<div class="flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
 	<div class="flex flex-col gap-1">
-		<h3 id={titleId} class="text-base font-semibold text-foreground">
+		<h3 id={titleId} class="text-xl font-bold tracking-tight text-foreground">
 			<button
 				type="button"
 				aria-expanded={open}
@@ -36,7 +36,7 @@
 				class="flex w-full cursor-pointer items-center gap-2 text-left transition-colors hover:text-secondary"
 			>
 				<ChevronDown
-					class="h-4 w-4 shrink-0 transition-transform motion-reduce:transition-none {open
+					class="h-5 w-5 shrink-0 transition-transform motion-reduce:transition-none {open
 						? ''
 						: '-rotate-90'}"
 					aria-hidden="true"

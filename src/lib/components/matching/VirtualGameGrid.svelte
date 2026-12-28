@@ -1,21 +1,18 @@
 <script lang="ts">
 	import { tick, untrack, type Snippet } from 'svelte';
-	import { createVirtualizer } from '@tanstack/svelte-virtual';
+	import { createWindowVirtualizer } from '@tanstack/svelte-virtual';
 	import LibraryGameCard, { CARD_COVER } from './LibraryGameCard.svelte';
 	import { CoverPreloader } from '$lib/cover-loading';
 	import type { GameCard } from '$lib/types';
 
 	let {
 		games,
-		scrollEl,
 		overlay,
 		showPrice,
 		isDimmed,
 		onSelectGame
 	}: {
 		games: GameCard[];
-		/** The element that scrolls the grid; the virtualizer reads its offset. */
-		scrollEl: HTMLDivElement | null;
 		/** Drawn over the bottom of each cover. */
 		overlay?: Snippet<[GameCard]>;
 		showPrice?: boolean;
@@ -80,9 +77,8 @@
 		}
 	}
 
-	const virtualizer = createVirtualizer<HTMLDivElement, HTMLDivElement>({
+	const virtualizer = createWindowVirtualizer<HTMLDivElement>({
 		count: 0,
-		getScrollElement: () => scrollEl,
 		estimateSize: () => rowHeight,
 		overscan: 4,
 		onChange: (instance) => trackScrollSpeed(instance.scrollOffset ?? 0)
@@ -112,19 +108,15 @@
 
 	$effect(() => () => clearTimeout(settleTimer));
 
-	/** Distance from the top of the scrolled content to the grid; it moves as content above changes. */
+	/** Distance from the top of the page to the grid; it moves as content above changes. */
 	let scrollMargin = $state(0);
 	$effect(() => {
-		const content = scrollEl?.firstElementChild;
-		if (!scrollEl || !listEl || !content) return;
-		const scroller = scrollEl;
+		if (!listEl) return;
 		const list = listEl;
 		const observer = new ResizeObserver(() => {
-			scrollMargin = Math.round(
-				list.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop
-			);
+			scrollMargin = Math.round(list.getBoundingClientRect().top + scrollY);
 		});
-		observer.observe(content);
+		observer.observe(document.body);
 		return () => observer.disconnect();
 	});
 

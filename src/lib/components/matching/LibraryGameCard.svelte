@@ -48,7 +48,7 @@
 	type="button"
 	onclick={() => onSelectGame(game)}
 	style:--i={enterOrder}
-	class="{enterOrder === null ? '' : 'reveal'} group flex flex-col overflow-hidden rounded-xl border border-border/70 bg-background/55 text-left transition-[color,background-color,border-color,opacity] [contain:layout_paint_style] hover:border-primary/70 hover:bg-background/80 focus-visible:outline-2 focus-visible:outline-ring {dimmed
+	class="{enterOrder === null ? '' : 'reveal'} group flex flex-col overflow-hidden rounded-xl border border-border/70 bg-card text-left transition-[color,background-color,border-color,opacity] [contain:layout_paint_style] hover:border-primary/70 hover:bg-surface-raised focus-visible:outline-2 focus-visible:outline-ring {dimmed
 		? 'opacity-25'
 		: ''}"
 >
