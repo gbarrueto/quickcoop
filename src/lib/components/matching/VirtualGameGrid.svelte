@@ -23,6 +23,14 @@
 		onSelectGame: (game: GameCard) => void;
 	} = $props();
 
+	/** The first cards come in one after another; those mounted later, by scrolling, do not. */
+	const ENTRANCE_MS = 1000;
+	let entering = $state(true);
+	$effect(() => {
+		const timer = setTimeout(() => (entering = false), ENTRANCE_MS);
+		return () => clearTimeout(timer);
+	});
+
 	let innerWidth = $state(0);
 	let listEl = $state<HTMLDivElement | null>(null);
 
@@ -155,8 +163,8 @@
 			style:grid-template-columns="repeat({columns}, minmax(0, 1fr))"
 			style:transform="translateY({row.start - $virtualizer.options.scrollMargin}px)"
 		>
-			{#each rows[row.index] ?? [] as game (`${game.platform}-${game.storeGameId}-${game.appId}`)}
-				<LibraryGameCard {game} deferCover={fastScroll} {overlay} {showPrice} dimmed={isDimmed?.(game)} {onSelectGame} />
+			{#each rows[row.index] ?? [] as game, column (`${game.platform}-${game.storeGameId}-${game.appId}`)}
+				<LibraryGameCard {game} enterOrder={entering ? row.index + column : null} deferCover={fastScroll} {overlay} {showPrice} dimmed={isDimmed?.(game)} {onSelectGame} />
 			{/each}
 		</div>
 	{/each}

@@ -99,7 +99,7 @@
 			</Select>
 			{#if !sessionStore.hydrated}
 				<!-- Until the session answers, show neither state: no "Sign in" flash for signed-in users. -->
-				<span class="ml-2 h-9 w-9" aria-hidden="true"></span>
+				<span class="skeleton ml-2 h-9 w-9 rounded-full" aria-hidden="true"></span>
 			{:else if sessionStore.user}
 				<button
 					type="button"

@@ -146,6 +146,15 @@ class LibraryStore {
 			readAt: query.dataUpdatedAt
 		};
 	});
+	/** The first load of a store's library, with nothing to show yet. */
+	steamLoading = $derived(Boolean(this.steamId && this.#steamLibraryQuery.current.isLoading));
+	epicLoading = $derived(
+		Boolean(
+			this.epicAccountId
+				? this.#epicLibraryQuery.current.isLoading
+				: !sessionStore.hydrated && sessionStore.epicAccountId
+		)
+	);
 	/** How many games the last Epic sync saved, or null before the library loaded. */
 	epicGameCount = $derived(
 		this.epicAccountId ? (this.#epicLibraryQuery.current.data?.gamesCount ?? null) : null

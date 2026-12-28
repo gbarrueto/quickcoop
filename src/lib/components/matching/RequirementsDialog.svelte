@@ -6,12 +6,12 @@
 	import Cpu from '@lucide/svelte/icons/cpu';
 	import EyeOff from '@lucide/svelte/icons/eye-off';
 	import Layers from '@lucide/svelte/icons/layers';
-	import Loader2 from '@lucide/svelte/icons/loader-circle';
 	import SlidersHorizontal from '@lucide/svelte/icons/sliders-horizontal';
 	import Star from '@lucide/svelte/icons/star';
 	import XCircle from '@lucide/svelte/icons/circle-x';
 	import { api, unwrap } from '$lib/api-client';
 	import { errorMessage } from '$lib/api-errors';
+	import LoadingRegion from '$lib/components/LoadingRegion.svelte';
 	import GameCover from '$lib/components/GameCover.svelte';
 	import Modal from '$lib/components/Modal.svelte';
 	import { coverImageUrl } from '$lib/domain/covers';
@@ -235,12 +235,17 @@
 					</div>
 
 					{#if isLoadingRequirements}
-						<div
-							class="flex items-center gap-2 rounded-xl border border-border/70 bg-background/40 px-4 py-5 text-xs text-muted-foreground"
+						<LoadingRegion
+							label={m.reqs_loading()}
+							class="grid grid-cols-1 gap-2 rounded-xl border border-border/70 bg-background/45 p-3.5 sm:grid-cols-2"
 						>
-							<Loader2 class="h-4 w-4 animate-spin text-primary" />
-							<span>{m.reqs_loading()}</span>
-						</div>
+							{#each ['60%', '85%', '75%', '40%', '45%', '55%'] as width, index (index)}
+								<div class="flex h-8 flex-col gap-1.5" style:--i={index}>
+									<span class="skeleton h-2.5 w-16"></span>
+									<span class="skeleton h-3.5" style:width={width}></span>
+								</div>
+							{/each}
+						</LoadingRegion>
 					{:else if requirementsError}
 						<div
 							class="flex items-center gap-2 rounded-xl border border-amber-400/35 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-200"

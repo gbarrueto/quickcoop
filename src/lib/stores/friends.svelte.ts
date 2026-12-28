@@ -289,7 +289,7 @@ class FriendsStore {
 			this.selectedRequests,
 			this.#identityQueries.current,
 			(req) => req.key,
-			(res) => (res.isLoading ? true : undefined)
+			(res) => (res.isPending ? true : undefined)
 		)
 	);
 
@@ -350,8 +350,8 @@ class FriendsStore {
 	);
 
 	isLoadingAnySelectedFriend = $derived(
-		this.#identityQueries.current.some((res) => res.isLoading) ||
-			this.#secondQueries.current.some((res) => res.isLoading)
+		this.#identityQueries.current.some((res) => res.isPending) ||
+			this.#secondQueries.current.some((res) => res.isPending)
 	);
 
 	selectedFriendNotices = $derived<FriendNotice[]>(

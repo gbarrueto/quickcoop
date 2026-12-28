@@ -5,6 +5,7 @@
 	import Plug from '@lucide/svelte/icons/plug';
 	import RefreshCw from '@lucide/svelte/icons/refresh-cw';
 	import Settings2 from '@lucide/svelte/icons/settings-2';
+	import LoadingRegion from '$lib/components/LoadingRegion.svelte';
 	import IconButton from '$lib/components/IconButton.svelte';
 	import Switch from '$lib/components/Switch.svelte';
 	import SteamFamilyControl from '$lib/components/family/SteamFamilyControl.svelte';
@@ -87,11 +88,20 @@
 	</div>
 {/snippet}
 
+{#snippet loadingLine()}
+	<LoadingRegion label={m.party_loading_library_aria()} class="py-0.5">
+		<span class="skeleton h-3.5 w-48"></span>
+	</LoadingRegion>
+{/snippet}
+
 {#snippet steamSub()}
 	{#if !sessionStore.steamId}
 		<span class="text-[13px] text-muted-foreground">{m.account_not_connected()}</span>
 	{:else}
 		{@const own = libraryStore.ownSteamRead}
+		{#if steamAccess.loading}
+			{@render loadingLine()}
+		{:else}
 		<span class="text-[13px] text-muted-foreground">
 			{steamAccess.profile
 				? m.account_name_level({ name: steamAccess.profile.name, level: steamLevel })
@@ -107,6 +117,9 @@
 			<span class="text-[13px] text-muted-foreground">
 				{formatGamesUpdated(own.gameCount, own.readAt)}
 			</span>
+		{:else if libraryStore.steamLoading}
+			{@render loadingLine()}
+		{/if}
 		{/if}
 	{/if}
 {/snippet}
@@ -144,6 +157,9 @@
 				: m.account_not_set_up(),
 			familyAction
 		)}
+		{#if familyStore.error}
+			<p role="alert" class="pl-10.5 text-[13px] text-red-300">{familyStore.error}</p>
+		{/if}
 		<SecondAccountRows store="steam" />
 	{/if}
 {/snippet}
@@ -161,6 +177,8 @@
 			<span class="text-[13px] text-muted-foreground">
 				{formatGamesUpdated(libraryStore.epicGameCount, sessionStore.epicLastSyncedAt)}
 			</span>
+		{:else if libraryStore.epicLoading}
+			{@render loadingLine()}
 		{/if}
 	{/if}
 {/snippet}

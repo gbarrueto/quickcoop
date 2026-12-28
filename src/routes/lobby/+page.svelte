@@ -7,6 +7,7 @@
 	import X from '@lucide/svelte/icons/x';
 	import AppHeader from '$lib/components/AppHeader.svelte';
 	import Avatar from '$lib/components/Avatar.svelte';
+	import LobbySkeleton from '$lib/components/lobby/LobbySkeleton.svelte';
 	import LobbyPanel from '$lib/components/lobby/LobbyPanel.svelte';
 	import PartyCarousel, { type PartyMember } from '$lib/components/lobby/PartyCarousel.svelte';
 	import { SOURCE_META } from '$lib/platforms';
@@ -90,12 +91,7 @@
 		class="mx-auto flex w-full max-w-400 min-h-0 flex-1 flex-col gap-3 px-4 pt-3 pb-4 sm:px-6 xl:gap-8 xl:px-14 xl:pt-8 xl:pb-8"
 	>
 		{#if !sessionStore.localReady || !sessionStore.canBeginMatching}
-			<div class="flex flex-1 items-center justify-center">
-				<Loader2
-					class="h-6 w-6 animate-spin text-primary motion-reduce:animate-none"
-					aria-label={m.common_loading()}
-				/>
-			</div>
+			<LobbySkeleton />
 		{:else}
 			<main class="flex min-h-0 flex-1 flex-col gap-3 xl:flex-row xl:items-stretch xl:gap-12">
 				<section
@@ -193,15 +189,15 @@
 					<div class="flex flex-wrap items-center justify-center gap-x-12 gap-y-5">
 						<div class="flex items-center gap-4 text-left">
 							{#if checking && comparing}
-								<Loader2
-									class="h-8 w-8 animate-spin text-foreground/60 motion-reduce:animate-none"
+								<span
 									aria-hidden="true"
-								/>
-								<span class="text-lg font-medium">{m.lobby_checking_libraries()}</span>
+									class="skeleton h-[clamp(58px,6.3vw,83px)] w-28 rounded-2xl"
+								></span>
+								<span role="status" class="text-lg font-medium">{m.lobby_checking_libraries()}</span>
 							{:else}
 								{#if comparing}
 									<span
-										class="text-[clamp(64px,7vw,92px)] leading-[0.9] font-bold tracking-[-0.05em] tabular-nums {sharedCount
+										class="reveal text-[clamp(64px,7vw,92px)] leading-[0.9] font-bold tracking-[-0.05em] tabular-nums {sharedCount
 											? 'text-foreground'
 											: 'text-muted-foreground'}"
 									>
@@ -267,15 +263,12 @@
 				<div class="flex shrink-0 items-center justify-between gap-3 pt-0.5 xl:hidden">
 					<div class="flex min-w-0 items-center gap-2.5 text-left">
 						{#if checking && comparing}
-							<Loader2
-								class="h-5 w-5 shrink-0 animate-spin text-foreground/60 motion-reduce:animate-none"
-								aria-hidden="true"
-							/>
-							<span class="truncate text-sm font-medium">{m.lobby_checking_libraries()}</span>
+							<span aria-hidden="true" class="skeleton h-7.5 w-12 shrink-0"></span>
+							<span role="status" class="truncate text-sm font-medium">{m.lobby_checking_libraries()}</span>
 						{:else}
 							{#if comparing}
 								<span
-									class="shrink-0 text-3xl leading-none font-bold tracking-[-0.04em] tabular-nums {sharedCount
+									class="reveal shrink-0 text-3xl leading-none font-bold tracking-[-0.04em] tabular-nums {sharedCount
 										? 'text-foreground'
 										: 'text-muted-foreground'}"
 								>
