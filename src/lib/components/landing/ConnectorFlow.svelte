@@ -156,7 +156,10 @@
 		45%,
 		100% {
 			transform: none;
-			box-shadow: 0 8px 20px oklch(10% 0.03 270 / 0.4);
+			/* The clear inset matches the lit one: without a pair, the browser cannot blend them. */
+			box-shadow:
+				inset 0 0 0 2px transparent,
+				0 8px 20px oklch(10% 0.03 270 / 0.4);
 		}
 		/* Stays lit for a moment, then fades until the next beat. */
 		53%,
