@@ -1,10 +1,10 @@
 <script lang="ts">
-	import AlertTriangle from '@lucide/svelte/icons/triangle-alert';
-	import EyeOff from '@lucide/svelte/icons/eye-off';
-	import Info from '@lucide/svelte/icons/info';
-	import Loader2 from '@lucide/svelte/icons/loader-circle';
-	import RefreshCw from '@lucide/svelte/icons/refresh-cw';
-	import X from '@lucide/svelte/icons/x';
+	import AlertTriangle from '~icons/ph/warning-fill';
+	import EyeOff from '~icons/ph/eye-slash-fill';
+	import Info from '~icons/ph/info-fill';
+	import Loader2 from '~icons/ph/circle-notch-bold';
+	import RefreshCw from '~icons/ph/arrows-clockwise-bold';
+	import X from '~icons/ph/x-bold';
 	import HelpLink from '$lib/components/help/HelpLink.svelte';
 	import { steamGuidePath } from '$lib/components/help/steam-guide-topics';
 	import TimedNotice from '$lib/components/TimedNotice.svelte';

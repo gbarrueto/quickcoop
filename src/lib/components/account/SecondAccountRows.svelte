@@ -1,6 +1,6 @@
 <script lang="ts">
-	import Plus from '@lucide/svelte/icons/plus';
-	import RefreshCw from '@lucide/svelte/icons/refresh-cw';
+	import Plus from '~icons/ph/plus-bold';
+	import RefreshCw from '~icons/ph/arrows-clockwise-bold';
 	import IconButton from '$lib/components/IconButton.svelte';
 	import TimedNotice from '$lib/components/TimedNotice.svelte';
 	import type { SecondAccount } from '$lib/api-client';

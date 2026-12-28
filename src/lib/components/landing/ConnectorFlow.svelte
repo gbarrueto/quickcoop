@@ -1,6 +1,6 @@
 <script lang="ts">
-	import Gamepad2 from '@lucide/svelte/icons/gamepad-2';
-	import Puzzle from '@lucide/svelte/icons/puzzle';
+	import Gamepad2 from '~icons/ph/game-controller-fill';
+	import Puzzle from '~icons/ph/puzzle-piece-fill';
 
 	let { stores }: { stores: ReadonlyArray<{ name: string; icon: string }> } = $props();
 

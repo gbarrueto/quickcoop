@@ -1,13 +1,13 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
-	import ArrowLeft from '@lucide/svelte/icons/arrow-left';
-	import CircleCheckBig from '@lucide/svelte/icons/circle-check-big';
-	import Globe from '@lucide/svelte/icons/globe';
-	import House from '@lucide/svelte/icons/house';
-	import LibraryBig from '@lucide/svelte/icons/library-big';
-	import Trash2 from '@lucide/svelte/icons/trash-2';
-	import Unplug from '@lucide/svelte/icons/unplug';
-	import Users from '@lucide/svelte/icons/users';
+	import ArrowLeft from '~icons/ph/arrow-left-bold';
+	import CircleCheckBig from '~icons/ph/check-circle-fill';
+	import Globe from '~icons/ph/globe-bold';
+	import House from '~icons/ph/house-fill';
+	import LibraryBig from '~icons/ph/books-fill';
+	import Trash2 from '~icons/ph/trash-fill';
+	import Unplug from '~icons/ph/plugs-fill';
+	import Users from '~icons/ph/users-fill';
 	import { runAuthPopup } from '$lib/auth-popup';
 	import { isHandheld } from '$lib/device';
 	import IconButton from '$lib/components/IconButton.svelte';

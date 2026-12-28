@@ -1,8 +1,8 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
-	import ChevronDown from '@lucide/svelte/icons/chevron-down';
-	import Plug from '@lucide/svelte/icons/plug';
-	import RefreshCw from '@lucide/svelte/icons/refresh-cw';
+	import ChevronDown from '~icons/ph/caret-down-bold';
+	import Plug from '~icons/ph/plug-fill';
+	import RefreshCw from '~icons/ph/arrows-clockwise-bold';
 	import LoadingRegion from '$lib/components/LoadingRegion.svelte';
 	import IconButton from '$lib/components/IconButton.svelte';
 	import Switch from '$lib/components/Switch.svelte';

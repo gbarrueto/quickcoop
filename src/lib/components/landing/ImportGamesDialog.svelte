@@ -1,10 +1,10 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
 	import { createQuery } from '@tanstack/svelte-query';
-	import Plus from '@lucide/svelte/icons/plus';
-	import Trash2 from '@lucide/svelte/icons/trash-2';
-	import Upload from '@lucide/svelte/icons/upload';
-	import X from '@lucide/svelte/icons/x';
+	import Plus from '~icons/ph/plus-bold';
+	import Trash2 from '~icons/ph/trash-fill';
+	import Upload from '~icons/ph/upload-simple-bold';
+	import X from '~icons/ph/x-bold';
 	import LoadingRegion from '$lib/components/LoadingRegion.svelte';
 	import GameCover from '$lib/components/GameCover.svelte';
 	import Modal from '$lib/components/Modal.svelte';

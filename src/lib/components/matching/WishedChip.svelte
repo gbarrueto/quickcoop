@@ -1,5 +1,5 @@
 <script lang="ts">
-	import Heart from '@lucide/svelte/icons/heart';
+	import Heart from '~icons/ph/heart-fill';
 	import Tooltip from '$lib/components/Tooltip.svelte';
 	import * as m from '$lib/paraglide/messages.js';
 

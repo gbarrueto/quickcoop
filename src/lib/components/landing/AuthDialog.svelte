@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
-	import Gamepad2 from '@lucide/svelte/icons/gamepad-2';
-	import Loader2 from '@lucide/svelte/icons/loader-circle';
+	import Gamepad2 from '~icons/ph/game-controller-fill';
+	import Loader2 from '~icons/ph/circle-notch-bold';
 	import Fold from '$lib/components/Fold.svelte';
 	import Modal from '$lib/components/Modal.svelte';
 	import Switch from '$lib/components/Switch.svelte';

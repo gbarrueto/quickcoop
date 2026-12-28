@@ -1,5 +1,5 @@
 <script lang="ts">
-	import Gamepad2 from '@lucide/svelte/icons/gamepad-2';
+	import Gamepad2 from '~icons/ph/game-controller-fill';
 	import { STORES, type AccountStore } from '$lib/platforms';
 
 	let { store, title, full }: { store: AccountStore; title: string; full: boolean } = $props();

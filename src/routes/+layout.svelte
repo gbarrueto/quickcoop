@@ -3,6 +3,7 @@
 	import type { Snippet } from 'svelte';
 	import { navigating } from '$app/state';
 	import { QueryClientProvider } from '@tanstack/svelte-query';
+	import rubikLatin from '@fontsource-variable/rubik/files/rubik-latin-wght-normal.woff2?url';
 	import '../app.css';
 	import EpicDialog from '$lib/components/account/EpicDialog.svelte';
 	import SteamAccessDialog from '$lib/components/account/SteamAccessDialog.svelte';
@@ -38,6 +39,7 @@
 </script>
 
 <svelte:head>
+	<link rel="preload" href={rubikLatin} as="font" type="font/woff2" crossorigin="anonymous" />
 	<title>{m.app_title()}</title>
 	<meta name="description" content={m.app_description()} />
 </svelte:head>

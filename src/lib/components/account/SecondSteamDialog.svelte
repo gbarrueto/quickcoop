@@ -1,9 +1,9 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
-	import ArrowLeft from '@lucide/svelte/icons/arrow-left';
-	import CircleCheckBig from '@lucide/svelte/icons/circle-check-big';
-	import Globe from '@lucide/svelte/icons/globe';
-	import LibraryBig from '@lucide/svelte/icons/library-big';
+	import ArrowLeft from '~icons/ph/arrow-left-bold';
+	import CircleCheckBig from '~icons/ph/check-circle-fill';
+	import Globe from '~icons/ph/globe-bold';
+	import LibraryBig from '~icons/ph/books-fill';
 	import type { SecondAccount } from '$lib/api-client';
 	import { errorMessage } from '$lib/api-errors';
 	import { isHandheld } from '$lib/device';

@@ -1,6 +1,6 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
-	import ChevronDown from '@lucide/svelte/icons/chevron-down';
+	import ChevronDown from '~icons/ph/caret-down-bold';
 	import Fold from '$lib/components/Fold.svelte';
 
 	let { title, children }: { title: string; children: Snippet } = $props();

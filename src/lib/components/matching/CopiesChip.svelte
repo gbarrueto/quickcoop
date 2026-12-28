@@ -1,5 +1,5 @@
 <script lang="ts">
-	import Copy from '@lucide/svelte/icons/copy';
+	import Copy from '~icons/ph/copy-fill';
 	import Tooltip from '$lib/components/Tooltip.svelte';
 	import * as m from '$lib/paraglide/messages.js';
 

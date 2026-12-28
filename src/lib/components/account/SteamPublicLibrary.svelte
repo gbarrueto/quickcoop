@@ -1,5 +1,5 @@
 <script lang="ts">
-	import RefreshCw from '@lucide/svelte/icons/refresh-cw';
+	import RefreshCw from '~icons/ph/arrows-clockwise-bold';
 	import HelpLink from '$lib/components/help/HelpLink.svelte';
 	import { formatGameCount } from '$lib/format';
 	import * as m from '$lib/paraglide/messages.js';

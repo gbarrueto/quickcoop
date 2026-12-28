@@ -1,12 +1,12 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
-	import ChevronDown from '@lucide/svelte/icons/chevron-down';
-	import Gamepad2 from '@lucide/svelte/icons/gamepad-2';
-	import Globe from '@lucide/svelte/icons/globe';
-	import LibraryBig from '@lucide/svelte/icons/library-big';
-	import LogIn from '@lucide/svelte/icons/log-in';
-	import LogOut from '@lucide/svelte/icons/log-out';
-	import Users from '@lucide/svelte/icons/users';
+	import ChevronDown from '~icons/ph/caret-down-bold';
+	import Gamepad2 from '~icons/ph/game-controller-fill';
+	import Globe from '~icons/ph/globe-bold';
+	import LibraryBig from '~icons/ph/books-fill';
+	import LogIn from '~icons/ph/sign-in-bold';
+	import LogOut from '~icons/ph/sign-out-bold';
+	import Users from '~icons/ph/users-fill';
 	import { page } from '$app/state';
 	import Avatar from '$lib/components/Avatar.svelte';
 	import Select from '$lib/components/Select.svelte';

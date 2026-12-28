@@ -1,7 +1,7 @@
 <script lang="ts">
-	import Filter from '@lucide/svelte/icons/funnel';
-	import Sparkles from '@lucide/svelte/icons/sparkles';
-	import Users from '@lucide/svelte/icons/users';
+	import Filter from '~icons/ph/funnel-fill';
+	import Sparkles from '~icons/ph/sparkle-fill';
+	import Users from '~icons/ph/users-fill';
 	import IconButton from '$lib/components/IconButton.svelte';
 	import PartyBar from './PartyBar.svelte';
 	import SortSelect from './SortSelect.svelte';

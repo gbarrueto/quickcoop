@@ -1,4 +1,5 @@
 @import 'tailwindcss';
+@import '@fontsource-variable/rubik';
 
 :root {
 	--app-header-h: 3.5rem;
@@ -13,8 +14,10 @@
 }
 
 @theme {
-	--font-sans: 'Geist', ui-sans-serif, system-ui, sans-serif;
-	--font-mono: 'Geist Mono', ui-monospace, monospace;
+	/* Rubik has no Japanese: the system's own comes next. */
+	--font-sans:
+		'Rubik Variable', 'Hiragino Sans', 'Yu Gothic UI', 'Noto Sans JP', ui-sans-serif, system-ui,
+		sans-serif;
 	--color-background: oklch(21.299% 0.05261 268.781);
 	--color-foreground: oklch(0.95 0.008 268);
 	--color-surface-raised: oklch(25% 0.05 268);

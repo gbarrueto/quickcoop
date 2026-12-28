@@ -1,6 +1,6 @@
 <script lang="ts">
-	import Lock from '@lucide/svelte/icons/lock';
-	import UserPlus from '@lucide/svelte/icons/user-plus';
+	import Lock from '~icons/ph/lock-simple-fill';
+	import UserPlus from '~icons/ph/user-plus-fill';
 	import Avatar from '$lib/components/Avatar.svelte';
 	import Tooltip from '$lib/components/Tooltip.svelte';
 	import * as m from '$lib/paraglide/messages.js';

@@ -1,5 +1,5 @@
 <script lang="ts">
-	import Monitor from '@lucide/svelte/icons/monitor';
+	import Monitor from '~icons/ph/monitor-fill';
 	import HelpLink from '$lib/components/help/HelpLink.svelte';
 	import { isHandheld } from '$lib/device';
 	import * as m from '$lib/paraglide/messages.js';

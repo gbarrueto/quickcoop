@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
-	import Settings2 from '@lucide/svelte/icons/settings-2';
+	import Settings2 from '~icons/ph/sliders-horizontal-bold';
 	import IconButton from '$lib/components/IconButton.svelte';
 	import AppHeader from '$lib/components/AppHeader.svelte';
 	import Avatar from '$lib/components/Avatar.svelte';

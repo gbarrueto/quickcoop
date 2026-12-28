@@ -1,13 +1,13 @@
 <script lang="ts">
 	import TimedNotice from '$lib/components/TimedNotice.svelte';
-	import Check from '@lucide/svelte/icons/check';
-	import Link2 from '@lucide/svelte/icons/link-2';
-	import Lock from '@lucide/svelte/icons/lock';
-	import Plus from '@lucide/svelte/icons/plus';
-	import Send from '@lucide/svelte/icons/send';
-	import UserPlus from '@lucide/svelte/icons/user-plus';
-	import Users from '@lucide/svelte/icons/users';
-	import X from '@lucide/svelte/icons/x';
+	import Check from '~icons/ph/check-bold';
+	import Link2 from '~icons/ph/link-bold';
+	import Lock from '~icons/ph/lock-simple-fill';
+	import Plus from '~icons/ph/plus-bold';
+	import Send from '~icons/ph/paper-plane-tilt-fill';
+	import UserPlus from '~icons/ph/user-plus-fill';
+	import Users from '~icons/ph/users-fill';
+	import X from '~icons/ph/x-bold';
 	import IconButton from '$lib/components/IconButton.svelte';
 	import SearchField from '$lib/components/SearchField.svelte';
 	import HelpLink from '$lib/components/help/HelpLink.svelte';

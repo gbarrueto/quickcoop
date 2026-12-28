@@ -1,6 +1,6 @@
 <script lang="ts" module>
-	import Check from '@lucide/svelte/icons/check';
-	import Lock from '@lucide/svelte/icons/lock';
+	import Check from '~icons/ph/check-bold';
+	import Lock from '~icons/ph/lock-simple-fill';
 
 	export { node };
 </script>
@@ -37,7 +37,7 @@
 			: ''}"
 	>
 		{#if reached}
-			<Check class="h-4.5 w-4.5" strokeWidth={3} aria-hidden="true" />
+			<Check class="h-4.5 w-4.5" aria-hidden="true" />
 		{:else}
 			<Lock class="h-4 w-4" aria-hidden="true" />
 		{/if}

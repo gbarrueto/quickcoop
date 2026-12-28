@@ -1,6 +1,7 @@
 import { paraglideVitePlugin } from '@inlang/paraglide-js';
 import { sveltekit } from '@sveltejs/kit/vite';
 import tailwindcss from '@tailwindcss/vite';
+import icons from 'unplugin-icons/vite';
 import { loadEnv } from 'vite';
 import { defineConfig } from 'vitest/config';
 
@@ -44,7 +45,12 @@ export default defineConfig(({ mode, command }) => {
 		...(simulated && {
 			server: { host: SIMULATED_HOST, port: SIMULATED_PORT, strictPort: true }
 		}),
-		plugins: [paraglideVitePlugin({ project: './project.inlang' }), tailwindcss(), sveltekit()],
+		plugins: [
+			paraglideVitePlugin({ project: './project.inlang' }),
+			tailwindcss(),
+			sveltekit(),
+			icons({ compiler: 'svelte', scale: 0 })
+		],
 		test: {
 			environment: 'node',
 			include: ['tests/**/*.test.ts']

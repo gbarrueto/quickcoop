@@ -2,10 +2,10 @@
 	import { goto } from '$app/navigation';
 	import { prefersReducedMotion } from 'svelte/motion';
 	import { createQuery } from '@tanstack/svelte-query';
-	import CircleCheckBig from '@lucide/svelte/icons/circle-check-big';
-	import ChevronDown from '@lucide/svelte/icons/chevron-down';
-	import Link2Off from '@lucide/svelte/icons/link-2-off';
-	import Upload from '@lucide/svelte/icons/upload';
+	import CircleCheckBig from '~icons/ph/check-circle-fill';
+	import ChevronDown from '~icons/ph/caret-down-bold';
+	import Link2Off from '~icons/ph/link-break-bold';
+	import Upload from '~icons/ph/upload-simple-bold';
 	import { api, unwrap } from '$lib/api-client';
 	import { sessionStore } from '$lib/stores/session.svelte';
 	import { STORES } from '$lib/platforms';

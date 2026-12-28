@@ -1,6 +1,6 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
-	import X from '@lucide/svelte/icons/x';
+	import X from '~icons/ph/x-bold';
 	import * as m from '$lib/paraglide/messages.js';
 
 	let {

@@ -1,10 +1,10 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
-	import ArrowRight from '@lucide/svelte/icons/arrow-right';
-	import Loader2 from '@lucide/svelte/icons/loader-circle';
-	import Lock from '@lucide/svelte/icons/lock';
-	import UserPlus from '@lucide/svelte/icons/user-plus';
-	import X from '@lucide/svelte/icons/x';
+	import ArrowRight from '~icons/ph/arrow-right-bold';
+	import Loader2 from '~icons/ph/circle-notch-bold';
+	import Lock from '~icons/ph/lock-simple-fill';
+	import UserPlus from '~icons/ph/user-plus-fill';
+	import X from '~icons/ph/x-bold';
 	import AppHeader from '$lib/components/AppHeader.svelte';
 	import Avatar from '$lib/components/Avatar.svelte';
 	import LobbySkeleton from '$lib/components/lobby/LobbySkeleton.svelte';

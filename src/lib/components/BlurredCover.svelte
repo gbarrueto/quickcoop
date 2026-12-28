@@ -9,7 +9,7 @@
 
 	const WIDTH = 480;
 	const HEIGHT = 270;
-	const BLUR_PX = 4;
+	const BLUR_PX = 6;
 
 	let ready = $state(false);
 

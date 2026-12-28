@@ -1,5 +1,5 @@
 <script lang="ts">
-	import ExternalLink from '@lucide/svelte/icons/external-link';
+	import ExternalLink from '~icons/ph/arrow-square-out-bold';
 	import * as m from '$lib/paraglide/messages.js';
 	import { STORES, type StoreId } from '$lib/platforms';
 

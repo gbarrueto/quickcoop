@@ -1,9 +1,9 @@
 <script lang="ts">
-	import ArrowDownAZ from '@lucide/svelte/icons/arrow-down-a-z';
-	import ArrowUpDown from '@lucide/svelte/icons/arrow-up-down';
-	import Clock from '@lucide/svelte/icons/clock';
-	import Star from '@lucide/svelte/icons/star';
-	import Tag from '@lucide/svelte/icons/tag';
+	import ArrowDownAZ from '~icons/ph/sort-ascending-bold';
+	import ArrowUpDown from '~icons/ph/arrows-down-up-bold';
+	import Clock from '~icons/ph/clock-fill';
+	import Star from '~icons/ph/star-fill';
+	import Tag from '~icons/ph/tag-fill';
 	import Select from '$lib/components/Select.svelte';
 	import Tooltip from '$lib/components/Tooltip.svelte';
 	import { GAME_SORTS, type GameSort } from '$lib/domain/matching';

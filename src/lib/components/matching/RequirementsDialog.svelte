@@ -1,14 +1,14 @@
 <script lang="ts">
 	import { browser } from '$app/environment';
 	import { createQuery } from '@tanstack/svelte-query';
-	import AlertTriangle from '@lucide/svelte/icons/triangle-alert';
-	import CheckCircle2 from '@lucide/svelte/icons/circle-check';
-	import Cpu from '@lucide/svelte/icons/cpu';
-	import EyeOff from '@lucide/svelte/icons/eye-off';
-	import Layers from '@lucide/svelte/icons/layers';
-	import SlidersHorizontal from '@lucide/svelte/icons/sliders-horizontal';
-	import Star from '@lucide/svelte/icons/star';
-	import XCircle from '@lucide/svelte/icons/circle-x';
+	import AlertTriangle from '~icons/ph/warning-fill';
+	import CheckCircle2 from '~icons/ph/check-circle-fill';
+	import Cpu from '~icons/ph/cpu-fill';
+	import EyeOff from '~icons/ph/eye-slash-fill';
+	import Layers from '~icons/ph/stack-fill';
+	import SlidersHorizontal from '~icons/ph/sliders-horizontal-bold';
+	import Star from '~icons/ph/star-fill';
+	import XCircle from '~icons/ph/x-circle-fill';
 	import { api, unwrap } from '$lib/api-client';
 	import { errorMessage } from '$lib/api-errors';
 	import LoadingRegion from '$lib/components/LoadingRegion.svelte';

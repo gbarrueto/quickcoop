@@ -1,7 +1,7 @@
-import EyeOff from '@lucide/svelte/icons/eye-off';
-import House from '@lucide/svelte/icons/house';
-import MonitorSmartphone from '@lucide/svelte/icons/monitor-smartphone';
-import UserPlus from '@lucide/svelte/icons/user-plus';
+import EyeOff from '~icons/ph/eye-slash-fill';
+import House from '~icons/ph/house-fill';
+import MonitorSmartphone from '~icons/ph/devices-fill';
+import UserPlus from '~icons/ph/user-plus-fill';
 import * as m from '$lib/paraglide/messages.js';
 
 /** What an account adds to using the app without one. */

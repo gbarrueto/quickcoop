@@ -1,6 +1,6 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
-	import Gamepad2 from '@lucide/svelte/icons/gamepad-2';
+	import Gamepad2 from '~icons/ph/game-controller-fill';
 	import type { RunningAuthPopup } from '$lib/auth-popup';
 	import { isHandheld } from '$lib/device';
 	import * as m from '$lib/paraglide/messages.js';

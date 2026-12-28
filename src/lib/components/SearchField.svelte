@@ -1,7 +1,7 @@
 <script lang="ts">
-	import Loader2 from '@lucide/svelte/icons/loader-circle';
-	import Search from '@lucide/svelte/icons/search';
-	import X from '@lucide/svelte/icons/x';
+	import Loader2 from '~icons/ph/circle-notch-bold';
+	import Search from '~icons/ph/magnifying-glass-bold';
+	import X from '~icons/ph/x-bold';
 	import * as m from '$lib/paraglide/messages.js';
 
 	let {

@@ -1,8 +1,8 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
-	import ExternalLink from '@lucide/svelte/icons/external-link';
-	import Gamepad2 from '@lucide/svelte/icons/gamepad-2';
-	import Sparkles from '@lucide/svelte/icons/sparkles';
+	import ExternalLink from '~icons/ph/arrow-square-out-bold';
+	import Gamepad2 from '~icons/ph/game-controller-fill';
+	import Sparkles from '~icons/ph/sparkle-fill';
 	import LoadingRegion from '$lib/components/LoadingRegion.svelte';
 	import GameCover from '$lib/components/GameCover.svelte';
 	import Modal from '$lib/components/Modal.svelte';
