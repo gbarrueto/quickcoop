@@ -22,6 +22,7 @@ import {
 } from '../db/steam-access';
 import { deleteSteamFamily } from '../db/steam-family';
 import type { ServerDeps } from '../deps';
+import { clearSteamProfileImage } from '../profile-image';
 import {
 	STEAM_PRICE_BATCH,
 	buildSteamGameDetails,
@@ -139,7 +140,8 @@ export async function withQcoopFriends(deps: ServerDeps, friends: SteamFriend[])
 		...f,
 		isPrivate: f.isPrivate && !withSavedGames.has(f.steamId),
 		qcoopUserId: qcoopBySteamId.get(f.steamId)?.userId ?? null,
-		qcoopUsername: qcoopBySteamId.get(f.steamId)?.username ?? null
+		qcoopUsername: qcoopBySteamId.get(f.steamId)?.username ?? null,
+		qcoopProfileImage: qcoopBySteamId.get(f.steamId)?.profileImage ?? null
 	}));
 }
 
@@ -198,7 +200,11 @@ export const steam = mountSteamPopupRoutes(new Hono<ApiEnv>(), {
 	onVerified: async (c, steamId, reply) => {
 		const userId = c.get('userId');
 		if (userId) {
+			const prevSteamId = await getLinkedAccountId(c.var.deps, userId, 'steam');
 			await saveExternalAccount(c.var.deps, userId, 'steam', steamId);
+			if (prevSteamId && prevSteamId !== steamId) {
+				await clearSteamProfileImage(c.var.deps, userId);
+			}
 		} else {
 			setHttpOnlyCookie(c, STEAM_PROOF_COOKIE, signSteamProof(steamId), STEAM_PROOF_TTL_SECONDS);
 		}
@@ -246,9 +252,10 @@ export const steam = mountSteamPopupRoutes(new Hono<ApiEnv>(), {
 		const userId = c.get('userId');
 		if (userId) {
 			await deleteExternalAccount(deps, userId, 'steam');
-			// The family and the saved read belong to the user's own Steam account.
+			// The family, saved read and Steam-sourced avatar belong to the user's own Steam account.
 			await deleteSteamFamily(deps, userId);
 			await deleteSteamAccess(deps, userId);
+			await clearSteamProfileImage(deps, userId);
 		}
 		deleteCookie(c, STEAM_PROOF_COOKIE, { path: '/' });
 		return c.json({ success: true });

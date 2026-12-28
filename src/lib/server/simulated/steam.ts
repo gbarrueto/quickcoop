@@ -45,6 +45,12 @@ function unauthorized(): Response {
 	return new Response(null, { status: 401 });
 }
 
+function simulatedAvatarUrl(steamId: string): string {
+	const hue = Number(steamId.slice(-4)) % 360;
+	const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><rect width="64" height="64" fill="hsl(${hue} 55% 42%)"/></svg>`;
+	return `data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}`;
+}
+
 function appDetails(appId: number, game: SimulatedGame, onlyPrice: boolean) {
 	const formatted = `$${(game.price / 100).toFixed(2)}`;
 	const price =
@@ -158,6 +164,7 @@ export function createSimulatedSteam(
 								{
 									steamid: id,
 									personaname: player.name,
+									avatarfull: simulatedAvatarUrl(id),
 									communityvisibilitystate: player.visibility === 'private' ? 1 : 3
 								}
 							];

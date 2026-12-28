@@ -3,6 +3,7 @@
 	import * as m from '$lib/paraglide/messages.js';
 	import { sessionStore } from '$lib/stores/session.svelte';
 	import AccountSection from './AccountSection.svelte';
+	import ProfileImagePicker from './ProfileImagePicker.svelte';
 
 	let nameDraft = $state('');
 
@@ -17,6 +18,7 @@
 
 <AccountSection title={m.account_profile_title()} description={m.account_profile_desc()}>
 	{#if sessionStore.user}
+		<ProfileImagePicker user={sessionStore.user} />
 		<form
 			class="flex flex-col gap-2"
 			onsubmit={(event) => {

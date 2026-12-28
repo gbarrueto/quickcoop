@@ -3,6 +3,7 @@ import { getAuth } from '../auth';
 import { saveExternalAccount, saveSecondaryAccount } from '../db/accounts';
 import { writeSteamFamily } from '../db/steam-family';
 import { createServerDeps, type ServerDeps } from '../deps';
+import { createMemoryImageStore } from '../image-store';
 import { fetchSteamFamilyWithToken } from '../providers/steam-access';
 import { GAMES, SCENARIOS } from './scenarios';
 import { createSimulatedSteam, simulatedSteamId, webToken } from './steam';
@@ -18,6 +19,7 @@ export async function createSimulatedDeps(): Promise<ServerDeps> {
 	const deps = createServerDeps({
 		client: createClient({ url: ':memory:' }),
 		fetch: createSimulatedSteam(SCENARIOS, GAMES),
+		imageStore: createMemoryImageStore(),
 		migrate: true
 	});
 	await deps.ready();

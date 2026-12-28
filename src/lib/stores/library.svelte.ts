@@ -185,7 +185,8 @@ class LibraryStore {
 						avatar: friend.avatar,
 						isPrivate: friend.isPrivate,
 						qcoopUserId: friend.qcoopUserId ?? null,
-						qcoopUsername: friend.qcoopUsername ?? null
+						qcoopUsername: friend.qcoopUsername ?? null,
+						qcoopProfileImage: friend.qcoopProfileImage ?? null
 					})
 				)
 			: []
@@ -203,7 +204,8 @@ class LibraryStore {
 						displayName: friend.displayName,
 						avatar: null,
 						qcoopUserId: friend.qcoopUserId,
-						qcoopUsername: friend.qcoopUsername
+						qcoopUsername: friend.qcoopUsername,
+						qcoopProfileImage: friend.qcoopProfileImage ?? null
 					})
 				)
 			: []

@@ -8,6 +8,7 @@
 	import LogOut from '@lucide/svelte/icons/log-out';
 	import Users from '@lucide/svelte/icons/users';
 	import { page } from '$app/state';
+	import Avatar from '$lib/components/Avatar.svelte';
 	import Select from '$lib/components/Select.svelte';
 	import { getInitials } from '$lib/domain/friends';
 	import * as m from '$lib/paraglide/messages.js';
@@ -115,9 +116,15 @@
 					aria-label={m.nav_account()}
 					title={m.nav_account()}
 					aria-current={page.url.pathname === '/account' ? 'page' : undefined}
-					class="avatar-link ml-2 flex h-9 w-9 items-center justify-center rounded-full bg-secondary text-sm font-semibold text-background"
+					class="avatar-link ml-2 flex h-9 w-9 rounded-full"
 				>
-					{getInitials(sessionStore.user.name)}
+					<Avatar
+						seed={sessionStore.user.id}
+						initials={getInitials(sessionStore.user.name)}
+						url={sessionStore.user.profileImage}
+						background="var(--color-secondary)"
+						class="h-9 w-9 text-sm text-background"
+					/>
 				</a>
 			{:else}
 				<button

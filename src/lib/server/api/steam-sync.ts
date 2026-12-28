@@ -10,6 +10,7 @@ import { deleteSteamAccess, getSteamAccessSummary, saveSteamAccess } from '../db
 import { deleteSteamFamily, getSteamFamily, writeSteamFamily } from '../db/steam-family';
 import type { ServerDeps } from '../deps';
 import { DomainError } from '../errors';
+import { refreshSteamProfileImage } from '../profile-image';
 import { describeSteamFriends, fetchSteamProfiles, forgetSteamFriendIds } from '../providers/steam';
 import {
 	fetchSteamFamilyWithToken,
@@ -123,6 +124,9 @@ export const steamSync = new Hono<ApiEnv>()
 			getSteamAccessSummary(c.var.deps, c.get('userId')),
 			fetchSteamProfiles(c.var.deps, [c.get('steamId')]).catch(() => [])
 		]);
+		if (profile?.avatar) {
+			await refreshSteamProfileImage(c.var.deps, c.get('userId'), profile.avatar).catch(() => {});
+		}
 		return c.json({
 			access,
 			profile: profile ? { name: profile.name, avatar: profile.avatar } : null

@@ -44,7 +44,7 @@
 			id: 'self',
 			name: m.common_you(),
 			initials: getInitials(sessionStore.user?.name ?? m.common_you()),
-			avatarUrl: null,
+			avatarUrl: sessionStore.user?.profileImage ?? null,
 			platforms: ownPlatforms,
 			counts: matchingStore.partySourceCounts.self ?? {},
 			status: libraryStore.isAnyLibraryLoading ? 'loading' : 'ready',

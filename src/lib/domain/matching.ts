@@ -177,6 +177,11 @@ function mergeIdentityEntry(base: IdentityRef, incoming: IdentityRef): IdentityR
 		avatar: incoming.avatar ?? base.avatar ?? null,
 		qcoopUserId: incoming.qcoopUserId ?? base.qcoopUserId ?? null,
 		qcoopUsername: incoming.qcoopUsername ?? base.qcoopUsername ?? null,
+		// Null means the friend has no image now, so an older one must not come back.
+		qcoopProfileImage:
+			incoming.qcoopProfileImage === undefined
+				? (base.qcoopProfileImage ?? null)
+				: incoming.qcoopProfileImage,
 		isPrivate: incoming.isPrivate ?? base.isPrivate
 	};
 }
