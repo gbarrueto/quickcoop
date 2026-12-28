@@ -537,6 +537,7 @@ Extensión MV3 publicada en Chrome Web Store (mismo id que la antigua extensión
 | 2026-12-27 | Recomendaciones por lista de deseados de Steam (`POST /api/steam/wishlists`): leídas en vivo con `IWishlistService/GetWishlist/v1` sin persistir en base, `kv_cache`, IndexedDB ni `localStorage` (solo caché breve en memoria del proceso tras validar `canSeeSteamLibrary` por cada cuenta), con visibilidad de dueño y de quien mira, y dominio puro (`buildWishlistRecommendations`) que cuenta una vez a cada amigo con cuentas unidas y excluye jugables por todos, gratis, no co-op, `almostOwnedGames` y "No disponible" | `feat/wishlist-interest` |
 | 2026-12-27 | En teléfonos y tabletas el acceso completo a Steam no se ofrece y se remite al PC; Epic sigue disponible con el código pegado. Se detecta por el navegador, porque una ventana angosta en un PC sí puede usar la extensión | `feat/mobile-connection` |
 | 2026-12-27 | El diálogo de Epic (`EpicDialog`, también para cuentas adicionales) usa las piezas del de Steam: `ConnectBand`, `ConnectorOption`, `SyncHeader`, `SyncStatus` y `ShowStepsSwitch`. Los dos comparten la preferencia de mostrar instrucciones, guardada como `showSteamSteps` para no perder la elección existente | `feat/epic-dialog` |
+| 2026-12-27 | "Tus cuentas" del lobby muestra el estado de cada tienda y su forma de conectarla o sincronizarla; no se pueden excluir tiendas de la comparación. La familia de Steam se configura solo en `/account` | `feat/lobby-stores` |
 
 ### Pendiente conocido
 

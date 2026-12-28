@@ -28,6 +28,16 @@
 			.filter((member) => member.steamId !== sessionStore.steamId)
 			.map((member) => member.name)
 	);
+	let familySubtitle = $derived.by(() => {
+		const members = m.account_family_with({ names: familyNames.join(', ') });
+		const hidden = familyStore.own?.enabled ? familyStore.privateMembers.length : 0;
+		if (hidden === 0) return members;
+		const libraries =
+			hidden === 1
+				? m.lobby_private_library_one()
+				: m.lobby_private_library_many({ count: hidden });
+		return `${members} · ${libraries}`;
+	});
 	let importSubtitle = $derived(
 		sessionStore.importedGames.length === 1
 			? m.account_imported_count_one()
@@ -130,7 +140,7 @@
 		{@render subRow(
 			m.family_title(),
 			familyStore.own
-				? m.account_family_with({ names: familyNames.join(', ') })
+				? familySubtitle
 				: m.account_not_set_up(),
 			familyAction
 		)}
