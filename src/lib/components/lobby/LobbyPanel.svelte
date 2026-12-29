@@ -143,10 +143,12 @@
 	</section>
 
 	<section aria-labelledby="lobby-friends" class="flex flex-col gap-2.5 xl:gap-3">
-		<h2 id="lobby-friends" class="px-1 text-xl font-bold tracking-tight max-xl:text-base">
-			{m.lobby_friends()}
-		</h2>
-
-		<FriendList pageScroll />
+		<FriendList pageScroll>
+			{#snippet heading()}
+				<h2 id="lobby-friends" class="px-1 text-xl font-bold tracking-tight max-xl:text-base">
+					{m.lobby_friends()}
+				</h2>
+			{/snippet}
+		</FriendList>
 	</section>
 </aside>
