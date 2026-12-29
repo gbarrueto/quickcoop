@@ -705,6 +705,7 @@
 	"api_err_account_duplicate_own_second": "This {store} account is one of your additional accounts. Remove it there first.",
 	"api_err_steam_connect_first": "Connect your Steam account again to load Steam libraries.",
 	"api_err_steam_not_friend": "You can only see the Steam games of your own accounts and of your Steam friends.",
+	"api_err_ratings_failed": "Failed to load ratings.",
 	"api_err_steam_library_failed": "Failed to load Steam library.",
 	"api_err_steam_friends_failed": "Failed to load Steam friends.",
 	"api_err_steam_reqs_not_found": "No minimum PC requirements found for this game.",

@@ -82,6 +82,19 @@ const itadLookupSchema = z.object({
 	game: z.object({ id: optStr }).optional().catch(undefined)
 });
 
+const itadInfoSchema = z.object({
+	reviews: z
+		.array(
+			z.object({
+				score: z.number().nullish().catch(null),
+				source: optStr,
+				count: z.number().nullish().catch(null)
+			})
+		)
+		.optional()
+		.catch(undefined)
+});
+
 const itadAmountSchema = z
 	.object({ amount: optNum, amountInt: optNum, currency: optStr })
 	.optional()
@@ -137,10 +150,15 @@ async function getIgdbAccessToken(
 	return value;
 }
 
-async function fetchIgdbMetadata(
-	deps: ServerDeps,
-	title: string
-): Promise<Omit<EnrichedMetadata, 'price'> | null> {
+function igdbRating(game: z.infer<typeof igdbResponseSchema>[number] | undefined): number | null {
+	const rating = game?.total_rating;
+	return rating != null && Number.isFinite(rating)
+		? Math.max(0, Math.min(100, Math.round(rating)))
+		: null;
+}
+
+/** IGDB's results for a title, or null when it did not answer. */
+async function searchIgdb(deps: ServerDeps, title: string) {
 	const clientId = process.env.IGDB_CLIENT_ID?.trim();
 	const clientSecret = process.env.IGDB_CLIENT_SECRET?.trim();
 	const sanitized = title.replace(/["\\]/g, ' ').trim();
@@ -167,11 +185,19 @@ async function fetchIgdbMetadata(
 		timeoutMs: ENRICH_TIMEOUT_MS
 	});
 	const parsed = igdbResponseSchema.safeParse(raw);
-	if (!parsed.success || parsed.data.length === 0) return null;
+	return parsed.success ? parsed.data : null;
+}
+
+async function fetchIgdbMetadata(
+	deps: ServerDeps,
+	title: string
+): Promise<Omit<EnrichedMetadata, 'price'> | null> {
+	const results = await searchIgdb(deps, title);
+	if (!results || results.length === 0) return null;
 
 	const targetNorm = normalizeGameName(title);
-	const match =
-		parsed.data.find((r) => r.name && normalizeGameName(r.name) === targetNorm) ?? parsed.data[0];
+	const sameTitle = results.find((r) => r.name && normalizeGameName(r.name) === targetNorm);
+	const match = sameTitle ?? results[0];
 
 	const mps = match.multiplayer_modes ?? [];
 	const { tags, coopModes } = normalizeTagsAndCoop(
@@ -184,12 +210,8 @@ async function fetchIgdbMetadata(
 		]
 	);
 
-	const rating =
-		match.total_rating != null && Number.isFinite(match.total_rating)
-			? Math.max(0, Math.min(100, Math.round(match.total_rating)))
-			: null;
-
-	return { tags, coopModes, rating };
+	// The closest search result can be another game: good enough for genres, not for a rating.
+	return { tags, coopModes, rating: igdbRating(sameTitle) };
 }
 
 function toCents(amount?: { amount?: number; amountInt?: number }): number | undefined {
@@ -198,22 +220,83 @@ function toCents(amount?: { amount?: number; amountInt?: number }): number | und
 	);
 }
 
+/** ITAD's id for a game: null when it has none, undefined when it did not answer. */
+async function findItadGame(
+	deps: ServerDeps,
+	apiKey: string,
+	game: { title: string; steamAppId?: number | null }
+): Promise<string | null | undefined> {
+	const url = new URL(`${ITAD_BASE_URL}/games/lookup/v1`);
+	url.searchParams.set('key', apiKey);
+	if (game.steamAppId) url.searchParams.set('appid', String(game.steamAppId));
+	else url.searchParams.set('title', game.title.trim());
+
+	const raw = await fetchJson<unknown>(deps, url, { timeoutMs: ENRICH_TIMEOUT_MS });
+	const lookup = itadLookupSchema.safeParse(raw);
+	if (!lookup.success || lookup.data.found === undefined) return undefined;
+	return lookup.data.found ? (lookup.data.game?.id ?? null) : null;
+}
+
+/** Whether a rating can be looked up at all. */
+export function hasRatingSource(): boolean {
+	return hasIgdbConfig() || Boolean(process.env.ITAD_API_KEY?.trim());
+}
+
+/** A rating, or null; `answered` is false when the source could not say. */
+type RatingLookup = { answered: boolean; rating: number | null };
+
+const MIN_PLAYER_REVIEWS = 20;
+
+/**
+ * The critics' score, like the one Steam gives for its games, or else the share of positive
+ * player reviews on Steam.
+ */
+export async function fetchItadRating(
+	deps: ServerDeps,
+	game: { title: string; steamAppId?: number | null }
+): Promise<RatingLookup> {
+	const apiKey = process.env.ITAD_API_KEY?.trim();
+	if (!apiKey || !game.title.trim()) return { answered: true, rating: null };
+	const id = await findItadGame(deps, apiKey, game);
+	if (!id) return { answered: id === null, rating: null };
+
+	const url = new URL(`${ITAD_BASE_URL}/games/info/v2`);
+	url.searchParams.set('key', apiKey);
+	url.searchParams.set('id', id);
+	const info = itadInfoSchema.safeParse(
+		await fetchJson<unknown>(deps, url, { timeoutMs: ENRICH_TIMEOUT_MS })
+	);
+	if (!info.success) return { answered: false, rating: null };
+
+	const of = (source: string) => info.data.reviews?.find((review) => review.source === source);
+	const players = of('Steam');
+	const score =
+		of('Metascore')?.score ??
+		((players?.count ?? 0) >= MIN_PLAYER_REVIEWS ? players?.score : null) ??
+		null;
+	return {
+		answered: true,
+		rating: score !== null && score > 0 && score <= 100 ? Math.round(score) : null
+	};
+}
+
+/** IGDB's rating for a game with exactly this title. */
+export async function fetchIgdbRating(deps: ServerDeps, title: string): Promise<RatingLookup> {
+	if (!hasIgdbConfig()) return { answered: true, rating: null };
+	const results = await searchIgdb(deps, title);
+	const target = normalizeGameName(title);
+	const sameTitle = results?.find((game) => game.name && normalizeGameName(game.name) === target);
+	return { answered: results !== null, rating: igdbRating(sameTitle) };
+}
+
 async function fetchItadPrice(
 	deps: ServerDeps,
 	title: string,
 	provider: 'steam' | 'epic'
 ): Promise<GamePrice | null> {
 	const apiKey = process.env.ITAD_API_KEY?.trim();
-	const trimmed = title.trim();
-	if (!apiKey || !trimmed) return null;
-
-	const lookupUrl = new URL(`${ITAD_BASE_URL}/games/lookup/v1`);
-	lookupUrl.searchParams.set('key', apiKey);
-	lookupUrl.searchParams.set('title', trimmed);
-
-	const lookupRaw = await fetchJson<unknown>(deps, lookupUrl, { timeoutMs: ENRICH_TIMEOUT_MS });
-	const lookup = itadLookupSchema.safeParse(lookupRaw);
-	const gameId = lookup.success && lookup.data.found ? lookup.data.game?.id : undefined;
+	if (!apiKey || !title.trim()) return null;
+	const gameId = await findItadGame(deps, apiKey, { title });
 	if (!gameId) return null;
 
 	const shopId = ITAD_SHOP_IDS[provider];

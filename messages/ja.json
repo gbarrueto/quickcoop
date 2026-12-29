@@ -705,6 +705,7 @@
 	"api_err_account_duplicate_own_second": "この{store}アカウントは追加アカウントとして登録されています。先にそちらから削除してください。",
 	"api_err_steam_connect_first": "Steamライブラリを読み込むには、もう一度Steamアカウントを連携してください。",
 	"api_err_steam_not_friend": "自分自身のアカウントとSteamフレンドのゲームのみ閲覧できます。",
+	"api_err_ratings_failed": "評価を読み込めませんでした。",
 	"api_err_steam_library_failed": "Steamライブラリを読み込めませんでした。",
 	"api_err_steam_friends_failed": "Steamのフレンドを読み込めませんでした。",
 	"api_err_steam_reqs_not_found": "このゲームのPC最低動作環境は見つかりませんでした。",

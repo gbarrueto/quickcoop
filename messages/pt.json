@@ -705,6 +705,7 @@
 	"api_err_account_duplicate_own_second": "Esta conta de {store} é uma das suas contas adicionais. Remova-a lá primeiro.",
 	"api_err_steam_connect_first": "Conecte sua conta do Steam novamente para carregar bibliotecas do Steam.",
 	"api_err_steam_not_friend": "Você só pode ver os jogos do Steam das suas próprias contas e dos seus amigos do Steam.",
+	"api_err_ratings_failed": "Não foi possível carregar as avaliações.",
 	"api_err_steam_library_failed": "Não foi possível carregar a biblioteca do Steam.",
 	"api_err_steam_friends_failed": "Não foi possível carregar os amigos do Steam.",
 	"api_err_steam_reqs_not_found": "Não foram encontrados requisitos mínimos de PC para este jogo.",
