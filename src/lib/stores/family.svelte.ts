@@ -26,6 +26,7 @@ import * as m from '$lib/paraglide/messages.js';
 import { friendsStore } from '$lib/stores/friends.svelte';
 import { libraryStore } from '$lib/stores/library.svelte';
 import { gameVisibilityStore } from '$lib/stores/game-visibility.svelte';
+import { ratedGames } from '$lib/stores/ratings.svelte';
 import { sessionStore } from '$lib/stores/session.svelte';
 import type { GameCard } from '$lib/types';
 
@@ -186,8 +187,7 @@ class FamilyStore {
 		this.own === null && !this.loadingOwn ? libraryStore.borrowedSteamGames : []
 	);
 
-	/** Games the player can play through their Steam family. */
-	lendableGames = $derived.by<GameCard[]>(() => {
+	private lent = $derived.by<GameCard[]>(() => {
 		const ownLibrary = libraryStore.ownLibrarySnapshot;
 		if (this.borrowedWithoutFamily.length > 0) {
 			return familyLendableGames([this.borrowedWithoutFamily], ownLibrary).filter((game) =>
@@ -208,6 +208,11 @@ class FamilyStore {
 			gameVisibilityStore.isVisible(game)
 		);
 	});
+
+	#rated = ratedGames(() => this.lent);
+
+	/** Games the player can play through their Steam family. */
+	lendableGames = $derived(this.#rated.current);
 
 	/** The lent games whose owner is unknown: those of a public read. */
 	borrowedSnapshot = $derived(

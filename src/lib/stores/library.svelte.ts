@@ -10,6 +10,7 @@ import * as m from '$lib/paraglide/messages.js';
 import { queryClient, queryKeys, reactiveQuery } from '$lib/query-client.svelte';
 import { ownLibraryMeta } from '$lib/query-persistence';
 import { gameVisibilityStore } from '$lib/stores/game-visibility.svelte';
+import { ratedGames } from '$lib/stores/ratings.svelte';
 import { secondAccountsStore } from '$lib/stores/second-accounts.svelte';
 import { savedSteamRead, steamReader, type SavedSteamRead } from '$lib/steam-read-cache';
 import { sessionStore } from '$lib/stores/session.svelte';
@@ -25,46 +26,6 @@ function isCounted(game: GameCard): boolean {
 function browserSteamRead(steamId: string): Promise<SavedSteamRead | null> {
 	const reader = sessionStore.user ? null : steamReader(null, steamId);
 	return reader ? savedSteamRead(reader) : Promise.resolve(null);
-}
-
-type RatedStore = 'steam' | 'epic';
-
-/** At most this many requests in a row, each one looking up a few games. */
-const MAX_RATING_ROUNDS = 30;
-
-/** The ratings the catalog lacks for these games, which the server looks up a few at a time. */
-function ratingsQuery(provider: RatedStore, games: () => GameCard[]) {
-	return reactiveQuery<Record<string, number>>(() => {
-		const storeGameIds = [
-			...new Set(games().flatMap((game) => (game.rating === null ? [game.storeGameId] : [])))
-		].toSorted();
-		const queryKey = ['catalog', 'ratings', provider, storeGameIds];
-		return {
-			queryKey,
-			queryFn: async () => {
-				let ratings: Record<string, number> = {};
-				for (let round = 0; round < MAX_RATING_ROUNDS; round += 1) {
-					const res = await unwrap(api.catalog.ratings.$post({ json: { provider, storeGameIds } }));
-					ratings = res.ratings;
-					if (res.pending === 0) break;
-					// What is known so far shows while the rest is looked up.
-					queryClient.setQueryData(queryKey, ratings);
-				}
-				return ratings;
-			},
-			staleTime: 60 * 60_000,
-			retry: false,
-			enabled: browser && storeGameIds.length > 0
-		};
-	});
-}
-
-function withRatings(games: GameCard[], ratings: Record<string, number> | undefined): GameCard[] {
-	if (!ratings) return games;
-	return games.map((game) => {
-		const rating = game.rating ?? ratings[game.storeGameId];
-		return rating === undefined || rating === game.rating ? game : { ...game, rating };
-	});
 }
 
 class LibraryStore {
@@ -260,16 +221,12 @@ class LibraryStore {
 		sessionStore.importedGames.map(toImportedGameCard).filter(isCounted)
 	);
 
-	private accountGames = $derived<Record<RatedStore, GameCard[]>>({
-		steam: [...this.games.steam, ...secondAccountsStore.games.steam],
-		epic: [...this.games.epic, ...secondAccountsStore.games.epic]
-	});
-	#steamRatings = ratingsQuery('steam', () => this.accountGames.steam);
-	#epicRatings = ratingsQuery('epic', () => this.accountGames.epic);
+	#ratedSteam = ratedGames(() => [...this.games.steam, ...secondAccountsStore.games.steam]);
+	#ratedEpic = ratedGames(() => [...this.games.epic, ...secondAccountsStore.games.epic]);
 
 	ownedGames = $derived<Record<StoreId, GameCard[]>>({
-		steam: withRatings(this.accountGames.steam, this.#steamRatings.current.data).filter(isCounted),
-		epic: withRatings(this.accountGames.epic, this.#epicRatings.current.data).filter(isCounted),
+		steam: this.#ratedSteam.current.filter(isCounted),
+		epic: this.#ratedEpic.current.filter(isCounted),
 		xbox: this.games.xbox.filter(isCounted)
 	});
 
