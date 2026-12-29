@@ -7,7 +7,6 @@
 	import EyeOff from '~icons/ph/eye-slash-fill';
 	import Layers from '~icons/ph/stack-fill';
 	import SlidersHorizontal from '~icons/ph/sliders-horizontal-bold';
-	import Star from '~icons/ph/star-fill';
 	import XCircle from '~icons/ph/x-circle-fill';
 	import { api, unwrap } from '$lib/api-client';
 	import { errorMessage } from '$lib/api-errors';
@@ -20,6 +19,7 @@
 	import StoreLink from './StoreLink.svelte';
 	import SpecsFields from '$lib/components/matching/SpecsFields.svelte';
 	import { gameMatchKey } from '$lib/domain/matching';
+	import { ratingLevel } from '$lib/domain/rating';
 	import { storePageUrl } from '$lib/domain/store-links';
 	import type { StoreId } from '$lib/platforms';
 	import { storePricesStore } from '$lib/stores/store-prices.svelte';
@@ -192,10 +192,12 @@
 							<PlatformBadge platform={game.platform} alsoOn={matchingStore.otherStoresOf(game)} />
 							{#if game.rating !== null}
 								<span
-									class="inline-flex items-center gap-1 rounded-full border border-secondary/40 bg-secondary/15 px-2 py-0.5 text-[11px] font-semibold text-secondary"
+									title={m.common_review_score()}
+									class="rating-{ratingLevel(
+										game.rating
+									)} px-1 text-xl leading-none font-extrabold tracking-tight text-(--rating) tabular-nums"
 								>
-									<Star class="h-3 w-3 fill-secondary text-secondary" />
-									{Math.round(game.rating)}%
+									{Math.round(game.rating)}
 								</span>
 							{/if}
 							{#if formattedPrice}

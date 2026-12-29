@@ -1,21 +1,23 @@
 <script lang="ts">
-	import { tick, untrack, type Snippet } from 'svelte';
+	import { tick, untrack } from 'svelte';
 	import { createWindowVirtualizer } from '@tanstack/svelte-virtual';
 	import LibraryGameCard, { CARD_COVER } from './LibraryGameCard.svelte';
 	import { CoverPreloader } from '$lib/cover-loading';
 	import type { GameCard } from '$lib/types';
+	import type { TileEdge } from './GameTile.svelte';
 
 	let {
 		games,
-		overlay,
-		showPrice,
+		edgeOf,
+		borrowersOf,
 		isDimmed,
 		onSelectGame
 	}: {
 		games: GameCard[];
-		/** Drawn over the bottom of each cover. */
-		overlay?: Snippet<[GameCard]>;
-		showPrice?: boolean;
+		/** What each card's edge shows; without it, the rating. */
+		edgeOf?: (game: GameCard) => TileEdge | undefined;
+		/** Who has the game on loan from an unknown owner. */
+		borrowersOf?: (game: GameCard) => string[];
 		isDimmed?: (game: GameCard) => boolean;
 		onSelectGame: (game: GameCard) => void;
 	} = $props();
@@ -151,12 +153,12 @@
 	{#each $virtualizer.getVirtualItems() as row (row.key)}
 		<div
 			data-index={row.index}
-			class="absolute top-0 left-0 grid w-full gap-3 pb-3"
+			class="absolute top-0 left-0 grid w-full gap-3 pb-3 sm:gap-4 sm:pb-4"
 			style:grid-template-columns="repeat({columns}, minmax(0, 1fr))"
 			style:transform="translateY({row.start - $virtualizer.options.scrollMargin}px)"
 		>
 			{#each rows[row.index] ?? [] as game, column (`${game.platform}-${game.storeGameId}-${game.appId}`)}
-				<LibraryGameCard {game} enterOrder={entering ? row.index + column : null} deferCover={fastScroll} {overlay} {showPrice} dimmed={isDimmed?.(game)} {onSelectGame} />
+				<LibraryGameCard {game} enterOrder={entering ? row.index + column : null} deferCover={fastScroll} edge={edgeOf?.(game)} borrowers={borrowersOf?.(game)} dimmed={isDimmed?.(game)} {onSelectGame} />
 			{/each}
 		</div>
 	{/each}
