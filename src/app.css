@@ -628,6 +628,12 @@
 		border-top: 1px solid var(--color-border);
 	}
 
+	/* The outline of a game tile, with its cut corner. */
+	.tile-shape {
+		border-radius: 5px;
+		clip-path: polygon(0 0, 100% 0, 100% calc(100% - 20px), calc(100% - 12px) 100%, 0 100%);
+	}
+
 	/* Title, group and tools of /matching: it stays under the header while the games scroll. */
 	.matching-bar {
 		position: sticky;

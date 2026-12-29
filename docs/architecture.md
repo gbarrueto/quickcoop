@@ -283,7 +283,7 @@ Las vías 2 y 3 guardan la biblioteca compartida en `steam_family_apps`, que inc
 
 Reglas de matching (`src/lib/domain/steam-family.ts`): un juego de la familia cuenta para un jugador si alguien de su familia lo tiene y se puede prestar; varios jugadores de la misma familia juegan a la vez solo si hay una copia por jugador (`owner_steam_ids.length`), salvo juegos gratuitos. Un jugador no necesita copia de la familia si tiene el juego fuera de ella (`outsideFamily`): en otra tienda, en una cuenta adicional de Steam que no es miembro o en otra cuenta de Steam de un perfil unido. Para un amigo, `GET /api/secondary-accounts/of/:userId` separa los juegos de sus cuentas adicionales que comparten familia con su cuenta principal (`steamFamily`) de los demás (`steam`), sin enviar los SteamID de esas cuentas. Las tarjetas de `/matching` marcan los juegos prestados por la familia. Un juego al que todos tienen acceso pero para el que faltan copias (`gamesLackingCopies`) va a la sección "No disponible" con las copias que hay y las que hacen falta; uno que a alguien le falta no se muestra.
 
-**Juegos prestados sin familia conocida:** si QuickCoop no conoce la familia de un jugador, los `borrowed` de su biblioteca pública le cuentan como jugables (`MatchPlayer.borrowed`), nunca como copias. Como el dueño puede estar en el grupo, la tarjeta muestra quién juega con un préstamo (`playersBorrowing`, `BorrowedChip`). Si la familia se conoce, mandan sus copias; si el usuario tiene una familia guardada pero apagada, sus prestados no se usan. Las cuentas adicionales no los suman.
+**Juegos prestados sin familia conocida:** si QuickCoop no conoce la familia de un jugador, los `borrowed` de su biblioteca pública le cuentan como jugables (`MatchPlayer.borrowed`), nunca como copias. Como el dueño puede estar en el grupo, la tarjeta muestra quién juega con un préstamo (`playersBorrowing`). Si la familia se conoce, mandan sus copias; si el usuario tiene una familia guardada pero apagada, sus prestados no se usan. Las cuentas adicionales no los suman.
 
 ### 6.6 Acceso a Steam
 
@@ -562,6 +562,7 @@ Extensión MV3 publicada en Chrome Web Store (mismo id que la antigua extensión
 | 2026-12-28 | Cada juego enlaza a su página en la tienda (`src/lib/domain/store-links.ts`); los de Epic usan el `slug` del catálogo (`GameCard.storeSlug`) y, sin él, la búsqueda de la tienda | `feat/release-ui` |
 | 2026-12-28 | El acceso público lee los juegos prestados por la familia de Steam que la cuenta ya jugó, aparte de los propios y marcados en la tarjeta, porque Steam no dice quién es el dueño | `feat/release-ui` |
 | 2026-12-28 | Rubik (`@fontsource-variable/rubik`) e íconos Phosphor en vez de Geist desde Google Fonts y Lucide. `unplugin-icons` compila solo los íconos importados; `phosphor-svelte` incluye los seis pesos de cada uno | `feat/release-ui` |
+| 2026-12-28 | Una sola tarjeta de juego (`GameTile`) en `/matching` y en las recomendaciones. Su borde inclinado muestra el dato principal de la sección: calificación, quién del grupo tiene el juego o copias de la familia. Los modos para jugar en grupo se deducen de las etiquetas de cada tienda (`src/lib/domain/play-modes.ts`) | `feat/game-cards` |
 
 ### Pendiente conocido
 

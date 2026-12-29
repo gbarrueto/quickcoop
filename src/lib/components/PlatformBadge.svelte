@@ -1,19 +1,13 @@
 <script lang="ts">
 	import * as m from '$lib/paraglide/messages.js';
-	import { SOURCE_META, STORES, type StoreId } from '$lib/platforms';
+	import { STORES, type StoreId } from '$lib/platforms';
 	import type { Platform } from '$lib/types';
 
 	let {
 		platform,
-		family = false,
-		account = null,
 		alsoOn = []
 	}: {
 		platform: Platform;
-		/** A Steam game borrowed from the player's Steam family rather than owned. */
-		family?: boolean;
-		/** The player's second account the game comes from, when their main account lacks it. */
-		account?: string | null;
 		/** Other stores where the player has the game too. */
 		alsoOn?: StoreId[];
 	} = $props();
@@ -51,29 +45,14 @@
 	{/each}
 {/snippet}
 
-{#if family}
-	<span
-		class="inline-flex items-center gap-1 rounded-full border border-sky-300/40 bg-black/75 py-0.5 pr-2 pl-1.5 text-[10px] font-semibold"
-		style="color: {SOURCE_META.family.color}"
-		title={m.badge_family_title()}
-	>
-		{@render logo(STORES.steam.icon)}
-		{m.badge_family()}
-		{@render otherStores()}
-	</span>
-{:else}
 	<span
 		class="inline-flex max-w-36 items-center gap-1 rounded-full border bg-black/75 px-1.5 py-0.5 text-[10px] font-medium {info.classes}"
-		title={account ? `${info.label}: ${account}` : info.label}
+		title={info.label}
 	>
 		{#if info.icon}
 			{@render logo(info.icon, info.label)}
 		{:else}
 			<span>{info.label}</span>
 		{/if}
-		{#if account}
-			<span class="truncate pr-0.5">{account}</span>
-		{/if}
 		{@render otherStores()}
 	</span>
-{/if}
