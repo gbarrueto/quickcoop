@@ -1,8 +1,16 @@
 import { Hono } from 'hono';
-import { getCatalogRecommendations } from '../db/catalog';
+import { z } from 'zod';
+import { getCachedListings, getCatalogRecommendations } from '../db/catalog';
 import { fetchGamePassCatalog } from '../providers/gamepass';
 import { fetchTrendingMultiplayer } from '../providers/steam';
-import { PUBLIC_CACHE_CONTROL, onFailure, type ApiEnv } from './shared';
+import { completeRatings } from '../providers/ratings';
+import { PUBLIC_CACHE_CONTROL, onFailure, zodJson, type ApiEnv } from './shared';
+
+const MAX_RATED_GAMES = 5000;
+const ratingsSchema = z.object({
+	provider: z.enum(['steam', 'epic']),
+	storeGameIds: z.array(z.string().trim().min(1).max(100)).max(MAX_RATED_GAMES)
+});
 
 export const catalog = new Hono<ApiEnv>()
 	.get(
@@ -21,6 +29,16 @@ export const catalog = new Hono<ApiEnv>()
 			const payload = await fetchTrendingMultiplayer(c.var.deps);
 			if (payload.games.length > 0) c.header('Cache-Control', PUBLIC_CACHE_CONTROL);
 			return c.json(payload);
+		}
+	)
+	.post(
+		'/catalog/ratings',
+		onFailure(502, 'ratings_failed', 'Failed to load ratings'),
+		zodJson(ratingsSchema, { error: 'Send a store and its game ids.' }),
+		async (c) => {
+			const { provider, storeGameIds } = c.req.valid('json');
+			const listings = await getCachedListings(c.var.deps, provider, [...new Set(storeGameIds)]);
+			return c.json(await completeRatings(c.var.deps, provider, [...listings.values()]));
 		}
 	)
 	.get('/catalog/recommendations', async (c) => {

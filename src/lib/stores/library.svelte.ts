@@ -10,6 +10,7 @@ import * as m from '$lib/paraglide/messages.js';
 import { queryClient, queryKeys, reactiveQuery } from '$lib/query-client.svelte';
 import { ownLibraryMeta } from '$lib/query-persistence';
 import { gameVisibilityStore } from '$lib/stores/game-visibility.svelte';
+import { ratedGames } from '$lib/stores/ratings.svelte';
 import { secondAccountsStore } from '$lib/stores/second-accounts.svelte';
 import { savedSteamRead, steamReader, type SavedSteamRead } from '$lib/steam-read-cache';
 import { sessionStore } from '$lib/stores/session.svelte';
@@ -220,9 +221,12 @@ class LibraryStore {
 		sessionStore.importedGames.map(toImportedGameCard).filter(isCounted)
 	);
 
+	#ratedSteam = ratedGames(() => [...this.games.steam, ...secondAccountsStore.games.steam]);
+	#ratedEpic = ratedGames(() => [...this.games.epic, ...secondAccountsStore.games.epic]);
+
 	ownedGames = $derived<Record<StoreId, GameCard[]>>({
-		steam: [...this.games.steam, ...secondAccountsStore.games.steam].filter(isCounted),
-		epic: [...this.games.epic, ...secondAccountsStore.games.epic].filter(isCounted),
+		steam: this.#ratedSteam.current.filter(isCounted),
+		epic: this.#ratedEpic.current.filter(isCounted),
 		xbox: this.games.xbox.filter(isCounted)
 	});
 

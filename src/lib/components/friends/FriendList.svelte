@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { Snippet } from 'svelte';
 	import TimedNotice from '$lib/components/TimedNotice.svelte';
 	import Check from '~icons/ph/check-bold';
 	import Link2 from '~icons/ph/link-bold';
@@ -23,7 +24,7 @@
 	import type { FriendProfile } from '$lib/types';
 
 	/** With `pageScroll` the list is part of the page; without it, it scrolls inside its panel. */
-	let { pageScroll = false }: { pageScroll?: boolean } = $props();
+	let { pageScroll = false, heading }: { pageScroll?: boolean; heading?: Snippet } = $props();
 
 	let searchQuery = $state('');
 	let linkingKey = $state<string | null>(null);
@@ -57,13 +58,15 @@
 </script>
 
 <div class="flex min-h-0 flex-1 flex-col gap-3">
-	<div class={pageScroll ? 'sticky top-[calc(var(--app-header-h)+0.75rem)] z-10 max-xl:top-[calc(var(--app-header-h)+4.5rem)]' : ''}>
-		<SearchField
-			bind:value={searchQuery}
-			label={m.friends_search_label()}
-			solid={pageScroll}
-		/>
-	</div>
+	{#if pageScroll}
+		<!-- The friends pass under it as the page scrolls, and fade on the way. -->
+		<div class="friends-bar">
+			{@render heading?.()}
+			<SearchField bind:value={searchQuery} label={m.friends_search_label()} solid />
+		</div>
+	{:else}
+		<SearchField bind:value={searchQuery} label={m.friends_search_label()} />
+	{/if}
 
 	{#if friendsStore.mergeNotice}
 		{#key friendsStore.mergeNotice}
@@ -123,9 +126,9 @@
 				{@const state = statusOf(profile)}
 				{@const unlinked = state === 'unlinked'}
 				<div
-					class="flex items-center gap-3 rounded-2xl py-2 pr-1 pl-2 transition-colors {unlinked
-						? ''
-						: 'hover:bg-foreground/5'}"
+					class="flex items-center gap-3 rounded-2xl py-2 pr-1 pl-2 transition-colors {pageScroll
+						? 'friend-row'
+						: ''} {unlinked ? '' : 'hover:bg-foreground/5'}"
 				>
 					<div
 						class="flex min-w-0 flex-1 items-center gap-3 {unlinked ? 'opacity-55 grayscale' : ''}"

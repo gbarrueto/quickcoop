@@ -604,6 +604,73 @@
 		}
 	}
 
+	/* Title and search of the friends in the lobby. */
+	.friends-bar {
+		--top: calc(var(--app-header-h) + 3.75rem);
+		position: sticky;
+		top: var(--top);
+		z-index: 10;
+		display: flex;
+		flex-direction: column;
+		gap: 0.75rem;
+		margin-inline: -0.5rem;
+		padding: 1rem 0.5rem 0.875rem;
+		background: var(--color-background);
+
+		@media (width >= 80rem) {
+			--top: var(--app-header-h);
+		}
+
+		/* A light under the bar, once friends start to pass there. */
+		&::after {
+			content: '';
+			position: absolute;
+			inset: 100% -0.5rem auto;
+			height: 1.375rem;
+			pointer-events: none;
+			background:
+				linear-gradient(90deg, transparent 2%, oklch(74% 0.15 310 / 0.6), transparent 98%) top /
+					100% 1px no-repeat,
+				radial-gradient(50% 100% at 50% 0, oklch(56% 0.22 310 / 0.26), transparent);
+			opacity: 0;
+		}
+		&::before {
+			content: '';
+			position: absolute;
+			inset: 100% 0 auto;
+			height: 1.5rem;
+			pointer-events: none;
+			background: linear-gradient(var(--color-background), transparent);
+		}
+	}
+	@supports (animation-timeline: scroll()) {
+		.friends-bar::after {
+			animation: fade-in linear both;
+			animation-timeline: scroll(root block);
+			animation-range: 4rem 11rem;
+			opacity: 1;
+
+			@media (width >= 80rem) {
+				animation-range: 13rem 21rem;
+			}
+		}
+	}
+	/* Each friend sinks and fades while going under the bar. Without support, only the bar's shade shows. */
+	@supports (animation-timeline: view()) {
+		@media (prefers-reduced-motion: no-preference) {
+			.friend-row {
+				transform-origin: 50% 100%;
+				animation: friend-leaves linear both;
+				animation-timeline: view(block calc(var(--app-header-h) + 12rem) 0);
+				animation-range: exit -60% exit 60%;
+
+				@media (width >= 80rem) {
+					animation-timeline: view(block calc(var(--app-header-h) + 7.75rem) 0);
+				}
+			}
+		}
+	}
+
 	.account-hero {
 		position: relative;
 		isolation: isolate;
@@ -626,6 +693,26 @@
 	}
 	.account-sections > * + * {
 		border-top: 1px solid var(--color-border);
+	}
+
+	/* The color of a rating, from `ratingLevel`. */
+	.rating-great {
+		--rating: oklch(80% 0.135 168);
+	}
+	.rating-good {
+		--rating: oklch(82% 0.13 98);
+	}
+	.rating-fair {
+		--rating: oklch(74% 0.14 55);
+	}
+	.rating-poor {
+		--rating: oklch(66% 0.18 25);
+	}
+
+	/* The outline of a game tile, with its cut corner. */
+	.tile-shape {
+		border-radius: 5px;
+		clip-path: polygon(0 0, 100% 0, 100% calc(100% - 20px), calc(100% - 12px) 100%, 0 100%);
 	}
 
 	/* Title, group and tools of /matching: it stays under the header while the games scroll. */
@@ -875,6 +962,13 @@
 		&:hover {
 			@apply text-secondary;
 		}
+	}
+}
+
+@keyframes friend-leaves {
+	to {
+		opacity: 0;
+		transform: scale(0.9) translateY(0.75rem);
 	}
 }
 
