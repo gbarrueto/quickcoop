@@ -628,6 +628,20 @@
 		border-top: 1px solid var(--color-border);
 	}
 
+	/* The color of a rating, from `ratingLevel`. */
+	.rating-great {
+		--rating: oklch(80% 0.135 168);
+	}
+	.rating-good {
+		--rating: oklch(82% 0.13 98);
+	}
+	.rating-fair {
+		--rating: oklch(74% 0.14 55);
+	}
+	.rating-poor {
+		--rating: oklch(66% 0.18 25);
+	}
+
 	/* The outline of a game tile, with its cut corner. */
 	.tile-shape {
 		border-radius: 5px;

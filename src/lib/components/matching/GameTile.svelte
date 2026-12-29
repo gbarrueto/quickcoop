@@ -47,6 +47,7 @@
 	import Avatar from '$lib/components/Avatar.svelte';
 	import GameCover from '$lib/components/GameCover.svelte';
 	import * as m from '$lib/paraglide/messages.js';
+	import { ratingLevel } from '$lib/domain/rating';
 	import { STORES } from '$lib/platforms';
 
 	let {
@@ -130,7 +131,9 @@
 	onpointerenter={() => (visited = true)}
 	onfocus={() => (visited = true)}
 	style:--i={enterOrder}
-	class="tile {enterOrder === null ? '' : 'reveal is-entering'} {dimmed ? 'is-dimmed' : ''}"
+	class="tile {enterOrder === null ? '' : 'reveal is-entering'} {dimmed ? 'is-dimmed' : ''} {game.rating === null
+		? ''
+		: `rating-${ratingLevel(game.rating)}`}"
 >
 	<span class="cover">
 		<GameCover url={game.imageUrl} alt="" {...cover} lazy={false} deferred={deferCover} />
@@ -208,7 +211,7 @@
 					<Copy aria-hidden="true" />{edge.copies}/{edge.needed}
 				</span>
 			{:else if edge.kind === 'players' && price === null}
-				<span class="slot is-players">
+				<span class="slot">
 					<Users aria-hidden="true" />{owners}/{edge.party.length}
 				</span>
 			{:else}
@@ -414,7 +417,7 @@
 		}
 	}
 	.fill {
-		background: var(--color-secondary);
+		background: var(--rating);
 		transform-origin: left;
 	}
 	.stretch {
@@ -450,7 +453,7 @@
 		grid-area: 1 / 2;
 		justify-self: end;
 		margin-bottom: 1px;
-		color: var(--color-secondary);
+		color: var(--rating);
 		font-size: 29px;
 		font-weight: 800;
 		font-variant-numeric: tabular-nums;
@@ -505,9 +508,6 @@
 		&.is-free {
 			color: oklch(83% 0.1 165);
 		}
-		&.is-players {
-			color: var(--color-secondary);
-		}
 		&.is-copies {
 			color: oklch(86% 0.12 80);
 		}
@@ -539,7 +539,7 @@
 		gap: 14px;
 		overflow: hidden;
 		margin-top: 7px;
-		color: var(--color-secondary);
+		color: oklch(80% 0.07 305);
 		font-size: 12px;
 		white-space: nowrap;
 
