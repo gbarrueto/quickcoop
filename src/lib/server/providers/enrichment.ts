@@ -55,7 +55,8 @@ const optBool = z.boolean().optional().catch(undefined);
 const igdbResponseSchema = z.array(
 	z.object({
 		name: optStr,
-		total_rating: optNum,
+		rating: optNum,
+		rating_count: optNum,
 		genres: z
 			.array(z.object({ name: optStr }))
 			.optional()
@@ -150,9 +151,15 @@ async function getIgdbAccessToken(
 	return value;
 }
 
+/** With fewer players than this, one opinion moves the rating too much. */
+const MIN_PLAYER_RATINGS = 20;
+
+/** What IGDB's players say; `total_rating` would mix in the critics. */
 function igdbRating(game: z.infer<typeof igdbResponseSchema>[number] | undefined): number | null {
-	const rating = game?.total_rating;
-	return rating != null && Number.isFinite(rating)
+	const rating = game?.rating;
+	return rating != null &&
+		Number.isFinite(rating) &&
+		(game?.rating_count ?? 0) >= MIN_PLAYER_RATINGS
 		? Math.max(0, Math.min(100, Math.round(rating)))
 		: null;
 }
@@ -169,7 +176,7 @@ async function searchIgdb(deps: ServerDeps, title: string) {
 
 	const query = [
 		`search "${sanitized}";`,
-		'fields name,genres.name,game_modes.name,total_rating,multiplayer_modes.onlinecoop,multiplayer_modes.offlinecoop,multiplayer_modes.splitscreen;',
+		'fields name,genres.name,game_modes.name,rating,rating_count,multiplayer_modes.onlinecoop,multiplayer_modes.offlinecoop,multiplayer_modes.splitscreen;',
 		'limit 5;'
 	].join(' ');
 
@@ -245,12 +252,7 @@ export function hasRatingSource(): boolean {
 /** A rating, or null; `answered` is false when the source could not say. */
 type RatingLookup = { answered: boolean; rating: number | null };
 
-const MIN_PLAYER_REVIEWS = 20;
-
-/**
- * The critics' score, like the one Steam gives for its games, or else the share of positive
- * player reviews on Steam.
- */
+/** The share of positive player reviews on Steam, also for a game of another store. */
 export async function fetchItadRating(
 	deps: ServerDeps,
 	game: { title: string; steamAppId?: number | null }
@@ -268,12 +270,8 @@ export async function fetchItadRating(
 	);
 	if (!info.success) return { answered: false, rating: null };
 
-	const of = (source: string) => info.data.reviews?.find((review) => review.source === source);
-	const players = of('Steam');
-	const score =
-		of('Metascore')?.score ??
-		((players?.count ?? 0) >= MIN_PLAYER_REVIEWS ? players?.score : null) ??
-		null;
+	const players = info.data.reviews?.find((review) => review.source === 'Steam');
+	const score = (players?.count ?? 0) >= MIN_PLAYER_RATINGS ? (players?.score ?? null) : null;
 	return {
 		answered: true,
 		rating: score !== null && score > 0 && score <= 100 ? Math.round(score) : null

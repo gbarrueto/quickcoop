@@ -503,7 +503,6 @@ const steamAppDetailsSchema = z.object({
 		.array(z.object({ id: optNum, description: optStr }))
 		.optional()
 		.catch(undefined),
-	metacritic: z.object({ score: optNum }).optional().catch(undefined),
 	price_overview: steamPriceOverviewSchema.optional().catch(undefined),
 	pc_requirements: z.object({ minimum: optStr, recommended: optStr }).optional().catch(undefined),
 	fullgame: z
@@ -576,7 +575,8 @@ async function fetchSteamAppDetails(
 		requirements: (pcReq ? parseSteamRequirements(pcReq) : null) ?? {},
 		tags,
 		coopModes,
-		rating: d.metacritic?.score ?? null,
+		// The store only gives a critics' score; ratings here are the players'.
+		rating: null,
 		price,
 		providerMeta: {
 			appId,
