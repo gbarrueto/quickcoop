@@ -96,6 +96,16 @@
 	/** The details wait for the first visit of the pointer or the keyboard: most tiles only pass by. */
 	let visited = $state(false);
 
+	/** Half of each round trip is spent still, at the ends. */
+	const SLIDE_PX_PER_S = 45;
+
+	/** How many pixels of the last line do not fit: it slides from end to end to show them. */
+	let hidden = $state(0);
+
+	function measureLine(box: HTMLElement) {
+		hidden = Math.max(0, (box.firstElementChild?.scrollWidth ?? 0) - box.clientWidth);
+	}
+
 	let modes = $derived(game.modes.slice(0, MAX_MODES).map((mode) => MODES[mode]));
 	let price = $derived(
 		game.price === 'Free'
@@ -246,7 +256,14 @@
 								? m.matching_copies_of({ copies: edge.copies, needed: edge.needed })
 								: game.description || game.genres.slice(0, 5).join(' · ')}
 						</span>
-						<span class="facts">
+						<span
+							class="facts"
+							class:is-cut={hidden > 1}
+							style:--hidden="{hidden}px"
+							style:--trip="{Math.max(3, (hidden / SLIDE_PX_PER_S) * 4)}s"
+							{@attach measureLine}
+						>
+							<span class="line">
 							{#if borrowers.length > 0}
 								<span class="loan">
 									<House aria-hidden="true" />
@@ -259,6 +276,7 @@
 									<span><mode.icon aria-hidden="true" />{mode.label()}</span>
 								{/each}
 							{/if}
+							</span>
 						</span>
 					{/if}
 				{/if}
@@ -535,19 +553,53 @@
 		line-height: 1.35;
 	}
 	.facts {
-		display: flex;
-		gap: 14px;
+		display: block;
 		overflow: hidden;
 		margin-top: 7px;
 		color: oklch(80% 0.07 305);
 		font-size: 12px;
 		white-space: nowrap;
 
+		&.is-cut {
+			margin-right: -16px;
+			mask-image: linear-gradient(90deg, black calc(100% - 28px), transparent);
+		}
+	}
+	.line {
+		display: flex;
+		gap: 14px;
+		width: max-content;
+
 		& > span {
 			display: flex;
 			align-items: center;
 			gap: 5px;
 			font-size: 12px;
+		}
+		.is-cut > & {
+			padding-right: 28px;
+		}
+	}
+	@media (hover: hover) {
+		.tile:hover .is-cut > .line {
+			animation: slide var(--trip) ease-in-out 700ms infinite;
+		}
+	}
+	.tile:focus-visible .is-cut > .line {
+		animation: slide var(--trip) ease-in-out 700ms infinite;
+	}
+	@keyframes slide {
+		0%,
+		12% {
+			transform: none;
+		}
+		46%,
+		62% {
+			transform: translateX(calc(var(--hidden) * -1 - 12px));
+		}
+		96%,
+		100% {
+			transform: none;
 		}
 	}
 	.party {
