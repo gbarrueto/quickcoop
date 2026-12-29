@@ -1799,7 +1799,65 @@ describe('Turso/libSQL persistence & Hono API', () => {
 		expect(await deps.db.select().from(secondarySteamGames)).toEqual([]);
 	});
 
-	it('Steam enrichment keeps an existing rating and fills only unrated games', async () => {
+	it('completes missing ratings from enough players, never from critics or another game, and asks once', async () => {
+		vi.stubEnv('ITAD_API_KEY', 'itad-key');
+		vi.stubEnv('IGDB_CLIENT_ID', 'igdb-id');
+		vi.stubEnv('IGDB_CLIENT_SECRET', 'igdb-secret');
+		const REVIEWS: Record<string, Array<{ score: number; source: string; count: number }>> = {
+			Critics: [
+				{ score: 86, source: 'Metascore', count: 40 },
+				{ score: 97, source: 'Steam', count: 9000 }
+			],
+			Players: [{ score: 91, source: 'Steam', count: 500 }],
+			Obscure: [{ score: 100, source: 'Steam', count: 3 }]
+		};
+		let calls = 0;
+		fakeFetch = async (input) => {
+			const url = new URL(String(input instanceof Request ? input.url : input));
+			calls += 1;
+			if (url.pathname === '/games/lookup/v1') {
+				const title = url.searchParams.get('title') ?? '';
+				if (title === 'Down') return new Response('', { status: 500 });
+				return Response.json({ found: true, game: { id: title } });
+			}
+			if (url.pathname === '/games/info/v2') {
+				return Response.json({ reviews: REVIEWS[url.searchParams.get('id') ?? ''] });
+			}
+			if (url.pathname === '/oauth2/token') return Response.json({ access_token: 't' });
+			return Response.json([{ name: 'Obscure 2', rating: 95, rating_count: 900 }]);
+		};
+		await upsertListings(
+			deps,
+			'epic',
+			['Critics', 'Players', 'Obscure', 'Down'].map((title) => ({
+				storeGameId: `id-${title}`,
+				title,
+				description: null,
+				images: [],
+				requirements: null,
+				tags: [],
+				price: null,
+				providerMeta: {},
+				kind: 'game' as const
+			}))
+		);
+
+		const question = {
+			method: 'POST',
+			body: {
+				provider: 'epic',
+				storeGameIds: ['id-Critics', 'id-Players', 'id-Obscure', 'id-Down', 'id-unknown']
+			}
+		};
+		const expected = { ratings: { 'id-Critics': 97, 'id-Players': 91 }, pending: 0 };
+		expect((await reqJson('/api/catalog/ratings', question)).body).toEqual(expected);
+
+		const before = calls;
+		expect((await reqJson('/api/catalog/ratings', question)).body).toEqual(expected);
+		expect(calls).toBe(before);
+	});
+
+	it('Steam enrichment rates a game by its players, not by the score of the critics that Steam gives', async () => {
 		vi.stubEnv('IGDB_CLIENT_ID', 'test-igdb-id');
 		vi.stubEnv('IGDB_CLIENT_SECRET', 'test-igdb-secret');
 
@@ -1844,7 +1902,9 @@ describe('Turso/libSQL persistence & Hono API', () => {
 					return Response.json([
 						{
 							name: 'Unrated Co-op',
-							total_rating: 83.6,
+							total_rating: 40,
+							rating: 83.6,
+							rating_count: 120,
 							genres: [{ name: 'Indie' }],
 							multiplayer_modes: [{ onlinecoop: true, onlinecoopmax: 4 }]
 						}
@@ -1856,7 +1916,7 @@ describe('Turso/libSQL persistence & Hono API', () => {
 		const loaded = await buildSteamGameDetails(deps, [620, 999]);
 		const portal = loaded.find((g) => g.appId === 620);
 		const unrated = loaded.find((g) => g.appId === 999);
-		expect(portal?.rating).toBe(95);
+		expect(portal?.rating).toBeNull();
 		expect(unrated?.rating).toBe(84);
 		expect(unrated?.tags).toEqual(expect.arrayContaining(['Action', 'Online Co-op', 'Indie']));
 		// Steam Families can lend Portal 2 (store category 62) but not the unrated game.

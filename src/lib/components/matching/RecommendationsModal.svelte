@@ -1,12 +1,11 @@
 <script lang="ts">
-	import type { Snippet } from 'svelte';
-	import ExternalLink from '~icons/ph/arrow-square-out-bold';
+	import type { ComponentProps } from 'svelte';
 	import Gamepad2 from '~icons/ph/game-controller-fill';
 	import Sparkles from '~icons/ph/sparkle-fill';
 	import LoadingRegion from '$lib/components/LoadingRegion.svelte';
-	import GameCover from '$lib/components/GameCover.svelte';
 	import Modal from '$lib/components/Modal.svelte';
-	import { gameMatchKey, mergeUniqueStrings } from '$lib/domain/matching';
+	import { gameMatchKey } from '$lib/domain/matching';
+	import { genres, playModes } from '$lib/domain/play-modes';
 	import * as m from '$lib/paraglide/messages.js';
 	import { libraryStore } from '$lib/stores/library.svelte';
 	import { matchingStore } from '$lib/stores/matching.svelte';
@@ -14,9 +13,8 @@
 	import { storePageUrl } from '$lib/domain/store-links';
 	import { STORES, type StoreId } from '$lib/platforms';
 	import type { GameCard, RecommendedGame } from '$lib/types';
-	import OwnershipBar from './OwnershipBar.svelte';
+	import GameTile, { type TileGame } from './GameTile.svelte';
 	import PartyLegend from './PartyLegend.svelte';
-	import WishedChip from './WishedChip.svelte';
 
 	let highlighted = $state<string | null>(null);
 
@@ -41,6 +39,10 @@
 		href: storePageUrl({ platform: 'steam', name: game.name, appId: game.steamAppId })
 	});
 
+	/** With a player highlighted, only the games they lack keep their full strength. */
+	const hasHighlighted = (game: GameCard) =>
+		matchingStore.partyFor(game).some(({ member, has }) => has && member.id === highlighted);
+
 	/** Without the games already shown in the sections about the group. */
 	let recommended = $derived.by(() => {
 		const shown = new Set(
@@ -53,72 +55,22 @@
 	});
 </script>
 
-{#snippet card(
-	game: Pick<RecommendedGame, 'name' | 'imageUrl' | 'rating'> & { description?: string | null },
-	categories: string[],
+{#snippet tile(
+	game: Pick<TileGame, 'name' | 'imageUrl' | 'rating' | 'description'> & {
+		tags: string[];
+		coopModes?: string[];
+	},
 	price: string | null,
 	page: StorePage,
-	overlay?: Snippet
+	extra: Pick<ComponentProps<typeof GameTile>, 'edge' | 'wishers' | 'dimmed'> = {}
 )}
-	<article
-		class="group relative flex flex-col overflow-hidden rounded-xl border border-border/70 bg-background/55 transition-colors focus-within:border-quaternary hover:border-quaternary"
-	>
-		<div class="relative aspect-[16/9] w-full overflow-hidden bg-muted/40">
-			<GameCover
-				url={game.imageUrl}
-				alt={game.name}
-				width={480}
-				sizes="(min-width: 640px) 360px, 100vw"
-				iconClass="h-7 w-7"
-				rating={game.rating}
-				price={overlay ? null : price}
-				priceHighlight={price === 'Owned'}
-			/>
-			{@render overlay?.()}
-		</div>
-
-		<div class="flex flex-1 flex-col gap-2 p-3.5">
-			<div class="flex items-baseline justify-between gap-3">
-				<h3 class="text-sm font-semibold text-foreground">
-					<!-- The whole card opens the store. -->
-					<a
-						href={page.href}
-						target="_blank"
-						rel="noopener noreferrer"
-						aria-label={m.store_open_game({ game: game.name, store: STORES[page.store].name })}
-						class="after:absolute after:inset-0 group-hover:text-secondary focus-visible:outline-none"
-					>
-						{game.name}
-						<ExternalLink
-							class="ml-1 inline h-3.5 w-3.5 align-[-2px] opacity-50 group-hover:opacity-100"
-							aria-hidden="true"
-						/>
-					</a>
-				</h3>
-				{#if overlay && price}
-					<span class="shrink-0 text-xs text-muted-foreground tabular-nums">{price}</span>
-				{/if}
-			</div>
-
-			{#if categories.length > 0}
-				<div class="flex flex-wrap gap-1">
-					{#each categories.slice(0, 4) as category (category)}
-						<span
-							class="rounded-md border border-border/60 bg-muted/45 px-1.5 py-0.5 text-[10px] text-muted-foreground"
-						>
-							{category}
-						</span>
-					{/each}
-				</div>
-			{/if}
-
-			{#if game.description}
-				<p class="line-clamp-3 text-xs leading-relaxed text-muted-foreground">
-					{game.description}
-				</p>
-			{/if}
-		</div>
-	</article>
+	<GameTile
+		game={{ ...game, genres: genres(game), modes: playModes(game), price, stores: [page.store] }}
+		cover={{ width: 480, sizes: '(min-width: 640px) 360px, 100vw' }}
+		href={page.href}
+		hint={m.store_open_game({ game: game.name, store: STORES[page.store].name })}
+		{...extra}
+	/>
 {/snippet}
 
 <Modal
@@ -142,26 +94,18 @@
 				</div>
 				<div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
 					{#each matchingStore.almostOwnedGames as game (`${game.platform}:${game.appId}`)}
-						{#snippet owners()}
-							<OwnershipBar {game} />
-						{/snippet}
-						<div
-							class="grid transition-opacity {highlighted &&
-							matchingStore.partyFor(game).some(({ member, has }) => has && member.id === highlighted)
-								? 'opacity-25'
-								: ''}"
-						>
-							{@render card(
-								game,
-								mergeUniqueStrings(game.tags, game.coopModes),
-								storePricesStore.formattedPrice(
-									game.platform === 'steam' ? game.appId : null,
-									game.price
-								),
-								pageOf(game),
-								owners
-							)}
-						</div>
+						{@render tile(
+							game,
+							storePricesStore.formattedPrice(
+								game.platform === 'steam' ? game.appId : null,
+								game.price
+							),
+							pageOf(game),
+							{
+								edge: { kind: 'players', party: matchingStore.partyFor(game) },
+								dimmed: hasHighlighted(game)
+							}
+						)}
 					{/each}
 				</div>
 			</section>
@@ -174,17 +118,11 @@
 				<h3 id="wished-title" class="text-sm font-semibold">{m.recs_wished()}</h3>
 				<div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
 					{#each matchingStore.wishedGames as { game, interestedMemberIds } (game.appId)}
-						{#snippet wishedBy()}
-							<WishedChip
-								names={interestedMemberIds.flatMap((id) => memberNames.get(id) ?? [])}
-							/>
-						{/snippet}
-						{@render card(
+						{@render tile(
 							game,
-							mergeUniqueStrings(game.tags, game.coopModes),
 							storePricesStore.formattedPrice(game.appId, game.price),
 							pageOf(game),
-						wishedBy
+							{ wishers: interestedMemberIds.flatMap((id) => memberNames.get(id) ?? []) }
 						)}
 					{/each}
 				</div>
@@ -194,10 +132,10 @@
 			<LoadingRegion label={m.recs_loading()} class="grid grid-cols-1 gap-3 sm:grid-cols-2">
 				{#each Array.from({ length: 4 }) as _, index (index)}
 					<div
-						class="overflow-hidden rounded-xl border border-border/50 bg-background/40"
+						class="tile-shape overflow-hidden bg-surface-raised"
 						style:--i={index}
 					>
-						<span class="skeleton aspect-[16/9] w-full rounded-none"></span>
+						<span class="skeleton aspect-[460/215] w-full rounded-none"></span>
 						<div class="flex flex-col gap-2.5 p-3.5">
 							<span class="skeleton h-4 w-2/3"></span>
 							<span class="flex gap-1">
@@ -218,7 +156,7 @@
 		{:else}
 			<div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
 				{#each recommended as game (`${game.appId}-${game.name}`)}
-					{@render card(game, game.categories, storePricesStore.formattedPrice(game.steamAppId, game.price), steamPageOf(game))}
+					{@render tile({ ...game, tags: game.categories }, storePricesStore.formattedPrice(game.steamAppId, game.price), steamPageOf(game))}
 				{/each}
 			</div>
 		{/if}

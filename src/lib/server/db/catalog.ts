@@ -1,5 +1,5 @@
 import { hasRequirementDetails } from '$lib/domain/specs';
-import { and, desc, eq, inArray, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { hashIdFromString, mergeUniqueStrings, normalizeGameName } from '$lib/domain/matching';
 import { buildTagWeights, scoreRecommendationCandidate } from '$lib/domain/recommendations';
@@ -106,6 +106,21 @@ export async function getCachedListings(
 	}
 
 	return result;
+}
+
+/** Saves the rating of games that still have none. */
+export async function saveMissingRatings(
+	deps: ServerDeps,
+	ratings: Array<{ gameId: string; rating: number }>
+): Promise<void> {
+	const updates = ratings.map(({ gameId, rating }) =>
+		deps.db
+			.update(games)
+			.set({ rating })
+			.where(and(eq(games.id, gameId), isNull(games.rating)))
+	);
+	const [first, ...rest] = updates;
+	if (first) await deps.db.batch([first, ...rest]);
 }
 
 /** Which of the given Steam apps the catalog knows, and which of those are free to play. */

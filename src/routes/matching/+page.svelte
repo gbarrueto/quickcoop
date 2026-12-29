@@ -10,10 +10,7 @@
 	import BackgroundGames from '$lib/components/BackgroundGames.svelte';
 	import GameCover from '$lib/components/GameCover.svelte';
 	import FriendList from '$lib/components/friends/FriendList.svelte';
-	import BorrowedChip from '$lib/components/matching/BorrowedChip.svelte';
 	import CategoryPanel from '$lib/components/matching/CategoryPanel.svelte';
-	import CopiesChip from '$lib/components/matching/CopiesChip.svelte';
-	import OwnershipBar from '$lib/components/matching/OwnershipBar.svelte';
 	import PartyChips from '$lib/components/matching/PartyChips.svelte';
 	import PartyLegend from '$lib/components/matching/PartyLegend.svelte';
 	import GameGridSkeleton from '$lib/components/matching/GameGridSkeleton.svelte';
@@ -33,6 +30,7 @@
 	import { Rotation } from '$lib/rotation.svelte';
 	import { SectionTracker } from '$lib/section-tracker.svelte';
 	import { sessionStore } from '$lib/stores/session.svelte';
+	import type { TileEdge } from '$lib/components/matching/GameTile.svelte';
 	import type { GameCard } from '$lib/types';
 
 	let activeDrawer = $state<'categories' | 'friends' | null>(null);
@@ -118,6 +116,21 @@
 			.some((entry) => entry.member.id === highlightedMember && entry.has);
 	}
 
+	const partyEdge = (game: GameCard): TileEdge => ({
+		kind: 'players',
+		party: matchingStore.partyFor(game)
+	});
+
+	function copiesEdge(game: GameCard): TileEdge | undefined {
+		const entry = unavailable.get(game);
+		return entry && { kind: 'copies', copies: entry.copies, needed: entry.needed };
+	}
+
+	const borrowersOf = (game: GameCard) =>
+		friendsStore.selectedProfiles.length > 0
+			? matchingStore.borrowersOf(game).map((member) => member.name)
+			: [];
+
 	function goToSection(id: string) {
 		if (id === FREE_ID) freeOpen = true;
 		if (id === UNAVAILABLE_ID) unavailableOpen = true;
@@ -189,28 +202,10 @@
 	</aside>
 {/snippet}
 
-{#snippet ownership(game: GameCard)}
-	<OwnershipBar {game} />
-{/snippet}
-
-{#snippet loan(game: GameCard)}
-	{@const borrowers = matchingStore.borrowersOf(game)}
-	{#if borrowers.length > 0 && friendsStore.selectedProfiles.length > 0}
-		<BorrowedChip names={borrowers.map((member) => member.name)} />
-	{/if}
-{/snippet}
-
-{#snippet copies(game: GameCard)}
-	{@const entry = unavailable.get(game)}
-	{#if entry}
-		<CopiesChip copies={entry.copies} needed={entry.needed} />
-	{/if}
-{/snippet}
-
 {#snippet gameGrid(
 	games: GameCard[],
 	options: Partial<
-		Pick<ComponentProps<typeof VirtualGameGrid>, 'overlay' | 'showPrice' | 'isDimmed'>
+		Pick<ComponentProps<typeof VirtualGameGrid>, 'edgeOf' | 'borrowersOf' | 'isDimmed'>
 	> = {}
 )}
 	<VirtualGameGrid
@@ -346,7 +341,7 @@
 						{#if shown.shared.length === 0}
 							<div id={SHARED_ID} class="flex scroll-mt-(--matching-top) flex-1 flex-col"><LibraryEmptyState /></div>
 						{:else}
-							<div id={SHARED_ID} class="scroll-mt-(--matching-top)">{@render gameGrid(shown.shared, { overlay: loan })}</div>
+							<div id={SHARED_ID} class="scroll-mt-(--matching-top)">{@render gameGrid(shown.shared, { borrowersOf })}</div>
 						{/if}
 
 						{#if shown.free.length > 0}
@@ -361,8 +356,7 @@
 									<PartyLegend bind:highlighted={highlightedMember} />
 								{/snippet}
 								{@render gameGrid(shown.free, {
-									overlay: ownership,
-									showPrice: false,
+									edgeOf: partyEdge,
 									isDimmed: hiddenByHighlight
 								})}
 							</LibrarySection>
@@ -376,7 +370,7 @@
 								description={m.matching_unavailable_desc()}
 								bind:open={unavailableOpen}
 							>
-								{@render gameGrid([...unavailable.keys()], { overlay: copies })}
+								{@render gameGrid([...unavailable.keys()], { edgeOf: copiesEdge })}
 							</LibrarySection>
 						{/if}
 					</div>
