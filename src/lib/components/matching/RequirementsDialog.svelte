@@ -241,7 +241,7 @@
 			</div>
 
 			<div class="space-y-5 p-5 sm:p-6">
-				{#if matchingStore.freeGames.includes(game)}
+				{#if matchingStore.freeGames.some((free) => gameMatchKey(free) === gameMatchKey(game))}
 					<GameOwners {game} />
 				{/if}
 

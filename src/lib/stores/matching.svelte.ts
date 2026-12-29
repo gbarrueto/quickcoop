@@ -47,6 +47,7 @@ import { friendsStore } from '$lib/stores/friends.svelte';
 import { gameVisibilityStore } from '$lib/stores/game-visibility.svelte';
 import { libraryStore } from '$lib/stores/library.svelte';
 import { secondAccountsStore } from '$lib/stores/second-accounts.svelte';
+import { ratedGames } from '$lib/stores/ratings.svelte';
 import { sessionStore } from '$lib/stores/session.svelte';
 import type {
 	CategoryFilterMode,
@@ -216,8 +217,7 @@ class MatchingStore {
 		};
 	});
 
-	/** Free games someone in the party has and someone else lacks; anyone can get them. */
-	freeGames = $derived.by(() => {
+	private freeCandidates = $derived.by(() => {
 		if (friendsStore.selectedProfiles.length === 0) return [];
 		const friendGames = [
 			...friendsStore.selectedDetailedGames,
@@ -225,6 +225,10 @@ class MatchingStore {
 		].filter((game) => gameVisibilityStore.isVisible(game));
 		return freeGamesNotShared([...this.playableGames, ...friendGames], this.sharedGames);
 	});
+	#ratedFree = ratedGames(() => this.freeCandidates);
+
+	/** Free games someone in the party has and someone else lacks; anyone can get them. */
+	freeGames = $derived(this.#ratedFree.current);
 
 	private unavailableGames = $derived(gamesLackingCopies(this.playableGames, this.players));
 
@@ -362,12 +366,14 @@ class MatchingStore {
 	});
 
 	/** Co-op games on the Steam wishlists of people in the party, excluding already shown picks. */
+	#ratedWished = ratedGames(() => this.#wishlistsQuery.current.data?.games ?? []);
+
 	wishedGames = $derived.by<WishedGame[]>(() => {
 		if (this.wishlistSteamIds.length === 0) return [];
 		const data = this.#wishlistsQuery.current.data;
 		if (!data) return [];
 		return buildWishlistRecommendations({
-			games: data.games.filter((game) => gameVisibilityStore.isVisible(game)),
+			games: this.#ratedWished.current.filter((game) => gameVisibilityStore.isVisible(game)),
 			wishlistsBySteamId: data.wishlists,
 			party: this.party.map(({ member, player, steamIds }) => ({
 				id: member.id,
