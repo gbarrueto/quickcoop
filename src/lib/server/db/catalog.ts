@@ -123,6 +123,24 @@ export async function saveMissingRatings(
 	if (first) await deps.db.batch([first, ...rest]);
 }
 
+/** Saves the offer that sells each Epic listing, and its page when the catalog lacks it. */
+export async function saveEpicOffers(
+	deps: ServerDeps,
+	offers: Array<{ listingId: string; offerId: string; slug: string | null }>
+): Promise<void> {
+	const meta = gameListings.providerMetaJson;
+	const updates = offers.map(({ listingId, offerId, slug }) =>
+		deps.db
+			.update(gameListings)
+			.set({
+				providerMetaJson: sql`json_set(${meta}, '$.offerId', ${offerId}, '$.slug', coalesce(json_extract(${meta}, '$.slug'), ${slug}))`
+			})
+			.where(eq(gameListings.id, listingId))
+	);
+	const [first, ...rest] = updates;
+	if (first) await deps.db.batch([first, ...rest]);
+}
+
 /** Which of the given Steam apps the catalog knows, and which of those are free to play. */
 export async function findFreeSteamApps(
 	deps: ServerDeps,

@@ -6,7 +6,7 @@ import { DomainError } from '../errors';
 import { persistEpicBasicListings } from './epic';
 import { fetchJson, mapWithConcurrency } from './utils';
 
-const EPIC_TOKEN_URL =
+export const EPIC_TOKEN_URL =
 	'https://account-public-service-prod03.ol.epicgames.com/account/api/oauth/token';
 
 const EPIC_SESSION_KILL_BASE =
@@ -70,7 +70,7 @@ export function buildEpicLoginUrl(): string {
 	return `https://www.epicgames.com/id/login?redirect_uri=${encodeURIComponent(redirect)}`;
 }
 
-function getEpicBasicAuth(): string {
+export function getEpicBasicAuth(): string {
 	const clientId = getEpicClientId();
 	const clientSecret = process.env.EPIC_CLIENT_SECRET?.trim() || DEFAULT_EPIC_CLIENT_SECRET;
 	return `Basic ${Buffer.from(`${clientId}:${clientSecret}`).toString('base64')}`;

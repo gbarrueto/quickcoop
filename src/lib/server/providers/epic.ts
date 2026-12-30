@@ -250,7 +250,7 @@ export function isEpicDlc(listing: {
 	);
 }
 
-function readEpicNamespace(providerMeta: Record<string, unknown> | undefined): string {
+export function readEpicNamespace(providerMeta: Record<string, unknown> | undefined): string {
 	if (typeof providerMeta?.epicNamespace === 'string') return providerMeta.epicNamespace;
 	if (typeof providerMeta?.namespace === 'string') return providerMeta.namespace;
 	return '';

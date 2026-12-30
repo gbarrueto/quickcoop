@@ -1,21 +1,18 @@
 import { z } from 'zod';
 import type { ServerDeps } from '../deps';
-import { formatGamePrice, normalizeGameName } from '$lib/domain/matching';
+import { baseGameTitle, isSameGameTitle } from '$lib/domain/game-titles';
 import type { GamePrice } from '$lib/types';
 import type { UpsertListingInput } from '../db/catalog';
 import { getOrFetchCached } from '../db/kv-cache';
+import { fetchPlayerReviews, fetchStorePrices, hasItadConfig } from './itad';
 import { fetchJson, mapWithConcurrency, normalizeTagsAndCoop } from './utils';
 
 const TWITCH_OAUTH_URL = 'https://id.twitch.tv/oauth2/token';
 const IGDB_GAMES_URL = 'https://api.igdb.com/v4/games';
-const ITAD_BASE_URL = 'https://api.isthereanydeal.com';
 const IGDB_TOKEN_CACHE_KEY = 'igdb:oauth_token';
 const ENRICH_TIMEOUT_MS = 5000;
-
-const ITAD_SHOP_IDS: Record<'steam' | 'epic', number> = {
-	steam: 61,
-	epic: 16
-};
+/** The most games of one load that IGDB is asked about: it takes four requests per second. */
+const IGDB_BATCH = 15;
 
 function hasIgdbConfig(): boolean {
 	return Boolean(process.env.IGDB_CLIENT_ID?.trim() && process.env.IGDB_CLIENT_SECRET?.trim());
@@ -78,46 +75,6 @@ const igdbResponseSchema = z.array(
 	})
 );
 
-const itadLookupSchema = z.object({
-	found: optBool,
-	game: z.object({ id: optStr }).optional().catch(undefined)
-});
-
-const itadInfoSchema = z.object({
-	reviews: z
-		.array(
-			z.object({
-				score: z.number().nullish().catch(null),
-				source: optStr,
-				count: z.number().nullish().catch(null)
-			})
-		)
-		.optional()
-		.catch(undefined)
-});
-
-const itadAmountSchema = z
-	.object({ amount: optNum, amountInt: optNum, currency: optStr })
-	.optional()
-	.catch(undefined);
-
-const itadPricesSchema = z.array(
-	z.object({
-		id: optStr,
-		deals: z
-			.array(
-				z.object({
-					shop: z.object({ id: optNum }).optional().catch(undefined),
-					price: itadAmountSchema,
-					regular: itadAmountSchema,
-					cut: optNum
-				})
-			)
-			.optional()
-			.catch(undefined)
-	})
-);
-
 async function getIgdbAccessToken(
 	deps: ServerDeps,
 	clientId: string,
@@ -164,8 +121,16 @@ function igdbRating(game: z.infer<typeof igdbResponseSchema>[number] | undefined
 		: null;
 }
 
+/** The result with that title that most players rated: IGDB lists several games with a common one. */
+function mostRated(results: z.infer<typeof igdbResponseSchema>, title: string) {
+	return results
+		.filter((game) => game.name && isSameGameTitle(game.name, title))
+		.toSorted((a, b) => (b.rating_count ?? 0) - (a.rating_count ?? 0))
+		.at(0);
+}
+
 /** IGDB's results for a title, or null when it did not answer. */
-async function searchIgdb(deps: ServerDeps, title: string) {
+async function searchIgdb(deps: ServerDeps, title: string, limit = 5) {
 	const clientId = process.env.IGDB_CLIENT_ID?.trim();
 	const clientSecret = process.env.IGDB_CLIENT_SECRET?.trim();
 	const sanitized = title.replace(/["\\]/g, ' ').trim();
@@ -177,7 +142,7 @@ async function searchIgdb(deps: ServerDeps, title: string) {
 	const query = [
 		`search "${sanitized}";`,
 		'fields name,genres.name,game_modes.name,rating,rating_count,multiplayer_modes.onlinecoop,multiplayer_modes.offlinecoop,multiplayer_modes.splitscreen;',
-		'limit 5;'
+		`limit ${limit};`
 	].join(' ');
 
 	const raw = await fetchJson<unknown>(deps, IGDB_GAMES_URL, {
@@ -202,8 +167,7 @@ async function fetchIgdbMetadata(
 	const results = await searchIgdb(deps, title);
 	if (!results || results.length === 0) return null;
 
-	const targetNorm = normalizeGameName(title);
-	const sameTitle = results.find((r) => r.name && normalizeGameName(r.name) === targetNorm);
+	const sameTitle = mostRated(results, title);
 	const match = sameTitle ?? results[0];
 
 	const mps = match.multiplayer_modes ?? [];
@@ -221,119 +185,25 @@ async function fetchIgdbMetadata(
 	return { tags, coopModes, rating: igdbRating(sameTitle) };
 }
 
-function toCents(amount?: { amount?: number; amountInt?: number }): number | undefined {
-	return (
-		amount?.amountInt ?? (amount?.amount != null ? Math.round(amount.amount * 100) : undefined)
-	);
-}
-
-/** ITAD's id for a game: null when it has none, undefined when it did not answer. */
-async function findItadGame(
-	deps: ServerDeps,
-	apiKey: string,
-	game: { title: string; steamAppId?: number | null }
-): Promise<string | null | undefined> {
-	const url = new URL(`${ITAD_BASE_URL}/games/lookup/v1`);
-	url.searchParams.set('key', apiKey);
-	if (game.steamAppId) url.searchParams.set('appid', String(game.steamAppId));
-	else url.searchParams.set('title', game.title.trim());
-
-	const raw = await fetchJson<unknown>(deps, url, { timeoutMs: ENRICH_TIMEOUT_MS });
-	const lookup = itadLookupSchema.safeParse(raw);
-	if (!lookup.success || lookup.data.found === undefined) return undefined;
-	return lookup.data.found ? (lookup.data.game?.id ?? null) : null;
-}
-
 /** Whether a rating can be looked up at all. */
 export function hasRatingSource(): boolean {
-	return hasIgdbConfig() || Boolean(process.env.ITAD_API_KEY?.trim());
+	return hasIgdbConfig() || hasItadConfig();
 }
 
-/** A rating, or null; `answered` is false when the source could not say. */
-type RatingLookup = { answered: boolean; rating: number | null };
-
-/** The share of positive player reviews on Steam, also for a game of another store. */
-export async function fetchItadRating(
+/**
+ * What players think of a game, from 0 to 100: the share of positive reviews on Steam, or else
+ * IGDB's players. `answered` is false when a source could not say and the other had nothing.
+ */
+export async function findPlayerRating(
 	deps: ServerDeps,
 	game: { title: string; steamAppId?: number | null }
-): Promise<RatingLookup> {
-	const apiKey = process.env.ITAD_API_KEY?.trim();
-	if (!apiKey || !game.title.trim()) return { answered: true, rating: null };
-	const id = await findItadGame(deps, apiKey, game);
-	if (!id) return { answered: id === null, rating: null };
+): Promise<{ answered: boolean; rating: number | null }> {
+	const reviews = await fetchPlayerReviews(deps, game, MIN_PLAYER_RATINGS);
+	if (reviews) return { answered: true, rating: Math.min(100, Math.round(reviews.score)) };
 
-	const url = new URL(`${ITAD_BASE_URL}/games/info/v2`);
-	url.searchParams.set('key', apiKey);
-	url.searchParams.set('id', id);
-	const info = itadInfoSchema.safeParse(
-		await fetchJson<unknown>(deps, url, { timeoutMs: ENRICH_TIMEOUT_MS })
-	);
-	if (!info.success) return { answered: false, rating: null };
-
-	const players = info.data.reviews?.find((review) => review.source === 'Steam');
-	const score = (players?.count ?? 0) >= MIN_PLAYER_RATINGS ? (players?.score ?? null) : null;
-	return {
-		answered: true,
-		rating: score !== null && score > 0 && score <= 100 ? Math.round(score) : null
-	};
-}
-
-/** IGDB's rating for a game with exactly this title. */
-export async function fetchIgdbRating(deps: ServerDeps, title: string): Promise<RatingLookup> {
-	if (!hasIgdbConfig()) return { answered: true, rating: null };
-	const results = await searchIgdb(deps, title);
-	const target = normalizeGameName(title);
-	const sameTitle = results?.find((game) => game.name && normalizeGameName(game.name) === target);
-	return { answered: results !== null, rating: igdbRating(sameTitle) };
-}
-
-async function fetchItadPrice(
-	deps: ServerDeps,
-	title: string,
-	provider: 'steam' | 'epic'
-): Promise<GamePrice | null> {
-	const apiKey = process.env.ITAD_API_KEY?.trim();
-	if (!apiKey || !title.trim()) return null;
-	const gameId = await findItadGame(deps, apiKey, { title });
-	if (!gameId) return null;
-
-	const shopId = ITAD_SHOP_IDS[provider];
-	const pricesUrl = new URL(`${ITAD_BASE_URL}/games/prices/v3`);
-	pricesUrl.searchParams.set('key', apiKey);
-	pricesUrl.searchParams.set('country', 'US');
-	pricesUrl.searchParams.set('shops', String(shopId));
-
-	const pricesRaw = await fetchJson<unknown>(deps, pricesUrl, {
-		method: 'POST',
-		headers: { 'Content-Type': 'application/json' },
-		body: JSON.stringify([gameId]),
-		timeoutMs: ENRICH_TIMEOUT_MS
-	});
-	const entries = itadPricesSchema.safeParse(pricesRaw);
-	if (!entries.success) return null;
-
-	const entry = entries.data.find((e) => e.id === gameId) ?? entries.data[0];
-	const deal = entry?.deals?.find((d) => d.shop?.id === shopId) ?? entry?.deals?.[0];
-	if (!deal?.price) return null;
-
-	const currency = deal.price.currency || deal.regular?.currency || 'USD';
-	const finalCents = toCents(deal.price) ?? 0;
-	const initialCents = toCents(deal.regular) ?? finalCents;
-	const discountPercent =
-		deal.cut != null
-			? Math.max(0, Math.round(deal.cut))
-			: initialCents > 0
-				? Math.max(0, Math.round(((initialCents - finalCents) / initialCents) * 100))
-				: 0;
-
-	const basePrice: GamePrice = {
-		currency,
-		initial: initialCents,
-		final: finalCents,
-		discountPercent,
-		formatted: ''
-	};
-	return { ...basePrice, formatted: formatGamePrice(basePrice) ?? '' };
+	const results = hasIgdbConfig() ? await searchIgdb(deps, baseGameTitle(game.title), 20) : [];
+	const rating = results ? igdbRating(mostRated(results, game.title)) : null;
+	return { answered: rating !== null || (reviews === null && results !== null), rating };
 }
 
 export async function enrichGameMetadata(
@@ -342,13 +212,13 @@ export async function enrichGameMetadata(
 	provider: 'steam' | 'epic'
 ): Promise<EnrichedMetadata | null> {
 	const hasIgdb = hasIgdbConfig();
-	const hasItad = Boolean(process.env.ITAD_API_KEY?.trim());
-	if (!hasIgdb && !hasItad) return null;
+	if (!hasIgdb && !hasItadConfig()) return null;
 
-	const [igdb, price] = await Promise.all([
+	const [igdb, prices] = await Promise.all([
 		hasIgdb ? fetchIgdbMetadata(deps, title) : Promise.resolve(null),
-		hasItad ? fetchItadPrice(deps, title, provider) : Promise.resolve(null)
+		fetchStorePrices(deps, provider, [title])
 	]);
+	const price = prices?.get(title.trim()) ?? null;
 
 	if (!igdb && !price) return null;
 
@@ -365,18 +235,22 @@ export async function enrichListingsBatch(
 	inputs: UpsertListingInput[],
 	options: { provider: 'steam' | 'epic'; includePrice?: boolean }
 ): Promise<void> {
-	const hasIgdb = hasIgdbConfig();
-	const hasItad = Boolean(options.includePrice && process.env.ITAD_API_KEY?.trim());
-	if (!hasIgdb && !hasItad) return;
+	if (options.includePrice) {
+		const unpriced = inputs.filter((input) => input.price === null);
+		const prices = await fetchStorePrices(
+			deps,
+			options.provider,
+			unpriced.map((input) => input.title)
+		);
+		for (const input of unpriced) input.price = prices?.get(input.title.trim()) ?? null;
+	}
+	if (!hasIgdbConfig()) return;
 
 	const candidates = (
 		options.includePrice ? inputs : inputs.filter((i) => i.kind === 'game' && i.rating == null)
-	).slice(0, 15);
-
+	).slice(0, IGDB_BATCH);
 	await mapWithConcurrency(candidates, 4, async (input) => {
-		const enriched = options.includePrice
-			? await enrichGameMetadata(deps, input.title, options.provider)
-			: await fetchIgdbMetadata(deps, input.title);
+		const enriched = await fetchIgdbMetadata(deps, input.title);
 		if (enriched) mergeEnrichedMetadata(input, enriched);
 	});
 }

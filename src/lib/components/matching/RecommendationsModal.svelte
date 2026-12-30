@@ -9,7 +9,7 @@
 	import * as m from '$lib/paraglide/messages.js';
 	import { libraryStore } from '$lib/stores/library.svelte';
 	import { matchingStore } from '$lib/stores/matching.svelte';
-	import { storePricesStore } from '$lib/stores/store-prices.svelte';
+	import { pricedGame, storePricesStore } from '$lib/stores/store-prices.svelte';
 	import { storePageUrl } from '$lib/domain/store-links';
 	import { STORES, type StoreId } from '$lib/platforms';
 	import type { GameCard, RecommendedGame } from '$lib/types';
@@ -96,10 +96,7 @@
 					{#each matchingStore.almostOwnedGames as game (`${game.platform}:${game.appId}`)}
 						{@render tile(
 							game,
-							storePricesStore.formattedPrice(
-								game.platform === 'steam' ? game.appId : null,
-								game.price
-							),
+							storePricesStore.formattedPrice(pricedGame(game), game.price),
 							pageOf(game),
 							{
 								edge: { kind: 'players', party: matchingStore.partyFor(game) },
@@ -120,7 +117,7 @@
 					{#each matchingStore.wishedGames as { game, interestedMemberIds } (game.appId)}
 						{@render tile(
 							game,
-							storePricesStore.formattedPrice(game.appId, game.price),
+							storePricesStore.formattedPrice(pricedGame(game), game.price),
 							pageOf(game),
 							{ wishers: interestedMemberIds.flatMap((id) => memberNames.get(id) ?? []) }
 						)}
@@ -156,7 +153,10 @@
 		{:else}
 			<div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
 				{#each recommended as game (`${game.appId}-${game.name}`)}
-					{@render tile({ ...game, tags: game.categories }, storePricesStore.formattedPrice(game.steamAppId, game.price), steamPageOf(game))}
+					{@render tile({ ...game, tags: game.categories }, storePricesStore.formattedPrice(
+						game.steamAppId ? { store: 'steam', id: String(game.steamAppId) } : null,
+						game.price
+					), steamPageOf(game))}
 				{/each}
 			</div>
 		{/if}

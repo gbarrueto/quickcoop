@@ -1799,7 +1799,88 @@ describe('Turso/libSQL persistence & Hono API', () => {
 		expect(await deps.db.select().from(secondarySteamGames)).toEqual([]);
 	});
 
-	it('completes missing ratings from enough players, never from critics or another game, and asks once', async () => {
+	it("prices an Epic game in the player's currency with the sale ITAD knows only in dollars, and finds its missing offer once", async () => {
+		vi.stubEnv('ITAD_API_KEY', 'itad-key');
+		let offerSearches = 0;
+		fakeFetch = async (input) => {
+			const url = new URL(String(input instanceof Request ? input.url : input));
+			if (url.pathname === '/lookup/id/title/v1') return Response.json({ Control: 'itad-control' });
+			if (url.pathname === '/games/prices/v3') {
+				return Response.json([
+					{
+						id: 'itad-control',
+						deals: [
+							{
+								shop: { id: 16 },
+								price: { amount: 2.99, currency: 'USD' },
+								regular: { amount: 29.99, currency: 'USD' },
+								cut: 90
+							}
+						]
+					}
+				]);
+			}
+			if (url.pathname.endsWith('/oauth/token')) return Response.json({ access_token: 'client' });
+			if (url.pathname.endsWith('/namespace/calluna/offers')) {
+				offerSearches += 1;
+				return Response.json({
+					elements: [
+						['unreleased', 'BASE_GAME', '2099-01-01T00:00:00.000Z'],
+						['ultimate', 'EDITION', '2020-09-09T00:00:00.000Z'],
+						['base', 'BASE_GAME', '2019-08-26T00:00:00.000Z']
+					].map(([id, offerType, effectiveDate]) => ({
+						id,
+						offerType,
+						effectiveDate,
+						customAttributes: { 'com.epicgames.app.productSlug': { value: 'control/home' } }
+					}))
+				});
+			}
+			if (url.pathname.endsWith('/bulk/offers') && url.searchParams.get('country') === 'CL') {
+				return Response.json({
+					base: { id: 'base', currencyCode: 'CLP', currentPrice: 2_316_000 }
+				});
+			}
+			return new Response('', { status: 404 });
+		};
+		await upsertListings(deps, 'epic', [
+			{
+				storeGameId: 'control-id',
+				title: 'Control',
+				description: null,
+				images: [],
+				requirements: null,
+				tags: [],
+				price: null,
+				providerMeta: { epicNamespace: 'calluna' },
+				kind: 'game'
+			}
+		]);
+
+		const question = {
+			method: 'POST',
+			body: { currency: 'CLP', storeGameIds: ['control-id'] }
+		};
+		const { body } = await reqJson('/api/catalog/epic-prices', question);
+		expect(body.prices['control-id']).toMatchObject({
+			currency: 'CLP',
+			initial: 2_316_000,
+			final: 231_600,
+			discountPercent: 90
+		});
+		await reqJson('/api/catalog/epic-prices', {
+			...question,
+			body: { ...question.body, currency: 'MXN' }
+		});
+		expect(offerSearches).toBe(1);
+		const saved = await getCachedListings(deps, 'epic', ['control-id']);
+		expect(saved.get('control-id')?.providerMeta).toMatchObject({
+			offerId: 'base',
+			slug: 'control'
+		});
+	});
+
+	it('completes missing ratings from enough players, also of another edition, never from critics or another game, and asks once', async () => {
 		vi.stubEnv('ITAD_API_KEY', 'itad-key');
 		vi.stubEnv('IGDB_CLIENT_ID', 'igdb-id');
 		vi.stubEnv('IGDB_CLIENT_SECRET', 'igdb-secret');
@@ -1809,7 +1890,9 @@ describe('Turso/libSQL persistence & Hono API', () => {
 				{ score: 97, source: 'Steam', count: 9000 }
 			],
 			Players: [{ score: 91, source: 'Steam', count: 500 }],
-			Obscure: [{ score: 100, source: 'Steam', count: 3 }]
+			Obscure: [{ score: 100, source: 'Steam', count: 3 }],
+			Ultimate: [{ score: 88, source: 'Steam', count: 30_000 }],
+			Sequel: [{ score: 12, source: 'Steam', count: 90_000 }]
 		};
 		let calls = 0;
 		fakeFetch = async (input) => {
@@ -1820,6 +1903,16 @@ describe('Turso/libSQL persistence & Hono API', () => {
 				if (title === 'Down') return new Response('', { status: 500 });
 				return Response.json({ found: true, game: { id: title } });
 			}
+			if (url.pathname === '/games/search/v1') {
+				return Response.json(
+					url.searchParams.get('title') === 'Control'
+						? [
+								{ id: 'Sequel', title: 'Control 2' },
+								{ id: 'Ultimate', title: 'CONTROL Ultimate Edition' }
+							]
+						: []
+				);
+			}
 			if (url.pathname === '/games/info/v2') {
 				return Response.json({ reviews: REVIEWS[url.searchParams.get('id') ?? ''] });
 			}
@@ -1829,7 +1922,7 @@ describe('Turso/libSQL persistence & Hono API', () => {
 		await upsertListings(
 			deps,
 			'epic',
-			['Critics', 'Players', 'Obscure', 'Down'].map((title) => ({
+			['Critics', 'Players', 'Obscure', 'Down', 'Control'].map((title) => ({
 				storeGameId: `id-${title}`,
 				title,
 				description: null,
@@ -1846,10 +1939,20 @@ describe('Turso/libSQL persistence & Hono API', () => {
 			method: 'POST',
 			body: {
 				provider: 'epic',
-				storeGameIds: ['id-Critics', 'id-Players', 'id-Obscure', 'id-Down', 'id-unknown']
+				storeGameIds: [
+					'id-Critics',
+					'id-Players',
+					'id-Obscure',
+					'id-Down',
+					'id-Control',
+					'id-unknown'
+				]
 			}
 		};
-		const expected = { ratings: { 'id-Critics': 97, 'id-Players': 91 }, pending: 0 };
+		const expected = {
+			ratings: { 'id-Critics': 97, 'id-Players': 91, 'id-Control': 88 },
+			pending: 0
+		};
 		expect((await reqJson('/api/catalog/ratings', question)).body).toEqual(expected);
 
 		const before = calls;

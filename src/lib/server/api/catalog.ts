@@ -3,13 +3,25 @@ import { z } from 'zod';
 import { getCachedListings, getCatalogRecommendations } from '../db/catalog';
 import { fetchGamePassCatalog } from '../providers/gamepass';
 import { fetchTrendingMultiplayer } from '../providers/steam';
+import { STEAM_PRICE_BATCH, parseSteamCurrency, type SteamCurrency } from '$lib/domain/currency';
+import { fetchEpicRegionalPrices } from '../providers/epic-prices';
 import { completeRatings } from '../providers/ratings';
+import type { GamePrice } from '$lib/types';
 import { PUBLIC_CACHE_CONTROL, onFailure, zodJson, type ApiEnv } from './shared';
 
 const MAX_RATED_GAMES = 5000;
 const ratingsSchema = z.object({
 	provider: z.enum(['steam', 'epic']),
 	storeGameIds: z.array(z.string().trim().min(1).max(100)).max(MAX_RATED_GAMES)
+});
+
+const storeGameIdSchema = z.string().trim().min(1).max(100);
+const epicPricesSchema = z.object({
+	currency: z
+		.string()
+		.transform((value) => parseSteamCurrency(value))
+		.refine((value): value is SteamCurrency => value !== null, 'Unknown currency'),
+	storeGameIds: z.array(storeGameIdSchema).min(1).max(STEAM_PRICE_BATCH)
 });
 
 export const catalog = new Hono<ApiEnv>()
@@ -39,6 +51,16 @@ export const catalog = new Hono<ApiEnv>()
 			const { provider, storeGameIds } = c.req.valid('json');
 			const listings = await getCachedListings(c.var.deps, provider, [...new Set(storeGameIds)]);
 			return c.json(await completeRatings(c.var.deps, provider, [...listings.values()]));
+		}
+	)
+	.post(
+		'/catalog/epic-prices',
+		onFailure(502, 'epic_prices_failed', 'Failed to load Epic prices'),
+		zodJson(epicPricesSchema, { error: 'Send a currency and a list of Epic game ids.' }),
+		async (c) => {
+			const { currency, storeGameIds } = c.req.valid('json');
+			const prices = await fetchEpicRegionalPrices(c.var.deps, currency, storeGameIds);
+			return c.json({ prices: Object.fromEntries(prices) as Record<string, GamePrice | null> });
 		}
 	)
 	.get('/catalog/recommendations', async (c) => {

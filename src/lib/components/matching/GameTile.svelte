@@ -24,6 +24,8 @@
 		genres: string[];
 		modes: PlayMode[];
 		price: string | null;
+		/** How long the player has played it; shown when there is no price. */
+		playtime?: string | null;
 		stores: Array<StoreId | 'import'>;
 		/** Borrowed from the player's own Steam family. */
 		family?: boolean;
@@ -33,6 +35,7 @@
 </script>
 
 <script lang="ts">
+	import Clock from '~icons/ph/clock-fill';
 	import Copy from '~icons/ph/copy-fill';
 	import Devices from '~icons/ph/devices-fill';
 	import Globe from '~icons/ph/globe-bold';
@@ -223,6 +226,10 @@
 			{:else if edge.kind === 'players' && price === null}
 				<span class="slot">
 					<Users aria-hidden="true" />{owners}/{edge.party.length}
+				</span>
+			{:else if price === null && game.playtime}
+				<span class="slot is-playtime">
+					<Clock role="img" aria-label={m.library_sort_playtime()} />{game.playtime}
 				</span>
 			{:else}
 				<span class="slot" class:is-free={game.price === 'Free'}>{price ?? ''}</span>
@@ -528,6 +535,9 @@
 		}
 		&.is-copies {
 			color: oklch(86% 0.12 80);
+		}
+		&.is-playtime {
+			color: oklch(82% 0.03 268);
 		}
 	}
 

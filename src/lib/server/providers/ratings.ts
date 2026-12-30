@@ -1,7 +1,7 @@
 import { saveMissingRatings, type CachedListing } from '../db/catalog';
 import { getCacheMany, setCacheMany } from '../db/kv-cache';
 import type { ServerDeps } from '../deps';
-import { fetchIgdbRating, fetchItadRating, hasRatingSource } from './enrichment';
+import { findPlayerRating, hasRatingSource } from './enrichment';
 import { mapWithConcurrency } from './utils';
 
 type RatedProvider = 'steam' | 'epic';
@@ -16,7 +16,7 @@ const UNRATED_TTL_SECONDS = 14 * 24 * 3600;
 const FAILED_TTL_SECONDS = 3600;
 
 const unratedKey = (provider: RatedProvider, storeGameId: string) =>
-	`rating:none:${provider}:${storeGameId}`;
+	`rating:none:v2:${provider}:${storeGameId}`;
 
 /**
  * The ratings of these catalog listings, looking up outside the ones the catalog lacks and
@@ -47,17 +47,11 @@ export async function completeRatings(
 	const failed: Array<[string, true]> = [];
 	await mapWithConcurrency(batch, LOOKUP_CONCURRENCY, async (listing) => {
 		const steamAppId = provider === 'steam' ? Number(listing.storeGameId) : null;
-		const itad = await fetchItadRating(deps, { title: listing.title, steamAppId });
-		const igdb =
-			itad.rating === null
-				? await fetchIgdbRating(deps, listing.title)
-				: { answered: true, rating: null };
-		const rating = itad.rating ?? igdb.rating;
+		const { answered, rating } = await findPlayerRating(deps, { title: listing.title, steamAppId });
 		if (rating !== null) {
 			ratings[listing.storeGameId] = rating;
 			found.push({ gameId: listing.gameId, rating });
 		} else {
-			const answered = itad.answered && igdb.answered;
 			(answered ? without : failed).push([unratedKey(provider, listing.storeGameId), true]);
 		}
 	});

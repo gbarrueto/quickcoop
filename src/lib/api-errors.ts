@@ -34,6 +34,7 @@ const STATIC_ERROR_MESSAGES: Record<string, () => string> = {
 	steam_not_friend: m.api_err_steam_not_friend,
 	steam_library_failed: m.api_err_steam_library_failed,
 	ratings_failed: m.api_err_ratings_failed,
+	epic_prices_failed: m.api_err_epic_prices_failed,
 	steam_friends_failed: m.api_err_steam_friends_failed,
 	steam_reqs_not_found: m.api_err_steam_reqs_not_found,
 	steam_reqs_failed: m.api_err_steam_reqs_failed,
