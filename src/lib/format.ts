@@ -45,3 +45,11 @@ export function formatGameCount(count: number): string {
 export function formatGamesUpdated(count: number, ms: number): string {
 	return m.account_games_updated({ games: formatGameCount(count), time: formatDateTime(ms) });
 }
+
+/** Time played, in hours from the first one; null for a game never played or without the data. */
+export function formatPlaytime(minutes: number | undefined): string | null {
+	if (!minutes || minutes < 1) return null;
+	return minutes < 60
+		? m.tile_minutes({ minutes: Math.round(minutes) })
+		: m.tile_hours({ hours: Math.round(minutes / 60).toLocaleString(getLocale()) });
+}

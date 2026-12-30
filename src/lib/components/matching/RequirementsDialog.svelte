@@ -22,7 +22,7 @@
 	import { ratingLevel } from '$lib/domain/rating';
 	import { storePageUrl } from '$lib/domain/store-links';
 	import type { StoreId } from '$lib/platforms';
-	import { storePricesStore } from '$lib/stores/store-prices.svelte';
+	import { pricedGame, storePricesStore } from '$lib/stores/store-prices.svelte';
 	import {
 		evaluateParticipantCompatibility,
 		hasRequirementDetails,
@@ -116,7 +116,7 @@
 	);
 	let formattedPrice = $derived(
 		game
-			? storePricesStore.formattedPrice(game.platform === 'steam' ? game.appId : null, game.price)
+			? storePricesStore.formattedPrice(pricedGame(game), game.price)
 			: null
 	);
 	let dlcCount = $derived(game?.dlcs?.length ?? 0);

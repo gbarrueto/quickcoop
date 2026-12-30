@@ -10,8 +10,9 @@
 
 <script lang="ts">
 	import { genres, playModes } from '$lib/domain/play-modes';
+	import { formatPlaytime } from '$lib/format';
 	import { matchingStore } from '$lib/stores/matching.svelte';
-	import { storePricesStore } from '$lib/stores/store-prices.svelte';
+	import { pricedGame, storePricesStore } from '$lib/stores/store-prices.svelte';
 	import type { GameCard } from '$lib/types';
 	import GameTile, { type TileEdge } from './GameTile.svelte';
 
@@ -33,8 +34,11 @@
 		onSelectGame: (game: GameCard) => void;
 	} = $props();
 
+	/** The player already has these games: their price only helps while it sets the order. */
 	let price = $derived(
-		storePricesStore.formattedPrice(game.platform === 'steam' ? game.appId : null, game.price)
+		matchingStore.sort === 'price'
+			? storePricesStore.formattedPrice(pricedGame(game), game.price)
+			: null
 	);
 </script>
 
@@ -45,6 +49,7 @@
 		modes: playModes(game),
 		// Every game is free where the edge shows who has it.
 		price: edge?.kind === 'players' ? null : price,
+		playtime: formatPlaytime(game.playtimeMinutes),
 		stores: [game.platform, ...matchingStore.otherStoresOf(game)],
 		family: game.platform === 'steam' && matchingStore.borrowedAppIds.has(game.appId),
 		account: matchingStore.secondAccountOf.get(`${game.platform}:${game.appId}`)

@@ -1799,7 +1799,7 @@ describe('Turso/libSQL persistence & Hono API', () => {
 		expect(await deps.db.select().from(secondarySteamGames)).toEqual([]);
 	});
 
-	it('completes missing ratings from enough players, never from critics or another game, and asks once', async () => {
+	it('completes missing ratings from enough players, also of another edition, never from critics or another game, and asks once', async () => {
 		vi.stubEnv('ITAD_API_KEY', 'itad-key');
 		vi.stubEnv('IGDB_CLIENT_ID', 'igdb-id');
 		vi.stubEnv('IGDB_CLIENT_SECRET', 'igdb-secret');
@@ -1809,7 +1809,9 @@ describe('Turso/libSQL persistence & Hono API', () => {
 				{ score: 97, source: 'Steam', count: 9000 }
 			],
 			Players: [{ score: 91, source: 'Steam', count: 500 }],
-			Obscure: [{ score: 100, source: 'Steam', count: 3 }]
+			Obscure: [{ score: 100, source: 'Steam', count: 3 }],
+			Ultimate: [{ score: 88, source: 'Steam', count: 30_000 }],
+			Sequel: [{ score: 12, source: 'Steam', count: 90_000 }]
 		};
 		let calls = 0;
 		fakeFetch = async (input) => {
@@ -1820,6 +1822,16 @@ describe('Turso/libSQL persistence & Hono API', () => {
 				if (title === 'Down') return new Response('', { status: 500 });
 				return Response.json({ found: true, game: { id: title } });
 			}
+			if (url.pathname === '/games/search/v1') {
+				return Response.json(
+					url.searchParams.get('title') === 'Control'
+						? [
+								{ id: 'Sequel', title: 'Control 2' },
+								{ id: 'Ultimate', title: 'CONTROL Ultimate Edition' }
+							]
+						: []
+				);
+			}
 			if (url.pathname === '/games/info/v2') {
 				return Response.json({ reviews: REVIEWS[url.searchParams.get('id') ?? ''] });
 			}
@@ -1829,7 +1841,7 @@ describe('Turso/libSQL persistence & Hono API', () => {
 		await upsertListings(
 			deps,
 			'epic',
-			['Critics', 'Players', 'Obscure', 'Down'].map((title) => ({
+			['Critics', 'Players', 'Obscure', 'Down', 'Control'].map((title) => ({
 				storeGameId: `id-${title}`,
 				title,
 				description: null,
@@ -1846,10 +1858,20 @@ describe('Turso/libSQL persistence & Hono API', () => {
 			method: 'POST',
 			body: {
 				provider: 'epic',
-				storeGameIds: ['id-Critics', 'id-Players', 'id-Obscure', 'id-Down', 'id-unknown']
+				storeGameIds: [
+					'id-Critics',
+					'id-Players',
+					'id-Obscure',
+					'id-Down',
+					'id-Control',
+					'id-unknown'
+				]
 			}
 		};
-		const expected = { ratings: { 'id-Critics': 97, 'id-Players': 91 }, pending: 0 };
+		const expected = {
+			ratings: { 'id-Critics': 97, 'id-Players': 91, 'id-Control': 88 },
+			pending: 0
+		};
 		expect((await reqJson('/api/catalog/ratings', question)).body).toEqual(expected);
 
 		const before = calls;
