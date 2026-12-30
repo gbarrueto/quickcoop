@@ -1806,29 +1806,34 @@ describe('Turso/libSQL persistence & Hono API', () => {
 			const url = new URL(String(input instanceof Request ? input.url : input));
 			if (url.pathname === '/lookup/id/title/v1') return Response.json({ Control: 'itad-control' });
 			if (url.pathname === '/games/prices/v3') {
-				const usd = (amount: number) => ({ amount, currency: 'USD' });
 				return Response.json([
 					{
 						id: 'itad-control',
-						deals: [{ shop: { id: 16 }, price: usd(2.99), regular: usd(29.99), cut: 90 }]
+						deals: [
+							{
+								shop: { id: 16 },
+								price: { amount: 2.99, currency: 'USD' },
+								regular: { amount: 29.99, currency: 'USD' },
+								cut: 90
+							}
+						]
 					}
 				]);
 			}
 			if (url.pathname.endsWith('/oauth/token')) return Response.json({ access_token: 'client' });
 			if (url.pathname.endsWith('/namespace/calluna/offers')) {
 				offerSearches += 1;
-				const offer = (id: string, offerType: string, effectiveDate: string) => ({
-					id,
-					offerType,
-					effectiveDate,
-					customAttributes: { 'com.epicgames.app.productSlug': { value: 'control/home' } }
-				});
 				return Response.json({
 					elements: [
-						offer('unreleased', 'BASE_GAME', '2099-01-01T00:00:00.000Z'),
-						offer('ultimate', 'EDITION', '2020-09-09T00:00:00.000Z'),
-						offer('base', 'BASE_GAME', '2019-08-26T00:00:00.000Z')
-					]
+						['unreleased', 'BASE_GAME', '2099-01-01T00:00:00.000Z'],
+						['ultimate', 'EDITION', '2020-09-09T00:00:00.000Z'],
+						['base', 'BASE_GAME', '2019-08-26T00:00:00.000Z']
+					].map(([id, offerType, effectiveDate]) => ({
+						id,
+						offerType,
+						effectiveDate,
+						customAttributes: { 'com.epicgames.app.productSlug': { value: 'control/home' } }
+					}))
 				});
 			}
 			if (url.pathname.endsWith('/bulk/offers') && url.searchParams.get('country') === 'CL') {
