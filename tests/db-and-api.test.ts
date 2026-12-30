@@ -1799,6 +1799,82 @@ describe('Turso/libSQL persistence & Hono API', () => {
 		expect(await deps.db.select().from(secondarySteamGames)).toEqual([]);
 	});
 
+	it("prices an Epic game in the player's currency with the sale ITAD knows only in dollars, and finds its missing offer once", async () => {
+		vi.stubEnv('ITAD_API_KEY', 'itad-key');
+		let offerSearches = 0;
+		fakeFetch = async (input) => {
+			const url = new URL(String(input instanceof Request ? input.url : input));
+			if (url.pathname === '/lookup/id/title/v1') return Response.json({ Control: 'itad-control' });
+			if (url.pathname === '/games/prices/v3') {
+				const usd = (amount: number) => ({ amount, currency: 'USD' });
+				return Response.json([
+					{
+						id: 'itad-control',
+						deals: [{ shop: { id: 16 }, price: usd(2.99), regular: usd(29.99), cut: 90 }]
+					}
+				]);
+			}
+			if (url.pathname.endsWith('/oauth/token')) return Response.json({ access_token: 'client' });
+			if (url.pathname.endsWith('/namespace/calluna/offers')) {
+				offerSearches += 1;
+				const offer = (id: string, offerType: string, effectiveDate: string) => ({
+					id,
+					offerType,
+					effectiveDate,
+					customAttributes: { 'com.epicgames.app.productSlug': { value: 'control/home' } }
+				});
+				return Response.json({
+					elements: [
+						offer('unreleased', 'BASE_GAME', '2099-01-01T00:00:00.000Z'),
+						offer('ultimate', 'EDITION', '2020-09-09T00:00:00.000Z'),
+						offer('base', 'BASE_GAME', '2019-08-26T00:00:00.000Z')
+					]
+				});
+			}
+			if (url.pathname.endsWith('/bulk/offers') && url.searchParams.get('country') === 'CL') {
+				return Response.json({
+					base: { id: 'base', currencyCode: 'CLP', currentPrice: 2_316_000 }
+				});
+			}
+			return new Response('', { status: 404 });
+		};
+		await upsertListings(deps, 'epic', [
+			{
+				storeGameId: 'control-id',
+				title: 'Control',
+				description: null,
+				images: [],
+				requirements: null,
+				tags: [],
+				price: null,
+				providerMeta: { epicNamespace: 'calluna' },
+				kind: 'game'
+			}
+		]);
+
+		const question = {
+			method: 'POST',
+			body: { currency: 'CLP', storeGameIds: ['control-id'] }
+		};
+		const { body } = await reqJson('/api/catalog/epic-prices', question);
+		expect(body.prices['control-id']).toMatchObject({
+			currency: 'CLP',
+			initial: 2_316_000,
+			final: 231_600,
+			discountPercent: 90
+		});
+		await reqJson('/api/catalog/epic-prices', {
+			...question,
+			body: { ...question.body, currency: 'MXN' }
+		});
+		expect(offerSearches).toBe(1);
+		const saved = await getCachedListings(deps, 'epic', ['control-id']);
+		expect(saved.get('control-id')?.providerMeta).toMatchObject({
+			offerId: 'base',
+			slug: 'control'
+		});
+	});
+
 	it('completes missing ratings from enough players, also of another edition, never from critics or another game, and asks once', async () => {
 		vi.stubEnv('ITAD_API_KEY', 'itad-key');
 		vi.stubEnv('IGDB_CLIENT_ID', 'igdb-id');

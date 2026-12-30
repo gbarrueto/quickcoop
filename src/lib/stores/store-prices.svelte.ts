@@ -2,6 +2,7 @@ import { SvelteMap } from 'svelte/reactivity';
 import { api, unwrap } from '$lib/api-client';
 import { STEAM_PRICE_BATCH, type SteamCurrency } from '$lib/domain/currency';
 import { formatGamePrice, isFreePrice } from '$lib/domain/matching';
+import { getLocale } from '$lib/paraglide/runtime.js';
 import type { GameCard, GamePrice } from '$lib/types';
 import { sessionStore } from './session.svelte';
 
@@ -19,6 +20,21 @@ export function pricedGame(
 ): PricedGame | null {
 	if (game.platform === 'steam') return { store: 'steam', id: String(game.appId) };
 	return game.platform === 'epic' ? { store: 'epic', id: game.storeGameId } : null;
+}
+
+/** A store's price for the player: without the store's own text, in the format of their language. */
+function localText(price: GamePrice | null, currency: SteamCurrency): string | null {
+	if (!price) return null;
+	const text =
+		price.formatted || price.final <= 0
+			? formatGamePrice(price)
+			: new Intl.NumberFormat(getLocale(), { style: 'currency', currency: price.currency }).format(
+					price.final / 100
+				);
+	// Some countries pay Epic in dollars: a bare "$" would read as the player's own currency.
+	return price.currency === 'USD' && currency !== 'USD'
+		? (text?.replace(/^\$/, 'US$') ?? null)
+		: text;
 }
 
 class StorePricesStore {
@@ -63,12 +79,7 @@ class StorePricesStore {
 		if (!currency) return fallback;
 		const regional = this.#lookup(currency, game);
 		if (regional.state === 'read') {
-			const { price } = regional;
-			const text = formatGamePrice(price);
-			// Epic charges dollars where it has no local price: a bare "$" would read as pesos.
-			if (text && price?.currency === 'USD' && currency !== 'USD')
-				return text.replace(/^\$/, 'US$');
-			return text ?? (game.store === 'epic' ? fallback : null);
+			return localText(regional.price, currency) ?? (game.store === 'epic' ? fallback : null);
 		}
 		return regional.state === 'loading' ? null : fallback;
 	}
