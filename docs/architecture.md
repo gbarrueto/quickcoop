@@ -571,6 +571,7 @@ Extensión MV3 publicada en Chrome Web Store (mismo id que la antigua extensión
 | 2026-12-29 | Calificaciones solo de jugadores, para no mezclarlas con las de la crítica; la migración `0010` borra las anteriores. Se completan después de mostrar la biblioteca, con ITAD e IGDB. La de IGDB vale solo si el título es el mismo: el primer resultado podía ser otro juego | `feat/missing-ratings` |
 | 2026-12-30 | Las tarjetas de `/matching` muestran las horas jugadas en vez del precio, porque son juegos que el jugador ya tiene; el precio solo aparece al ordenar por él, y sigue en las recomendaciones | `feat/complete-game-data` |
 | 2026-12-30 | Los precios de Epic salen de su servicio de catálogo, en la moneda de cada país, con los descuentos de ITAD, y no de su GraphQL, que bloquea servidores | `feat/complete-game-data` |
+| 2026-12-30 | Toda calificación se muestra como porcentaje con un pulgar (`PlayerRating`), también las que su fuente da en estrellas o como promedio: 4 de 5 es 80 % | `ui/rating-thumb` |
 
 ### Pendiente conocido
 

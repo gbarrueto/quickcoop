@@ -49,6 +49,7 @@
 	import UsersThree from '~icons/ph/users-three-fill';
 	import Avatar from '$lib/components/Avatar.svelte';
 	import GameCover from '$lib/components/GameCover.svelte';
+	import PlayerRating from './PlayerRating.svelte';
 	import * as m from '$lib/paraglide/messages.js';
 	import { ratingLevel } from '$lib/domain/rating';
 	import { STORES } from '$lib/platforms';
@@ -109,6 +110,18 @@
 		hidden = Math.max(0, (box.firstElementChild?.scrollWidth ?? 0) - box.clientWidth);
 	}
 
+	let nameBox = $state<HTMLElement>();
+	/** The same, for a title longer than its row. */
+	let cutName = $state(0);
+
+	const trip = (cut: number) => `${Math.max(3, (cut / SLIDE_PX_PER_S) * 4)}s`;
+
+	function visit() {
+		visited = true;
+		// Read before the row starts to slide, which would change it.
+		if (nameBox && cutName === 0) cutName = nameBox.scrollWidth - nameBox.clientWidth;
+	}
+
 	let modes = $derived(game.modes.slice(0, MAX_MODES).map((mode) => MODES[mode]));
 	let price = $derived(
 		game.price === 'Free'
@@ -141,8 +154,8 @@
 	rel={href ? 'noopener noreferrer' : undefined}
 	role={href ? 'link' : 'button'}
 	{onclick}
-	onpointerenter={() => (visited = true)}
-	onfocus={() => (visited = true)}
+	onpointerenter={visit}
+	onfocus={visit}
 	style:--i={enterOrder}
 	class="tile {enterOrder === null ? '' : 'reveal is-entering'} {dimmed ? 'is-dimmed' : ''} {game.rating === null
 		? ''
@@ -197,7 +210,15 @@
 		{/if}
 
 		<span class="panel">
-			<span class="name">{game.name}</span>
+			<span
+				bind:this={nameBox}
+				class="name"
+				class:is-cut={cutName > 1}
+				style:--hidden="{cutName}px"
+				style:--trip={trip(cutName)}
+			>
+				<span class="name-text">{game.name}</span>
+			</span>
 
 			<span class="meta">
 				{#if borrowers.length > 0}
@@ -214,8 +235,7 @@
 
 			{#if game.rating !== null}
 				<span class="rating">
-					<span class="sr-only">{m.common_review_score()}</span>
-					{Math.round(game.rating)}
+					<PlayerRating rating={game.rating} />
 				</span>
 			{/if}
 
@@ -267,7 +287,7 @@
 							class="facts"
 							class:is-cut={hidden > 1}
 							style:--hidden="{hidden}px"
-							style:--trip="{Math.max(3, (hidden / SLIDE_PX_PER_S) * 4)}s"
+							style:--trip={trip(hidden)}
 							{@attach measureLine}
 						>
 							<span class="line">
@@ -279,6 +299,9 @@
 							{:else if wishers.length > 0}
 								<span class="wish"><Heart aria-hidden="true" />{wishers.join(', ')}</span>
 							{:else}
+								{#if game.rating !== null}
+									<span class="score-note">{m.tile_rating({ rating: Math.round(game.rating) })}</span>
+								{/if}
 								{#each modes as mode (mode.label)}
 									<span><mode.icon aria-hidden="true" />{mode.label()}</span>
 								{/each}
@@ -687,6 +710,28 @@
 			opacity: 1;
 			transform: none;
 		}
+	}
+
+	.name-text {
+		.is-cut > & {
+			display: inline-block;
+			min-width: max-content;
+		}
+	}
+	@media (hover: hover) {
+		.tile:hover .name.is-cut {
+			mask-image: linear-gradient(90deg, black calc(100% - 10px), transparent);
+			text-overflow: clip;
+
+			& > .name-text {
+				padding-right: 20px;
+				animation: slide var(--trip) ease-in-out 700ms infinite;
+			}
+		}
+	}
+	.score-note {
+		color: var(--rating);
+		font-weight: 600;
 	}
 
 	.is-entering .fill {
