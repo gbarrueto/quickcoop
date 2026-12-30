@@ -38,6 +38,7 @@
 	"mode_multi": "マルチプレイ",
 	"tile_hours": "{hours}時間",
 	"tile_minutes": "{minutes}分",
+	"tile_rating": "プレイヤー評価 {rating}%",
 	"tile_free": "無料",
 	"tile_owned": "所有済み",
 	"badge_family": "ファミリー",

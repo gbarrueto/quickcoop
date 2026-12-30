@@ -38,6 +38,7 @@
 	"mode_multi": "Multijugador",
 	"tile_hours": "{hours} h",
 	"tile_minutes": "{minutes} min",
+	"tile_rating": "{rating} % según los jugadores",
 	"tile_free": "Gratis",
 	"tile_owned": "En biblioteca",
 	"badge_family": "Familia",

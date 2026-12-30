@@ -16,10 +16,10 @@
 	import { coverImageUrl } from '$lib/domain/covers';
 	import GameOwners from './GameOwners.svelte';
 	import PlatformBadge from '$lib/components/PlatformBadge.svelte';
+	import PlayerRating from './PlayerRating.svelte';
 	import StoreLink from './StoreLink.svelte';
 	import SpecsFields from '$lib/components/matching/SpecsFields.svelte';
 	import { gameMatchKey } from '$lib/domain/matching';
-	import { ratingLevel } from '$lib/domain/rating';
 	import { storePageUrl } from '$lib/domain/store-links';
 	import type { StoreId } from '$lib/platforms';
 	import { pricedGame, storePricesStore } from '$lib/stores/store-prices.svelte';
@@ -191,14 +191,7 @@
 						<div class="flex flex-wrap items-center gap-1.5">
 							<PlatformBadge platform={game.platform} alsoOn={matchingStore.otherStoresOf(game)} />
 							{#if game.rating !== null}
-								<span
-									title={m.common_review_score()}
-									class="rating-{ratingLevel(
-										game.rating
-									)} px-1 text-xl leading-none font-extrabold tracking-tight text-(--rating) tabular-nums"
-								>
-									{Math.round(game.rating)}
-								</span>
+								<span class="px-1 text-xl"><PlayerRating rating={game.rating} /></span>
 							{/if}
 							{#if formattedPrice}
 								<span
