@@ -214,6 +214,21 @@ describe('Turso/libSQL persistence & Hono API', () => {
 		);
 	});
 
+	it('a video or a logo that Epic lists first never becomes the cover', async () => {
+		await upsertListings(deps, 'epic', [
+			makeListing('epic-video', 'Video First', {
+				images: [
+					{ type: 'heroCarouselVideo', url: 'com.epicgames.video.qs://1?cover=x.jpg' },
+					{ type: 'ProductLogo', url: 'https://cdn1.epicgames.com/logo.png' },
+					{ type: 'OfferImageTall', url: 'https://cdn1.epicgames.com/tall.jpg' },
+					{ type: 'OfferImageWide', url: 'https://cdn1.epicgames.com/wide.jpg' }
+				]
+			})
+		]);
+		const [game] = await deps.db.select().from(games).where(eq(games.name, 'Video First'));
+		expect(game.primaryImageUrl).toBe('https://cdn1.epicgames.com/wide.jpg');
+	});
+
 	it('upsertListings keeps known requirements when a refresh only brings empty fields', async () => {
 		const base = { tags: ['Co-op'], rating: null };
 		await upsertListings(deps, 'steam', [

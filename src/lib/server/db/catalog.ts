@@ -1,5 +1,5 @@
 import { hasRequirementDetails } from '$lib/domain/specs';
-import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, ne, sql } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { hashIdFromString, mergeUniqueStrings, normalizeGameName } from '$lib/domain/matching';
 import { buildTagWeights, scoreRecommendationCandidate } from '$lib/domain/recommendations';
@@ -56,14 +56,25 @@ function dedupe<T>(a: T[], b: T[]): T[] {
 	return [...new Set([...a, ...b])];
 }
 
+const COVER_TYPES = new Set(['DieselGameBoxTall', 'header', 'portrait']);
+/** Used in this order when a listing has none of `COVER_TYPES`. */
+const FALLBACK_COVER_TYPES = [
+	'OfferImageWide',
+	'DieselStoreFrontWide',
+	'DieselGameBox',
+	'OfferImageTall',
+	'DieselStoreFrontTall',
+	'Thumbnail'
+];
+
+/** The image to use as the cover, or null. Epic also lists videos and logos among its images. */
 export function primaryImageUrl(images: { type: string; url: string }[]): string | null {
-	return (
-		images.find(
-			(i) => i.type === 'DieselGameBoxTall' || i.type === 'header' || i.type === 'portrait'
-		)?.url ??
-		images[0]?.url ??
-		null
-	);
+	const pictures = images.filter((i) => /^https?:/.test(i.url) && !/video|logo/i.test(i.type));
+	const cover =
+		pictures.find((i) => COVER_TYPES.has(i.type)) ??
+		FALLBACK_COVER_TYPES.map((type) => pictures.find((i) => i.type === type)).find(Boolean) ??
+		pictures[0];
+	return cover?.url ?? null;
 }
 
 export async function getCachedListings(
@@ -604,7 +615,9 @@ export async function getCatalogCurationReport(
 	const rows = await deps.db
 		.select({ listing: gameListings, game: games })
 		.from(gameListings)
-		.innerJoin(games, eq(gameListings.gameId, games.id));
+		.innerJoin(games, eq(gameListings.gameId, games.id))
+		// Stores give add-ons neither ratings nor genres: they would count as incomplete forever.
+		.where(ne(games.kind, 'dlc'));
 
 	const summary = Object.fromEntries(STORE_IDS.map((id) => [id, emptySummary()])) as Record<
 		StoreId,

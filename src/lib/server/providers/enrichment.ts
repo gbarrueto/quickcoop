@@ -129,6 +129,17 @@ function mostRated(results: z.infer<typeof igdbResponseSchema>, title: string) {
 		.at(0);
 }
 
+/** IGDB refuses a fifth request within a second, and a refusal looks like a game without data. */
+const IGDB_SPACING_MS = 260;
+let nextIgdbSlot = 0;
+
+async function waitForIgdb(): Promise<void> {
+	const now = Date.now();
+	const slot = Math.max(now, nextIgdbSlot);
+	nextIgdbSlot = slot + IGDB_SPACING_MS;
+	if (slot > now) await new Promise((resolve) => setTimeout(resolve, slot - now));
+}
+
 /** IGDB's results for a title, or null when it did not answer. */
 async function searchIgdb(deps: ServerDeps, title: string, limit = 5) {
 	const clientId = process.env.IGDB_CLIENT_ID?.trim();
@@ -145,6 +156,7 @@ async function searchIgdb(deps: ServerDeps, title: string, limit = 5) {
 		`limit ${limit};`
 	].join(' ');
 
+	await waitForIgdb();
 	const raw = await fetchJson<unknown>(deps, IGDB_GAMES_URL, {
 		method: 'POST',
 		headers: {
