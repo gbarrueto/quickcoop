@@ -408,6 +408,7 @@ Vincular una cuenta de Epic que ya es de otro usuario responde 409 (`account_dup
 | `0008_secondary_steam_games` | `secondary_steam_games` y `secondary_accounts.steam_read_at`                                   |
 | `0009_profile_image`         | `user.profile_image_url` y `user.profile_image_source`                                         |
 | `0010_player_ratings`        | Borra `games.rating`: mezclaba notas de crítica y de jugadores, y se vuelve a completar        |
+| `0011_epic_cover_images`     | Cambia por una imagen de su ficha la portada de los juegos que tenían un video o un logo       |
 
 ---
 
@@ -572,6 +573,7 @@ Extensión MV3 publicada en Chrome Web Store (mismo id que la antigua extensión
 | 2026-12-30 | Las tarjetas de `/matching` muestran las horas jugadas en vez del precio, porque son juegos que el jugador ya tiene; el precio solo aparece al ordenar por él, y sigue en las recomendaciones | `feat/complete-game-data` |
 | 2026-12-30 | Los precios de Epic salen de su servicio de catálogo, en la moneda de cada país, con los descuentos de ITAD, y no de su GraphQL, que bloquea servidores | `feat/complete-game-data` |
 | 2026-12-30 | Toda calificación se muestra como porcentaje con un pulgar (`PlayerRating`), también las que su fuente da en estrellas o como promedio: 4 de 5 es 80 % | `ui/rating-thumb` |
+| 2026-12-30 | La portada nunca es un video ni un logo: Epic los entrega en la misma lista que las imágenes, a veces primero. Sin portada vertical ni de cabecera se elige la horizontal de la oferta (`primaryImageUrl`); la migración `0011` corrige las guardadas |
 
 ### Pendiente conocido
 
