@@ -1,9 +1,10 @@
+import { toGameTags } from '$lib/domain/game-tags';
 import type { ServerDeps } from '../deps';
 import { hashIdFromString } from '$lib/domain/matching';
 import type { GameCard } from '$lib/types';
 import { chunk } from '../db/chunk';
 import { getOrFetchCached } from '../db/kv-cache';
-import { fetchJson, mapWithConcurrency, normalizeTagsAndCoop } from './utils';
+import { fetchJson, mapWithConcurrency } from './utils';
 
 const PC_GAMEPASS_SIGL_URL =
 	'https://catalog.gamepass.com/sigls/v2?id=fdd9e2a7-0fee-49f6-ad69-4354098401ff&language=en-us&market=US';
@@ -11,7 +12,7 @@ const CONSOLE_GAMEPASS_SIGL_URL =
 	'https://catalog.gamepass.com/sigls/v2?id=f6f1f99f-9b49-4ccd-b3bf-4d9767a77f5e&language=en-us&market=US';
 const DISPLAY_CATALOG_URL = 'https://displaycatalog.mp.microsoft.com/v7.0/products';
 
-const GAMEPASS_CACHE_KEY = 'xbox:gamepass_catalog';
+const GAMEPASS_CACHE_KEY = 'xbox:gamepass_catalog:v2';
 const GAMEPASS_TTL_SECONDS = 24 * 60 * 60;
 const FETCH_TIMEOUT_MS = 12_000;
 
@@ -82,11 +83,13 @@ function toGameCard(product: DisplayCatalogProduct): GameCard | null {
 	const name = loc?.ProductTitle?.trim();
 	if (!storeGameId || !name) return null;
 
-	const { tags, coopModes } = normalizeTagsAndCoop(
-		[...(product.Properties?.Categories ?? []), product.Properties?.Category],
-		[],
-		(product.Properties?.Attributes ?? []).map((attr) => attr.Name && CAPABILITY_LABELS[attr.Name])
-	);
+	const labels = [
+		...(product.Properties?.Categories ?? []),
+		product.Properties?.Category,
+		...(product.Properties?.Attributes ?? []).map(
+			(attr) => attr.Name && CAPABILITY_LABELS[attr.Name]
+		)
+	].filter((label): label is string => Boolean(label));
 
 	const usage = product.MarketProperties?.[0]?.UsageData?.find(
 		(u) => u.AggregateTimeSpan === 'AllTime' && (u.RatingCount ?? 0) > 0
@@ -104,8 +107,7 @@ function toGameCard(product: DisplayCatalogProduct): GameCard | null {
 		name,
 		imageUrl: pickProductImage(loc?.Images ?? []),
 		platform: 'xbox',
-		tags,
-		coopModes,
+		tags: toGameTags(labels),
 		rating,
 		description
 	};

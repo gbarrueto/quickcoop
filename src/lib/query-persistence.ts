@@ -6,7 +6,7 @@ const DB_VERSION = 1;
 const STORE = 'libraries';
 const CHANNEL_NAME = 'quickcoop-query-cache';
 
-export const PERSIST_FORMAT_VERSION = 1;
+export const PERSIST_FORMAT_VERSION = 2;
 export const PERSIST_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 export const PERSIST_WRITE_DEBOUNCE_MS = 250;
 

@@ -1,7 +1,8 @@
 import { hasRequirementDetails } from '$lib/domain/specs';
-import { and, desc, eq, inArray, isNull, ne, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, ne, sql, type AnyColumn } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
-import { hashIdFromString, mergeUniqueStrings, normalizeGameName } from '$lib/domain/matching';
+import { isUnknownLabel, labelsOfTag, toGameTags, type GameTag } from '$lib/domain/game-tags';
+import { hashIdFromString, normalizeGameName } from '$lib/domain/matching';
 import { buildTagWeights, scoreRecommendationCandidate } from '$lib/domain/recommendations';
 import type { ServerDeps } from '../deps';
 import { chunk } from './chunk';
@@ -461,11 +462,20 @@ export async function getEpicOwnedListings(deps: ServerDeps, owner: EpicLibraryO
 	}));
 }
 
+/** Whether a JSON list of store labels has one that stands for the tag. */
+function hasLabelOf(column: AnyColumn, tag: GameTag) {
+	const labels = sql.join(
+		labelsOfTag(tag).map((label) => sql`${label}`),
+		sql`, `
+	);
+	return sql`(json_valid(${column}) AND EXISTS (SELECT 1 FROM json_each(${column}) WHERE replace(lower(value), '-', ' ') IN (${labels})))`;
+}
+
 const MAX_SQL_RECOMMENDATION_TAGS = 12;
 
 export async function getCatalogRecommendations(
 	deps: ServerDeps,
-	tags: string[],
+	tags: GameTag[],
 	limit = 20
 ): Promise<RecommendedGame[]> {
 	await deps.ready();
@@ -481,7 +491,7 @@ export async function getCatalogRecommendations(
 			? sql`(${sql.join(
 					sqlTagEntries.map(
 						([tag, weight]) =>
-							sql`CASE WHEN (json_valid(${games.tagsJson}) AND EXISTS (SELECT 1 FROM json_each(${games.tagsJson}) WHERE lower(value) = ${tag})) OR (json_valid(${games.coopModesJson}) AND EXISTS (SELECT 1 FROM json_each(${games.coopModesJson}) WHERE lower(value) = ${tag})) THEN ${weight} ELSE 0 END`
+							sql`CASE WHEN ${hasLabelOf(games.tagsJson, tag)} OR ${hasLabelOf(games.coopModesJson, tag)} THEN ${weight} ELSE 0 END`
 					),
 					sql` + `
 				)} + ${ratingBonusSql})`
@@ -508,15 +518,14 @@ export async function getCatalogRecommendations(
 
 	const scored = candidateGames
 		.map((game) => {
-			const allLabels = mergeUniqueStrings(
-				safeParse<string[]>(game.tagsJson, []),
-				safeParse<string[]>(game.coopModesJson, [])
-			);
-			const matched = allLabels.filter((label) => weights.has(label.toLowerCase()));
+			const gameTags = toGameTags([
+				...safeParse<string[]>(game.tagsJson, []),
+				...safeParse<string[]>(game.coopModesJson, [])
+			]);
 			return {
 				game,
-				categories: mergeUniqueStrings(matched, allLabels),
-				score: scoreRecommendationCandidate(allLabels, weights, game.rating)
+				categories: gameTags.toSorted((a, b) => Number(weights.has(b)) - Number(weights.has(a))),
+				score: scoreRecommendationCandidate(gameTags, weights, game.rating)
 			};
 		})
 		.toSorted(
@@ -633,7 +642,13 @@ export async function getCatalogCurationReport(
 		missingFields: CurationMissingField[];
 	}> = [];
 
+	const unknownTags = new Map<string, number>();
+
 	for (const { listing, game } of rows) {
+		for (const label of safeParse<string[]>(listing.tagsJson, []).filter(isUnknownLabel)) {
+			unknownTags.set(label, (unknownTags.get(label) ?? 0) + 1);
+		}
+
 		const checks: Array<[CurationMissingField, keyof ReturnType<typeof emptySummary>, boolean]> = [
 			['price', 'missingPrice', safeParse<GamePrice | null>(listing.priceJson, null) !== null],
 			['rating', 'missingRating', game.rating !== null && game.rating !== undefined],
@@ -696,7 +711,7 @@ export async function getCatalogCurationReport(
 		});
 	}
 
-	return { summary, listings };
+	return { summary, listings, unknownTags: Object.fromEntries(unknownTags) };
 }
 
 /**

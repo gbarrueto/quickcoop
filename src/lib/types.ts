@@ -1,3 +1,5 @@
+import type { GameTag } from './domain/game-tags';
+
 export type Platform = 'steam' | 'epic' | 'xbox' | 'import';
 
 export type GamePrice = {
@@ -30,8 +32,7 @@ export type GameCard = {
 	name: string;
 	imageUrl: string;
 	platform: Platform;
-	tags: string[];
-	coopModes?: string[];
+	tags: GameTag[];
 	/** External rating (0-100), or null when unavailable */
 	rating: number | null;
 	description?: string | null;
@@ -51,7 +52,7 @@ export type RecommendedGame = {
 	steamAppId?: number | null;
 	name: string;
 	imageUrl: string;
-	categories: string[];
+	categories: GameTag[];
 	rating: number | null;
 	description: string;
 	price: string;

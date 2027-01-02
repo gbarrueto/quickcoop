@@ -12,6 +12,7 @@
 	import { api, unwrap } from '$lib/api-client';
 	import * as m from '$lib/paraglide/messages.js';
 	import { sessionStore } from '$lib/stores/session.svelte';
+	import { tagNames } from '$lib/tag-labels';
 	import type { ImportedGame } from '$lib/types';
 
 	let { open = $bindable(false) }: { open: boolean } = $props();
@@ -152,7 +153,7 @@
 											<p class="truncate text-sm font-medium">{item.name}</p>
 											{#if item.tags.length > 0}
 												<p class="truncate text-[11px] text-muted-foreground">
-													{item.tags.slice(0, 3).join(' • ')}
+													{tagNames(item.tags, 2).join(' • ')}
 												</p>
 											{/if}
 										</div>
@@ -236,7 +237,7 @@
 									<p class="truncate text-xs font-medium">{game.title}</p>
 									{#if game.tags && game.tags.length > 0}
 										<div class="mt-1 flex flex-wrap gap-1">
-											{#each game.tags.slice(0, 2) as tag (tag)}
+											{#each tagNames(game.tags, 1).slice(0, 2) as tag (tag)}
 												<span class="rounded bg-primary/15 px-1.5 py-0.5 text-[10px] text-primary">
 													{tag}
 												</span>

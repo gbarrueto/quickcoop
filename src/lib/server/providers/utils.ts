@@ -1,5 +1,5 @@
 import pLimit from 'p-limit';
-import { isCoopOrMultiplayerLabel } from '$lib/domain/matching';
+import { toGameTags } from '$lib/domain/game-tags';
 import { hasRequirementDetails } from '$lib/domain/specs';
 import type { GameCard, GameDlc, GamePrice, ParsedRequirements } from '$lib/types';
 import type { ServerDeps } from '../deps';
@@ -63,10 +63,14 @@ export async function fetchJson<T>(
 	}
 }
 
+const PLAY_LABEL =
+	/\b(co-?op(?:erative)?|multi-?player|pvp|split\s*screen|shared\s*(?:\/\s*split\s*)?screen|mmo|battle\s*royale)\b/i;
+
 function cleanLabels(items: Array<string | null | undefined>): string[] {
 	return items.map((v) => v?.trim()).filter((v): v is string => Boolean(v));
 }
 
+/** Splits what a store says about a game into all its labels and those about playing together. */
 export function normalizeTagsAndCoop(
 	genres: Array<string | null | undefined>,
 	modeCandidates: Array<string | null | undefined>,
@@ -74,7 +78,7 @@ export function normalizeTagsAndCoop(
 ): { tags: string[]; coopModes: string[] } {
 	const coopModes = [
 		...new Set([
-			...cleanLabels(modeCandidates).filter(isCoopOrMultiplayerLabel),
+			...cleanLabels(modeCandidates).filter((label) => PLAY_LABEL.test(label)),
 			...extraCoop.filter((v): v is string => Boolean(v))
 		])
 	];
@@ -103,8 +107,7 @@ export function listingToGameCard(
 		name: source.title,
 		imageUrl: primaryImageUrl(source.images) ?? options.fallbackImageUrl ?? '',
 		platform: options.platform,
-		tags: source.tags,
-		coopModes: source.coopModes ?? [],
+		tags: toGameTags([...source.tags, ...(source.coopModes ?? [])]),
 		rating: source.rating ?? null,
 		description: source.description,
 		price: source.price,

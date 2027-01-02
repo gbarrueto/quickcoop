@@ -2,11 +2,11 @@ import type { GameCard, WishedGame } from '../types';
 import {
 	dedupeGameCards,
 	gameMatchKey,
-	isCoopOrMultiplayerGame,
 	isFreePrice,
 	libraryHasGame,
 	toLibrarySnapshot
 } from './matching';
+import { isMultiplayer } from './game-tags';
 import { checkPlayTogether, type MatchPlayer } from './steam-family';
 
 /** Maximum number of Steam accounts accepted in one wishlist lookup. */
@@ -106,7 +106,7 @@ export function buildWishlistRecommendations(input: {
 
 	for (const entry of interestByAppId.values()) {
 		const { game } = entry;
-		if (!isCoopOrMultiplayerGame(game) || isFreePrice(game.price)) continue;
+		if (!isMultiplayer(game.tags) || isFreePrice(game.price)) continue;
 		const nameKey = gameMatchKey(game);
 		if (libraryHasGame(excluded, game, nameKey)) continue;
 		if (checkPlayTogether(game, matchPlayers) !== 'missing') continue;

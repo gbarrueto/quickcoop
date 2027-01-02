@@ -7,13 +7,10 @@
 	import { sourceLabel } from '$lib/format';
 	import * as m from '$lib/paraglide/messages.js';
 	import { SOURCE_META, STORES } from '$lib/platforms';
+	import { TAG_LABEL } from '$lib/tag-labels';
 	import { matchingStore } from '$lib/stores/matching.svelte';
 
 	const storesHeadingId = $props.id();
-
-	let selectedSet = $derived(
-		new Set(matchingStore.selectedCategories.map((c) => c.trim().toLowerCase()))
-	);
 
 	const SOURCE_ICON: Record<LibrarySource, typeof House | string> = {
 		steam: STORES.steam.icon,
@@ -90,7 +87,7 @@
 	{:else}
 		<div class="flex flex-wrap gap-2">
 			{#each matchingStore.availableCategories as category (category)}
-				{@const active = selectedSet.has(category.trim().toLowerCase())}
+				{@const active = matchingStore.selectedCategories.includes(category)}
 				<button
 					type="button"
 					onclick={() => matchingStore.toggleCategory(category)}
@@ -99,7 +96,7 @@
 						? 'border-primary bg-primary text-foreground shadow-xs'
 						: 'border-border/70 bg-background/50 text-foreground/85 hover:border-primary/60 hover:bg-primary/15'}"
 				>
-					{category}
+					{TAG_LABEL[category]()}
 				</button>
 			{/each}
 		</div>

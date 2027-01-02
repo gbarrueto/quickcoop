@@ -334,7 +334,7 @@ describe('Turso/libSQL persistence & Hono API', () => {
 
 		const recs = await getCatalogRecommendations(
 			deps,
-			['Co-op', 'FPS', 'Online Co-op', 'Puzzle'],
+			['coop', 'shooter', 'online-coop', 'puzzle'],
 			5
 		);
 		expect(recs.slice(0, 3).map((r) => r.name)).toEqual([
@@ -348,7 +348,7 @@ describe('Turso/libSQL persistence & Hono API', () => {
 			steamAppId: 620,
 			price: '$19.99'
 		});
-		expect(recs[0].categories).toEqual(expect.arrayContaining(['FPS', 'Online Co-op']));
+		expect(recs[0].categories).toEqual(expect.arrayContaining(['shooter', 'online-coop']));
 	});
 
 	it('sends the Epic sign-in to the client ID the server exchanges codes with', async () => {
@@ -2036,7 +2036,7 @@ describe('Turso/libSQL persistence & Hono API', () => {
 		const unrated = loaded.find((g) => g.appId === 999);
 		expect(portal?.rating).toBeNull();
 		expect(unrated?.rating).toBe(84);
-		expect(unrated?.tags).toEqual(expect.arrayContaining(['Action', 'Online Co-op', 'Indie']));
+		expect(unrated?.tags).toEqual(expect.arrayContaining(['action', 'online-coop', 'indie']));
 		// Steam Families can lend Portal 2 (store category 62) but not the unrated game.
 		const listings = await getCachedListings(deps, 'steam', ['620', '999']);
 		expect(listings.get('620')?.providerMeta.familySharing).toBe(true);

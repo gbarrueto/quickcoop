@@ -9,7 +9,7 @@ function card(appId: number, name: string, rating: number | null = null): GameCa
 		name,
 		imageUrl: '',
 		platform: 'steam',
-		tags: ['Co-op'],
+		tags: ['coop'],
 		rating
 	};
 }

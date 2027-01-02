@@ -3,14 +3,13 @@ import {
 	dedupeGameCards,
 	formatGamePrice,
 	gameMatchKey,
-	isCoopOrMultiplayerGame,
 	isFreePrice,
 	libraryHasGame,
-	mergeUniqueStrings,
 	normalizeGameName,
-	rankGameLabels,
+	rankGameTags,
 	toLibrarySnapshot
 } from './matching';
+import { isMultiplayer, tellsTaste, type GameTag } from './game-tags';
 import { checkPlayTogether, type MatchPlayer } from './steam-family';
 
 function validRating(rating: number | null | undefined): number | null {
@@ -29,27 +28,21 @@ function isPaidPrice(price: GamePrice | null | undefined): boolean {
 	return !isFreePrice(price) && (price.final > 0 || price.initial > 0);
 }
 
-export function getTopPlayedTags(userGames: GameCard[], limit = 6): string[] {
-	return rankGameLabels(
-		userGames,
-		(game) => {
-			const minutes = validPlaytime(game.playtimeMinutes);
-			return minutes > 0 ? 1 + Math.log2(1 + minutes) : 1;
-		},
-		limit
-	);
+/** The tags that say most about what a player likes, from the games and the time they play. */
+export function getTopPlayedTags(userGames: GameCard[], limit = 6): GameTag[] {
+	return rankGameTags(userGames, (game) => {
+		const minutes = validPlaytime(game.playtimeMinutes);
+		return minutes > 0 ? 1 + Math.log2(1 + minutes) : 1;
+	})
+		.filter(tellsTaste)
+		.slice(0, limit);
 }
 
-/**
- * Maps ranked tags (highest priority first) to descending weights from 1.0 down to a 0.4 floor,
- * keyed by lowercase tag name.
- */
-export function buildTagWeights(rankedTags: ReadonlyArray<string>): Map<string, number> {
-	const weights = new Map<string, number>();
-	mergeUniqueStrings([...rankedTags]).forEach((tag, index) => {
-		weights.set(tag.toLowerCase(), Math.max(0.4, 1 - index * 0.05));
-	});
-	return weights;
+/** Maps ranked tags (highest priority first) to descending weights from 1.0 down to a 0.4 floor. */
+export function buildTagWeights(rankedTags: ReadonlyArray<GameTag>): Map<GameTag, number> {
+	return new Map(
+		[...new Set(rankedTags)].map((tag, index) => [tag, Math.max(0.4, 1 - index * 0.05)])
+	);
 }
 
 /**
@@ -57,15 +50,15 @@ export function buildTagWeights(rankedTags: ReadonlyArray<string>): Map<string, 
  * normalized rating bonus (0 to 2). Used identically by server catalog selection and client ranking.
  */
 export function scoreRecommendationCandidate(
-	candidateTags: ReadonlyArray<string>,
-	targetTags: ReadonlyArray<string> | ReadonlyMap<string, number>,
+	candidateTags: ReadonlyArray<GameTag>,
+	targetTags: ReadonlyArray<GameTag> | ReadonlyMap<GameTag, number>,
 	rating?: number | null
 ): number {
 	const weights = 'get' in targetTags ? targetTags : buildTagWeights(targetTags);
 
 	let tagScore = 0;
-	for (const tag of mergeUniqueStrings([...candidateTags])) {
-		tagScore += weights.get(tag.toLowerCase()) ?? 0;
+	for (const tag of new Set(candidateTags)) {
+		tagScore += weights.get(tag) ?? 0;
 	}
 
 	const normalizedRating = validRating(rating);
@@ -79,7 +72,7 @@ function toOwnedRecommendation(game: GameCard): RecommendedGame {
 		steamAppId: game.platform === 'steam' ? game.appId : null,
 		name: game.name,
 		imageUrl: game.imageUrl,
-		categories: mergeUniqueStrings(game.tags, game.coopModes),
+		categories: game.tags,
 		rating: game.rating,
 		description: game.description?.trim() ?? '',
 		price: formatGamePrice(game.price) ?? 'Owned'
@@ -175,7 +168,7 @@ export function almostOwnedPaidGames(
 		const validAppId = Number.isFinite(game.appId) && game.appId > 0;
 		const nameKey = gameMatchKey(game);
 		if (!validAppId && !nameKey) continue;
-		if (!isPaidPrice(game.price) || !isCoopOrMultiplayerGame(game)) continue;
+		if (!isPaidPrice(game.price) || !isMultiplayer(game.tags)) continue;
 
 		// Fast upper bound: players without a Steam family cannot play unless their own library has it.
 		let definitelyMissing = 0;

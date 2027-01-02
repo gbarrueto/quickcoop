@@ -1,6 +1,6 @@
 <script lang="ts" module>
 	import type { CoverSize } from '$lib/cover-loading';
-	import type { PlayMode } from '$lib/domain/play-modes';
+	import type { GameTag } from '$lib/domain/game-tags';
 	import type { StoreId } from '$lib/platforms';
 
 	/** What the slanted edge of a tile shows: the main fact of the section it is in. */
@@ -21,8 +21,7 @@
 		imageUrl: string;
 		rating: number | null;
 		description?: string | null;
-		genres: string[];
-		modes: PlayMode[];
+		tags: GameTag[];
 		price: string | null;
 		/** How long the player has played it; shown when there is no price. */
 		playtime?: string | null;
@@ -51,8 +50,10 @@
 	import GameCover from '$lib/components/GameCover.svelte';
 	import PlayerRating from './PlayerRating.svelte';
 	import * as m from '$lib/paraglide/messages.js';
+	import { genres, playModes, type PlayMode } from '$lib/domain/game-tags';
 	import { ratingLevel } from '$lib/domain/rating';
 	import { STORES } from '$lib/platforms';
+	import { TAG_LABEL } from '$lib/tag-labels';
 
 	let {
 		game,
@@ -87,13 +88,13 @@
 		onclick?: () => void;
 	} = $props();
 
-	const MODES: Record<PlayMode, { icon: typeof Globe; label: () => string }> = {
-		online: { icon: Globe, label: m.mode_online },
-		local: { icon: Sofa, label: m.mode_local },
-		split: { icon: Split, label: m.mode_split },
-		pvp: { icon: Sword, label: m.mode_pvp },
-		cross: { icon: Devices, label: m.mode_cross },
-		multi: { icon: UsersThree, label: m.mode_multi }
+	const MODE_ICON: Record<PlayMode, typeof Globe> = {
+		'online-coop': Globe,
+		'local-coop': Sofa,
+		'split-screen': Split,
+		pvp: Sword,
+		'cross-platform': Devices,
+		multiplayer: UsersThree
 	};
 	const MAX_MODES = 3;
 
@@ -122,7 +123,12 @@
 		if (nameBox && cutName === 0) cutName = nameBox.scrollWidth - nameBox.clientWidth;
 	}
 
-	let modes = $derived(game.modes.slice(0, MAX_MODES).map((mode) => MODES[mode]));
+	let modes = $derived(
+		playModes(game.tags)
+			.slice(0, MAX_MODES)
+			.map((mode) => ({ icon: MODE_ICON[mode], label: TAG_LABEL[mode] }))
+	);
+	let genreNames = $derived(genres(game.tags).map((tag) => TAG_LABEL[tag]()));
 	let price = $derived(
 		game.price === 'Free'
 			? m.tile_free()
@@ -230,7 +236,7 @@
 				{#each modes as mode (mode.label)}
 					<mode.icon role="img" aria-label={mode.label()} />
 				{/each}
-				<span class="genre">{game.genres[0] ?? ''}</span>
+				<span class="genre">{genreNames[0] ?? ''}</span>
 			</span>
 
 			{#if game.rating !== null}
@@ -281,7 +287,7 @@
 						<span class="text">
 							{edge.kind === 'copies'
 								? m.matching_copies_of({ copies: edge.copies, needed: edge.needed })
-								: game.description || game.genres.slice(0, 5).join(' · ')}
+								: game.description || genreNames.slice(0, 5).join(' · ')}
 						</span>
 						<span
 							class="facts"

@@ -1,4 +1,5 @@
 import { openDB, type IDBPDatabase } from 'idb';
+import { toGameTags } from '$lib/domain/game-tags';
 import type { SteamFriendListEntry, FriendLibraryRead } from '$lib/api-client';
 import type { GameCard } from '$lib/types';
 
@@ -66,7 +67,9 @@ export async function savedSteamRead(reader: string): Promise<SavedSteamRead | n
 	if (typeof indexedDB === 'undefined') return null;
 	try {
 		const saved = (await (await openDb()).get(STORE, reader)) as SavedSteamRead | undefined;
-		return saved ?? null;
+		// Reads saved before QuickCoop had its own tags hold the labels of the stores.
+		const games = saved?.games?.map((game) => ({ ...game, tags: toGameTags(game.tags) })) ?? null;
+		return saved ? { ...saved, games } : null;
 	} catch {
 		return null;
 	}

@@ -8,13 +8,14 @@ import {
 	scoreRecommendationCandidate,
 	type PartyPlayer
 } from '../src/lib/domain/recommendations';
+import type { GameTag } from '../src/lib/domain/game-tags';
 import type { SteamFamily } from '../src/lib/domain/steam-family';
 import type { GameCard, GamePrice, RecommendedGame } from '../src/lib/types';
 
 function owned(
 	appId: number,
 	name: string,
-	tags: string[],
+	tags: GameTag[],
 	playtimeMinutes: number,
 	rating: number
 ): GameCard {
@@ -30,7 +31,7 @@ function owned(
 	};
 }
 
-function cand(appId: number, name: string, categories: string[], rating: number): RecommendedGame {
+function cand(appId: number, name: string, categories: GameTag[], rating: number): RecommendedGame {
 	return {
 		appId,
 		name,
@@ -45,19 +46,19 @@ function cand(appId: number, name: string, categories: string[], rating: number)
 describe('recommendations domain logic', () => {
 	it('prioritizes top-played owned games, excludes owned cross-store titles, deduplicates candidates, and ranks by tag overlap + real rating', () => {
 		const ownedGames = [
-			owned(10, 'Deep Rock Galactic', ['Co-op', 'FPS', 'Sci-Fi'], 1800, 95),
-			owned(20, 'Portal 2', ['Co-op', 'Puzzle'], 900, 98),
-			owned(30, 'Left 4 Dead 2', ['Co-op', 'FPS'], 600, 90),
-			owned(40, 'Short Indie', ['Indie'], 15, 75)
+			owned(10, 'Deep Rock Galactic', ['coop', 'shooter'], 1800, 95),
+			owned(20, 'Portal 2', ['coop', 'puzzle'], 900, 98),
+			owned(30, 'Left 4 Dead 2', ['coop', 'shooter'], 600, 90),
+			owned(40, 'Short Indie', ['indie'], 15, 75)
 		];
 
 		const catalogCandidates = [
-			cand(10, 'Deep Rock Galactic', ['Co-op', 'FPS'], 99),
-			cand(999999, 'Portal 2™', ['Co-op', 'Puzzle'], 99),
-			cand(101, 'Helldivers 2', ['Co-op', 'FPS', 'Sci-Fi'], 92),
-			cand(102, 'Payday 2', ['Co-op', 'FPS'], 70),
-			cand(103, 'Farming Sim', ['Simulation'], 60),
-			cand(101, 'Helldivers 2', ['Co-op'], 92)
+			cand(10, 'Deep Rock Galactic', ['coop', 'shooter'], 99),
+			cand(999999, 'Portal 2™', ['coop', 'puzzle'], 99),
+			cand(101, 'Helldivers 2', ['coop', 'shooter'], 92),
+			cand(102, 'Payday 2', ['coop', 'shooter'], 70),
+			cand(103, 'Farming Sim', ['simulation'], 60),
+			cand(101, 'Helldivers 2', ['coop'], 92)
 		];
 
 		const recs = buildUserRecommendations(ownedGames, catalogCandidates);
@@ -71,19 +72,19 @@ describe('recommendations domain logic', () => {
 	});
 
 	it('weights earlier ranked tags higher than later ones, deduplicates repeated candidate tags, and ignores invalid ratings', () => {
-		const weights = buildTagWeights(['Co-op', 'co-op', 'FPS', 'Puzzle']);
-		expect(weights.get('co-op')).toBe(1);
-		expect(weights.get('fps')).toBe(0.95);
+		const weights = buildTagWeights(['coop', 'coop', 'shooter', 'puzzle']);
+		expect(weights.get('coop')).toBe(1);
+		expect(weights.get('shooter')).toBe(0.95);
 		expect(weights.get('puzzle')).toBe(0.9);
 
-		const topTagMatch = scoreRecommendationCandidate(['Co-op', 'co-op'], weights, 80);
-		const lowerTagMatch = scoreRecommendationCandidate(['Puzzle'], weights, 80);
+		const topTagMatch = scoreRecommendationCandidate(['coop', 'coop'], weights, 80);
+		const lowerTagMatch = scoreRecommendationCandidate(['puzzle'], weights, 80);
 		expect(topTagMatch).toBeGreaterThan(lowerTagMatch);
 
 		// Repeated tags must not double-count, and NaN/negative ratings must not corrupt the score.
-		expect(scoreRecommendationCandidate(['Co-op', 'CO-OP'], weights, Number.NaN)).toBe(1);
-		expect(scoreRecommendationCandidate(['Co-op'], weights, -50)).toBe(1);
-		expect(scoreRecommendationCandidate(['Co-op'], weights, 250)).toBe(3);
+		expect(scoreRecommendationCandidate(['coop', 'coop'], weights, Number.NaN)).toBe(1);
+		expect(scoreRecommendationCandidate(['coop'], weights, -50)).toBe(1);
+		expect(scoreRecommendationCandidate(['coop'], weights, 250)).toBe(3);
 	});
 });
 
@@ -110,7 +111,7 @@ function paidCard(appId: number, name: string, overrides: Partial<GameCard> = {}
 		name,
 		imageUrl: '',
 		platform: 'steam',
-		tags: ['Co-op'],
+		tags: ['coop'],
 		rating: 85,
 		price: PAID_PRICE,
 		...overrides
@@ -196,14 +197,13 @@ describe('almostOwnedPaidGames', () => {
 		const badPriceGame = paidCard(3, 'Corrupt Price', {
 			price: { ...PAID_PRICE, final: Number.NaN }
 		});
-		const singlePlayer = paidCard(4, 'Hollow Knight', { tags: ['Metroidvania'], coopModes: [] });
+		const singlePlayer = paidCard(4, 'Hollow Knight', { tags: ['metroidvania'] });
 		const alreadyShared = paidCard(5, 'Portal 2');
-		const crossStoreSteam = paidCard(620, 'Left 4 Dead 2', { tags: ['FPS'], coopModes: [] });
+		const crossStoreSteam = paidCard(620, 'Left 4 Dead 2', { tags: ['shooter'] });
 		const crossStoreEpic = paidCard(1_555_000_000, 'Left 4 Dead 2™', {
 			platform: 'epic',
 			price: null,
-			tags: [],
-			coopModes: ['Online Co-op']
+			tags: ['coop', 'online-coop']
 		});
 		const emptyInvalid = paidCard(0, '   ');
 
