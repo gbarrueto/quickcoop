@@ -31,7 +31,7 @@ function makeGame(overrides: Partial<GameCard> = {}): GameCard {
 		name: 'Test Game',
 		imageUrl: 'https://example.com/img.jpg',
 		platform: 'steam',
-		tags: ['Action'],
+		tags: ['action'],
 		rating: 85,
 		...overrides
 	};
@@ -76,8 +76,7 @@ describe('matching domain logic', () => {
 			name: 'Rocket League®',
 			platform: 'epic',
 			imageUrl: 'https://epic.cdn/rl.jpg',
-			tags: ['Sports', 'Cross-Platform Multiplayer'],
-			coopModes: ['Online Co-op'],
+			tags: ['sports', 'online-coop'],
 			rating: 88,
 			description: 'Soccar with rocket cars',
 			playtimeMinutes: 120,
@@ -90,8 +89,7 @@ describe('matching domain logic', () => {
 			name: 'Rocket League',
 			platform: 'steam',
 			imageUrl: '',
-			tags: ['sports', 'Action'],
-			coopModes: ['Split Screen'],
+			tags: ['sports', 'action'],
 			rating: null,
 			description: null,
 			playtimeMinutes: 45,
@@ -102,8 +100,7 @@ describe('matching domain logic', () => {
 		expect(merged.platform).toBe('steam');
 		expect(merged.appId).toBe(252950);
 		expect(merged.imageUrl).toBe('https://epic.cdn/rl.jpg');
-		expect(merged.tags).toEqual(['sports', 'Action', 'Cross-Platform Multiplayer']);
-		expect(merged.coopModes).toEqual(['Split Screen', 'Online Co-op']);
+		expect(merged.tags).toEqual(['sports', 'action', 'online-coop']);
 		expect(merged.rating).toBe(88);
 		expect(merged.description).toBe('Soccar with rocket cars');
 		expect(merged.playtimeMinutes).toBe(120);
@@ -271,32 +268,29 @@ describe('matching domain logic', () => {
 			makeGame({
 				appId: 1,
 				name: 'It Takes Two',
-				tags: ['Adventure', 'Puzzle'],
-				coopModes: ['Online Co-op', 'Split Screen']
+				tags: ['adventure', 'puzzle', 'coop', 'online-coop', 'split-screen']
 			}),
 			makeGame({
 				appId: 2,
 				name: 'Hollow Knight',
-				tags: ['Adventure', 'Metroidvania', 'Single-player'],
-				coopModes: []
+				tags: ['adventure', 'metroidvania', 'single-player']
 			}),
 			makeGame({
 				appId: 3,
 				name: 'Left 4 Dead 2',
-				tags: ['Shooter', 'Zombie'],
-				coopModes: ['Online Co-op']
+				tags: ['shooter', 'coop', 'online-coop']
 			})
 		];
 
 		it('filters with OR mode across tags', () => {
 			expect(
-				filterGamesByCategories(games, ['Puzzle', 'Shooter'], 'or', false).map((g) => g.name)
+				filterGamesByCategories(games, ['puzzle', 'shooter'], 'or', false).map((g) => g.name)
 			).toEqual(['It Takes Two', 'Left 4 Dead 2']);
 		});
 
-		it('filters with AND mode case-insensitively across tags and coopModes', () => {
+		it('filters with AND mode', () => {
 			expect(
-				filterGamesByCategories(games, ['adventure', 'split screen'], 'and', false).map(
+				filterGamesByCategories(games, ['adventure', 'split-screen'], 'and', false).map(
 					(g) => g.name
 				)
 			).toEqual(['It Takes Two']);
@@ -307,23 +301,9 @@ describe('matching domain logic', () => {
 				'It Takes Two',
 				'Left 4 Dead 2'
 			]);
-			expect(filterGamesByCategories(games, ['Adventure'], 'and', true).map((g) => g.name)).toEqual(
+			expect(filterGamesByCategories(games, ['adventure'], 'and', true).map((g) => g.name)).toEqual(
 				['It Takes Two']
 			);
-		});
-
-		it('keeps games whose only multiplayer label uses IGDB or Steam wording', () => {
-			const labelled = [
-				makeGame({ appId: 10, name: 'Overcooked', tags: ['Casual'], coopModes: ['Co-operative'] }),
-				makeGame({ appId: 11, name: 'Fall Guys', tags: ['Party'], coopModes: ['Battle Royale'] }),
-				makeGame({ appId: 12, name: 'Rocket League', tags: ['Sports', 'Multi-player'] }),
-				makeGame({ appId: 13, name: 'Celeste', tags: ['Platformer', 'Single-player'] })
-			];
-			expect(filterGamesByCategories(labelled, [], 'or', true).map((g) => g.name)).toEqual([
-				'Overcooked',
-				'Fall Guys',
-				'Rocket League'
-			]);
 		});
 	});
 

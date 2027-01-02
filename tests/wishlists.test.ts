@@ -14,8 +14,7 @@ function makeGame(appId: number, name: string, overrides: Partial<GameCard> = {}
 		name,
 		imageUrl: `https://steam.cdn/${appId}.jpg`,
 		platform: 'steam',
-		tags: ['Action', 'Online Co-op'],
-		coopModes: ['Online Co-op'],
+		tags: ['action', 'coop', 'online-coop'],
 		rating: 85,
 		price: {
 			currency: 'USD',
@@ -91,7 +90,7 @@ describe('buildWishlistRecommendations', () => {
 
 	it('excludes games everyone can play, non-co-op, free, almost-owned, family copy shortages and uncataloged appIds', () => {
 		const shared = makeGame(10, 'Already Shared');
-		const singlePlayer = makeGame(20, 'Solo Story', { tags: ['Singleplayer'], coopModes: [] });
+		const singlePlayer = makeGame(20, 'Solo Story', { tags: ['single-player'] });
 		const freeCoop = makeGame(30, 'Free Arena', {
 			price: { currency: 'USD', initial: 0, final: 0, discountPercent: 0, formatted: 'Free' }
 		});

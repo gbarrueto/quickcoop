@@ -20,6 +20,7 @@
 	import StoreLink from './StoreLink.svelte';
 	import SpecsFields from '$lib/components/matching/SpecsFields.svelte';
 	import { gameMatchKey } from '$lib/domain/matching';
+	import { tagNames } from '$lib/tag-labels';
 	import { storePageUrl } from '$lib/domain/store-links';
 	import type { StoreId } from '$lib/platforms';
 	import { pricedGame, storePricesStore } from '$lib/stores/store-prices.svelte';
@@ -102,7 +103,7 @@
 	});
 
 	let displayTags = $derived(
-		game ? [...new Set([...game.tags, ...(game.coopModes ?? [])])].slice(0, 6) : []
+		tagNames(game?.tags, 4)
 	);
 
 	let requirements = $derived(

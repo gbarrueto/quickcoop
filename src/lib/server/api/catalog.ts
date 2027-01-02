@@ -1,3 +1,4 @@
+import { toGameTags } from '$lib/domain/game-tags';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { getCachedListings, getCatalogRecommendations } from '../db/catalog';
@@ -64,10 +65,7 @@ export const catalog = new Hono<ApiEnv>()
 		}
 	)
 	.get('/catalog/recommendations', async (c) => {
-		const tags = (c.req.query('tags') ?? '')
-			.split(',')
-			.map((t) => t.trim())
-			.filter(Boolean);
+		const tags = toGameTags((c.req.query('tags') ?? '').split(','));
 		const candidates = await getCatalogRecommendations(c.var.deps, tags, 20);
 		if (candidates.length > 0) c.header('Cache-Control', PUBLIC_CACHE_CONTROL);
 		return c.json({ candidates });

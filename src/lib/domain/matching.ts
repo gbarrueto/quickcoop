@@ -9,6 +9,7 @@ import type {
 	Platform
 } from '../types';
 import type { AccountStore } from '../platforms';
+import { isMultiplayer, toGameTags, type GameTag } from './game-tags';
 
 const PLATFORM_PRIORITY: Record<Platform, number> = {
 	steam: 4,
@@ -16,14 +17,6 @@ const PLATFORM_PRIORITY: Record<Platform, number> = {
 	xbox: 2,
 	import: 1
 };
-
-const COOP_OR_MULTIPLAYER_PATTERN =
-	/\b(co-?op(?:erative)?|multi-?player|pvp|split\s*screen|shared\s*(?:\/\s*split\s*)?screen|cross-?platform\s*multiplayer|mmo|battle\s*royale)\b/i;
-
-/** Whether a store tag or game mode means the game can be played with other people. */
-export function isCoopOrMultiplayerLabel(label: string): boolean {
-	return COOP_OR_MULTIPLAYER_PATTERN.test(label);
-}
 
 export function normalizeGameName(value: string): string {
 	return value
@@ -48,20 +41,6 @@ export function hashIdFromString(value: string): number {
 	return 1_000_000_000 + ((hash >>> 0) % 1_000_000_000);
 }
 
-export function mergeUniqueStrings(primary: string[] = [], secondary: string[] = []): string[] {
-	const seen = new Set<string>();
-	const result: string[] = [];
-	for (const raw of [...primary, ...secondary]) {
-		const trimmed = raw.trim();
-		if (!trimmed) continue;
-		const key = trimmed.toLowerCase();
-		if (seen.has(key)) continue;
-		seen.add(key);
-		result.push(trimmed);
-	}
-	return result;
-}
-
 function mergeGamePair(existing: GameCard, incoming: GameCard): GameCard {
 	const preferIncoming =
 		PLATFORM_PRIORITY[incoming.platform] > PLATFORM_PRIORITY[existing.platform];
@@ -83,8 +62,7 @@ function mergeGamePair(existing: GameCard, incoming: GameCard): GameCard {
 	return {
 		...primary,
 		imageUrl: primary.imageUrl || secondary.imageUrl,
-		tags: mergeUniqueStrings(primary.tags, secondary.tags),
-		coopModes: mergeUniqueStrings(primary.coopModes, secondary.coopModes),
+		tags: [...new Set([...primary.tags, ...secondary.tags])],
 		rating: primary.rating ?? secondary.rating,
 		description: primary.description || secondary.description || null,
 		price: primary.price ?? secondary.price ?? null,
@@ -105,7 +83,7 @@ export function toImportedGameCard(item: ImportedGame): GameCard {
 		name: item.title,
 		imageUrl: item.imageUrl ?? '',
 		platform: 'import',
-		tags: item.tags ?? [],
+		tags: toGameTags(item.tags ?? []),
 		rating: null
 	};
 }
@@ -560,57 +538,35 @@ export function sortGames(games: GameCard[], sort: Exclude<GameSort, 'playtime'>
 	});
 }
 
-export function isCoopOrMultiplayerGame(game: Pick<GameCard, 'tags' | 'coopModes'>): boolean {
-	const labels = [...game.tags, ...(game.coopModes ?? [])];
-	return labels.some(isCoopOrMultiplayerLabel);
-}
-
-export function rankGameLabels(
+/** The tags of some games, from the one with most weight behind it to the one with least. */
+export function rankGameTags(
 	games: GameCard[],
-	weightOf: (game: GameCard) => number = () => 1,
-	limit?: number
-): string[] {
-	if ((limit !== undefined && limit <= 0) || games.length === 0) return [];
-	const scores = new Map<string, { label: string; score: number }>();
-
+	weightOf: (game: GameCard) => number = () => 1
+): GameTag[] {
+	const scores = new Map<GameTag, number>();
 	for (const game of games) {
 		const weight = weightOf(game);
-		for (const label of mergeUniqueStrings(game.tags, game.coopModes)) {
-			const key = label.toLowerCase();
-			const entry = scores.get(key);
-			if (entry) entry.score += weight;
-			else scores.set(key, { label, score: weight });
-		}
+		for (const tag of game.tags) scores.set(tag, (scores.get(tag) ?? 0) + weight);
 	}
-
-	const sorted = Array.from(scores.values())
-		.toSorted((a, b) => b.score - a.score || a.label.localeCompare(b.label))
-		.map((entry) => entry.label);
-	return limit === undefined ? sorted : sorted.slice(0, limit);
+	return [...scores].toSorted(([a, x], [b, y]) => y - x || a.localeCompare(b)).map(([tag]) => tag);
 }
 
 export function filterGamesByCategories(
 	games: GameCard[],
-	selectedCategories: string[],
+	selectedCategories: GameTag[],
 	mode: CategoryFilterMode,
 	coopOnly = false
 ): GameCard[] {
-	const normalizedSelected = mergeUniqueStrings(selectedCategories).map((c) => c.toLowerCase());
-
 	return games.filter((game) => {
-		if (coopOnly && !isCoopOrMultiplayerGame(game)) {
+		if (coopOnly && !isMultiplayer(game.tags)) {
 			return false;
 		}
-		if (normalizedSelected.length === 0) {
+		if (selectedCategories.length === 0) {
 			return true;
 		}
 
-		const gameCategories = new Set(
-			mergeUniqueStrings(game.tags, game.coopModes).map((label) => label.toLowerCase())
-		);
-
 		return mode === 'and'
-			? normalizedSelected.every((cat) => gameCategories.has(cat))
-			: normalizedSelected.some((cat) => gameCategories.has(cat));
+			? selectedCategories.every((tag) => game.tags.includes(tag))
+			: selectedCategories.some((tag) => game.tags.includes(tag));
 	});
 }

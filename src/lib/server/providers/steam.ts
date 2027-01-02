@@ -1,3 +1,4 @@
+import { toGameTags, type GameTag } from '$lib/domain/game-tags';
 import { decodeHTML } from 'entities';
 import { z } from 'zod';
 import type { ServerDeps } from '../deps';
@@ -763,7 +764,7 @@ export async function searchSteamGames(
 	deps: ServerDeps,
 	term: string,
 	limit = 6
-): Promise<Array<{ appId: number; name: string; imageUrl: string; tags: string[] }>> {
+): Promise<Array<{ appId: number; name: string; imageUrl: string; tags: GameTag[] }>> {
 	const cleaned = term.trim();
 	if (!cleaned) return [];
 
@@ -789,7 +790,7 @@ export async function searchSteamGames(
 		appId: item.id,
 		name: decodeHTML(item.name).trim(),
 		imageUrl: item.tiny_image || steamHeaderImageUrl(item.id),
-		tags: cached.get(String(item.id))?.tags ?? []
+		tags: toGameTags(cached.get(String(item.id))?.tags ?? [])
 	}));
 }
 

@@ -9,7 +9,6 @@
 </script>
 
 <script lang="ts">
-	import { genres, playModes } from '$lib/domain/play-modes';
 	import { formatPlaytime } from '$lib/format';
 	import { matchingStore } from '$lib/stores/matching.svelte';
 	import { pricedGame, storePricesStore } from '$lib/stores/store-prices.svelte';
@@ -45,8 +44,6 @@
 <GameTile
 	game={{
 		...game,
-		genres: genres(game),
-		modes: playModes(game),
 		// Every game is free where the edge shows who has it.
 		price: edge?.kind === 'players' ? null : price,
 		playtime: formatPlaytime(game.playtimeMinutes),

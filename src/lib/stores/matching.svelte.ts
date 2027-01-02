@@ -1,3 +1,4 @@
+import { isShownTag, type ShownTag } from '$lib/domain/game-tags';
 import { browser } from '$app/environment';
 import { api, unwrap } from '$lib/api-client';
 import {
@@ -14,7 +15,7 @@ import {
 	filterGamesBySources,
 	freeGamesNotShared,
 	gameSources,
-	rankGameLabels,
+	rankGameTags,
 	sortGames,
 	toLibrarySnapshot,
 	type GameSort,
@@ -70,7 +71,7 @@ const ALMOST_OWNED_LIMIT = 6;
 const WISHED_GAMES_LIMIT = 6;
 
 class MatchingStore {
-	selectedCategories = $state<string[]>([]);
+	selectedCategories = $state<ShownTag[]>([]);
 	categoryFilterMode = $state<CategoryFilterMode>('or');
 	coopOnly = $state(false);
 	private selectedSources = $state<LibrarySource[]>([]);
@@ -291,7 +292,7 @@ class MatchingStore {
 		return counts;
 	});
 
-	availableCategories = $derived(rankGameLabels(this.sharedGames));
+	availableCategories = $derived(rankGameTags(this.sharedGames).filter(isShownTag));
 
 	visibleGames = $derived(this.applyFilters(this.sharedGames));
 	visibleFreeGames = $derived(this.applyFilters(this.freeGames));
@@ -388,16 +389,10 @@ class MatchingStore {
 		buildUserRecommendations(libraryStore.allUserGames, libraryStore.catalogCandidates)
 	);
 
-	toggleCategory(category: string): void {
-		const normalized = category.trim().toLowerCase();
-		const exists = this.selectedCategories.some((c) => c.trim().toLowerCase() === normalized);
-		if (exists) {
-			this.selectedCategories = this.selectedCategories.filter(
-				(c) => c.trim().toLowerCase() !== normalized
-			);
-		} else {
-			this.selectedCategories = [...this.selectedCategories, category];
-		}
+	toggleCategory(category: ShownTag): void {
+		this.selectedCategories = this.selectedCategories.includes(category)
+			? this.selectedCategories.filter((selected) => selected !== category)
+			: [...this.selectedCategories, category];
 	}
 
 	get sort(): GameSort {

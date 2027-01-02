@@ -5,7 +5,6 @@
 	import LoadingRegion from '$lib/components/LoadingRegion.svelte';
 	import Modal from '$lib/components/Modal.svelte';
 	import { gameMatchKey } from '$lib/domain/matching';
-	import { genres, playModes } from '$lib/domain/play-modes';
 	import * as m from '$lib/paraglide/messages.js';
 	import { libraryStore } from '$lib/stores/library.svelte';
 	import { matchingStore } from '$lib/stores/matching.svelte';
@@ -56,16 +55,13 @@
 </script>
 
 {#snippet tile(
-	game: Pick<TileGame, 'name' | 'imageUrl' | 'rating' | 'description'> & {
-		tags: string[];
-		coopModes?: string[];
-	},
+	game: Pick<TileGame, 'name' | 'imageUrl' | 'rating' | 'description' | 'tags'>,
 	price: string | null,
 	page: StorePage,
 	extra: Pick<ComponentProps<typeof GameTile>, 'edge' | 'wishers' | 'dimmed'> = {}
 )}
 	<GameTile
-		game={{ ...game, genres: genres(game), modes: playModes(game), price, stores: [page.store] }}
+		game={{ ...game, price, stores: [page.store] }}
 		cover={{ width: 480, sizes: '(min-width: 640px) 360px, 100vw' }}
 		href={page.href}
 		hint={m.store_open_game({ game: game.name, store: STORES[page.store].name })}
